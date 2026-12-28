@@ -24,7 +24,11 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
  }}
  http.createServer(async(req,res)=>{
   try{
-   const url=new URL(req.url,'http://127.0.0.1:8350')
+   const host=req.headers.host
+   if(!['127.0.0.1:8350','localhost:8350'].includes(host)){res.writeHead(403);res.end();return}
+   const origin='http://'+host
+   const url=new URL(req.url,origin)
+   if(url.origin!==origin){res.writeHead(403);res.end();return}
    if(url.pathname.startsWith('/api/')){
     const parts=[];for await(const chunk of req)parts.push(chunk)
     const request=new Request(url,{method:req.method,headers:req.headers,body:parts.length?Buffer.concat(parts):undefined})
