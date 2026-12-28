@@ -26,7 +26,7 @@ const assisted=()=>data.method==='ai'
 const flow=()=>['start','photos','design',...(assisted()?['interview']:[]),'write','preview']
 const stepTitles={start:'Start',photos:'Photos',design:'Design',interview:'Interview',write:'Edit',preview:'Preview'}
 const template=()=>stories.find(s=>s.id===data.design)
-const pageCard=()=>({name:data.name.trim(),sign:data.sign.trim(),theme:data.style,motion:data.motion,language:data.language||undefined,title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
+const pageCard=()=>({stationery:data.stationery,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,motion:data.motion,language:data.language||undefined,title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length&&data.pages.every((p,i)=>i===0?p.title.trim():p.type==='gift'?p.surprise.trim():['end','route','line'].includes(p.type)?p.text.trim():p.text.trim()||p.pics.length)
 async function request(action,value){
  const res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}:{cache:'no-store'})
@@ -191,7 +191,7 @@ function layout(){
 function buildLayout(){
  if(data.built===data.design&&data.pages.length&&data.initialCount===(data.count||0))return true
  if(data.pages.length&&!confirm('Replace the existing pages with this layout? Your photos will stay.'))return false
- data.pages=layout();data.selected=0;data.built=data.design;data.initialCount=data.count||0;data.order='';data.written=''
+ data.stationery=undefined;data.pages=layout();data.selected=0;data.built=data.design;data.initialCount=data.count||0;data.order='';data.written=''
  return true
 }
 function navigatorBar(i,inner){
@@ -214,7 +214,7 @@ function editor(){
  '<div class="assignLabel">Photos on this page · '+p.pics.length+' / 4</div><div class="assign">'+data.photos.map((src,j)=>'<button aria-pressed="'+p.pics.includes(j)+'" data-act="place:'+j+'" aria-label="Photo '+(j+1)+'"><img alt="" src="'+src+'"></button>').join('')+btn('step:photos','Add photos','link')+'</div>'+
  '<div class="extraTools">'+palettes()+'</div>'+motionChoice()+
  '<details class="secretTool" '+(p.egg?'open':'')+'><summary>'+(p.egg?'Edit Easter egg':'+ Add Easter egg')+'</summary>'+
- input('p.egg','Tap the little star to reveal this note',p.egg,190,'Something only they would get…')+
+ input('p.egg',i===1&&data.stationery==='postcard-v1'?'Tap the stamp to reveal this note':'Tap the little star to reveal this note',p.egg,190,'Something only they would get…')+
  '<small>Optional and separate from any gift. Leave blank to remove.</small></details>'+
  (p.html&&config.ai?'<details class="secretTool"><summary>Revise this page with AI</summary>'+
  input('change','What should change?',data.change,500,'Give the photo more space and shorten the caption.')+
@@ -246,7 +246,7 @@ function paint(){
  const card=pageCard()
  card.name||='Someone special'
  const edit=data.step==='write'
- mountKeepsake($('#mock'),card,edit?data.selected:0)
+ mountKeepsake($('#mock'),card,edit?data.selected:0,edit)
  if(edit){
   $('#mock .leafControls').remove()
   const face=$('#mock .paperFace')
@@ -323,6 +323,7 @@ async function composeAction(kind){
  const result=await ask(kind,b)
  if(seq!==epoch||JSON.stringify(brief())!==stamp)return
  if(result.theme)data.style=result.theme
+ data.stationery=result.stationery
  data.language=result.language||''
  data.change=''
  data.pages=result.pages;data.written=stamp;data.built=data.design;data.selected=0;data.order=''

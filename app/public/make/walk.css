@@ -202,3 +202,5 @@
 .secretTool .minor{margin-top:12px}
 
 #layoutHint:not(:empty){display:block;margin:22px auto 0;text-align:center;max-width:32ch}
+#maker:has(.recipientBook>.postal){display:grid;align-items:center}
+.proof .postal.sealed .paperLeaf,.liveMock .postal.sealed .paperLeaf{overflow:visible}

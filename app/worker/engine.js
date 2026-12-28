@@ -130,7 +130,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false){
   text:{format:{type:'json_schema',name:'card',schema,strict:true}}
  }
  if(creative&&!claude){
-  payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.1-terra'
+  payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.3-astra'
   payload.reasoning={effort:'high'}
  }
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}

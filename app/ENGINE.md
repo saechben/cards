@@ -10,7 +10,15 @@ The creator uses one model for writing and visual composition. In **AI assisted*
 4. [The parser](public/make/layout.js) accepts nested divs, selected inline CSS, editable placeholders and SVG path data. [The reader](public/make/card.js) constructs elements and supplies interaction code. Check the recipient view and the downloaded HTML against the same snapshot. The model cannot supply scripts, external resources or event handlers.
 5. The editor offers **Revise this page with AI**. The `revise` request sends the original brief, selected sheet, change request and three measurements from the current preview for overflow, small text and excessive height. No screenshot is transmitted. The response can update only that page’s design and copy. Its photos and the other pages stay in place. The sender reviews the result.
 
-The default OpenAI creative model is [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) with high reasoning effort. Set `DEARLY_CREATIVE_MODEL` to change it to another OpenAI model supporting high effort and structured output. If Anthropic is selected, the existing Anthropic model is used. The existing proposal and classic writing models are listed below.
+The default OpenAI creative model is [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) with high reasoning effort. Set `DEARLY_CREATIVE_MODEL` to change it to another OpenAI model supporting high effort and structured output. If Anthropic is selected, the existing Anthropic model is used. This applies to proposals, full designs, corrections and page revisions. There is no automatic downgrade. The table below lists the base models for classic writing and follow-up questions.
+
+## Postcard review
+
+New AI designs carry `stationery: "postcard-v1"`. The same reader draws the envelope, warm paper, postmark, optional note behind the stamp and mounted prints in preview, delivery and the standalone file. Opening the envelope costs no extra page or AI request. Editing jumps directly to the chosen page. Earlier deliveries keep their original reader styling.
+
+Use two private references for review. The minimal version has a landscape cover and a handwritten reverse. The longer version uses photos and an optional surprise to tell a story. Keep source HTML, photos and personal text out of Git and out of model requests. The prompt describes the design principles. Artwork comes from the sender’s photos, the reader and optional vector line work. There is no image generation step.
+
+Before trying a cheaper model, run the same consented briefs with both models. Include a short note without photos, a portrait, a multi-photo trip, a dry joke and a serious occasion. Check German and English, mobile and desktop, and the downloaded file. Check for invented details, lost photos, clipping, unwanted promises, and changes to the sender’s closing. Ask whether the sender would send the result unchanged. Compare approval rate, edits and total cost per approved card including retries. Keep Astra until a cheaper option matches quality on the same briefs.
 
 Read the [card guidelines](../docs/card-guidelines.md) and [design references](../docs/inspiration.md) before reviewing. The reference links are for people. No external pages or meme files are fetched at generation time.
 
@@ -33,7 +41,7 @@ Configure one provider in the hosted environment. Keep keys out of Git and brows
 | openai (default) | OPENAI_API_KEY | gpt-6-luna |
 | anthropic | ANTHROPIC_API_KEY | claude-haiku-5-5 |
 
-DEARLY_MODEL optionally overrides the selected provider’s model. Select a model with structured outputs. The hosted button appears once the selected key exists. A configured key does not guarantee model access. The local browser preview runs with an in-memory database and no keys.
+`DEARLY_MODEL` optionally overrides the base model. The OpenAI creative path uses its own setting above. Select a model with structured outputs. The hosted button appears once the selected key exists. A configured key does not guarantee model access. The local browser preview runs with an in-memory database and no keys.
 
 Questions are built into the UI. A proposal is a separate optional call. The service caps proposals at three and generation attempts at four per draft. The daily AI limit is 50 attempts per signed-in owner. Requests that fail after reservation still count. Design, revision and classic writing share the four-attempt budget. A correction also consumes a daily attempt. There are no provider switches. Review the names, wording and commitments before sending. Schema validation cannot verify personal facts.
 

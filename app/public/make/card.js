@@ -1,8 +1,10 @@
 import {paperLayout} from './layout.js'
 // Runs in the sender preview, the recipient page and the standalone HTML download.
-export function mountKeepsake(host,card,start=0){
+export function mountKeepsake(host,card,start=0,editing=false){
  const el=(tag,cls,text)=>{const a=document.createElement(tag);a.className=cls;if(text)a.textContent=text;return a}
  const root=el('div','keepsake '+(['rose','sun','pine','sea'].includes(card.theme)?card.theme:'rose'))
+ const postal=card.stationery==='postcard-v1'
+ if(postal)root.classList.add('postal')
  const leaf=el('div','paperLeaf'),controls=el('div','leafControls')
  leaf.setAttribute('aria-live','polite')
  const prev=el('button','rewind','Back'),where=el('span','position'),next=el('button','advance')
@@ -14,6 +16,54 @@ export function mountKeepsake(host,card,start=0){
  const still=()=>card.motion==='still'||matchMedia('(prefers-reduced-motion: reduce)').matches
  prev.textContent=t('Back','Zurück')
  let i=start,opened=false
+ function address(face,note){
+  const row=el('div','postalAddress')
+  const name=el('span','addressee',t('To ','An ')+card.name)
+  const imprint=el(note?'button':'div','imprint')
+  if(!note)imprint.setAttribute('aria-hidden','true')
+  // Only static drawing commands go into the stamp. Names and notes use textContent.
+  imprint.innerHTML='<svg viewBox="0 0 170 82"><g transform="rotate(6 133 40)"><path fill="currentColor" stroke="currentColor" stroke-width="4" stroke-dasharray="3 3" d="M104 6h58v69h-58z"/><g stroke="var(--paper)" stroke-width="1" fill="none"><path d="M108 10h50v61h-50zM108 50l17-18 17 20 9-9 7 8M108 53q17-4 33 0t17 0m-48 5h31m-17 4h27m-20 4h9"/><circle cx="142" cy="27" r="7" fill="var(--light)" stroke="none"/><path d="M114 22h8m-4-4v8"/></g></g><g stroke="#614933" fill="none" stroke-width="1.25" opacity=".8" transform="rotate(-10 80 38)"><circle cx="86" cy="43" r="25"/><circle cx="86" cy="43" r="21" stroke-dasharray="1 2"/><path d="M1 34q12 6 30 0t31 0M1 41q12 6 30 0t30 0M1 48q12 6 30 0t31 0M1 55q12 6 30 0t33 0M66 36h40M66 50h40M78 44l4-1 4-5 3 5 5 1-5 1-3 4-4-4z"/></g></svg>'
+  row.append(name,imprint);face.append(row)
+  if(note){
+   const ps=el('div','postscript',note)
+   ps.hidden=true;face.append(ps)
+   imprint.setAttribute('aria-label',t('Hidden note','Geheime Notiz'))
+   imprint.setAttribute('aria-expanded','false')
+   imprint.onclick=()=>{
+    ps.hidden=!ps.hidden
+    imprint.setAttribute('aria-expanded',String(!ps.hidden))
+   }
+  }
+ }
+ function seal(){
+  i=0;opened=false
+  const label=t('Open envelope','Umschlag öffnen')
+  const mail=el('button','envelope'),flap=el('span','mailFlap')
+  const to=t('For ','Für ')+card.name
+  mail.setAttribute('aria-label',label+' · '+to)
+  flap.append(el('span',to.length>17?'mailTo longAddress':'mailTo',to))
+  mail.append(el('span','lining'),el('span','insert'),el('span','pocket'),flap,el('span','wax','♥'))
+  leaf.replaceChildren(mail)
+  root.classList.add('sealed')
+  prev.hidden=true;where.hidden=true;next.textContent=label
+  mail.onclick=()=>next.click()
+ }
+ async function unseal(){
+  const mail=leaf.firstElementChild
+  const restore=root.contains(document.activeElement)
+  if(!still()&&mail.animate){
+   mail.disabled=next.disabled=true
+   mail.classList.add('opening')
+   await Promise.allSettled(mail.getAnimations({subtree:true}).map(a=>a.finished))
+   if(!mail.isConnected)return
+  }
+  next.disabled=false
+  root.classList.remove('sealed')
+  prev.hidden=false;where.hidden=false
+  render()
+  if(!still())leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:340,easing:'ease-out'})
+  if(restore)next.focus({preventScroll:true})
+ }
  function printPhoto(v,j){
    const pic=el('button','printPhoto'),img=el('img','')
    img.src=card.photos[v];img.alt=t('Photo ','Foto ')+(j+1)
@@ -71,7 +121,9 @@ export function mountKeepsake(host,card,start=0){
   const top=back?face:old,under=back?old:face
   old.inert=true;old.setAttribute('aria-hidden','true');old.classList.add('leaving')
   leaf.prepend(old)
-  old.style.height=face.offsetHeight+'px'
+  if(postal){
+   old.style.inset='50% 0 auto';old.style.translate='0 -50%'
+  }else old.style.height=face.offsetHeight+'px'
   top.classList.add('turning')
   let frames
   if(kind==='fold'){
@@ -82,6 +134,7 @@ export function mountKeepsake(host,card,start=0){
    })
    under.animate([{filter:'brightness(.76)'},{filter:'brightness(1)'}],timing)
   }else if(kind==='flip'){
+   if(postal)top.style.transformOrigin=under.style.transformOrigin='center'
    const rot=a=>({transform:'rotateY('+a+'deg)',backfaceVisibility:'hidden'})
    frames=[rot(0),rot(-180)]
    under.animate([rot(180),rot(0)],timing)
@@ -97,7 +150,8 @@ export function mountKeepsake(host,card,start=0){
  function render(previous){
   const p=card.pages[i]
   const face=el('div','paperFace '+p.type)
-  if(p.type==='cover'&&p.title!==card.name)face.append(el('div','dedication',t('For ','Für ')+card.name))
+  if(postal&&i===1)address(face,p.egg)
+  if(!postal&&p.type==='cover'&&p.title!==card.name)face.append(el('div','dedication',t('For ','Für ')+card.name))
   if(p.html)design(face,p)
   else {
    face.prepend(el('div','postmark',p.type==='end'?'♥':'✦'))
@@ -118,7 +172,7 @@ export function mountKeepsake(host,card,start=0){
     face.append(trail)
    }else if(p.text)face.append(el('div','pageNote',p.text))
   }
-  if(p.egg){
+  if(p.egg&&(!postal||i!==1)){
    const egg=el('button','egg','✧')
    egg.setAttribute('aria-label',t('Hidden note','Geheime Notiz'))
    egg.setAttribute('aria-expanded','false')
@@ -139,6 +193,9 @@ export function mountKeepsake(host,card,start=0){
    const prefix=p.type==='cover'&&!/[,\n]|^from /i.test(card.sign)?t('From ','Von '):''
    face.append(el('div','sender',prefix+card.sign))
   }
+  if(postal&&i===0&&!editing){
+   face.onclick=e=>{if(!e.target.closest('button'))next.click()}
+  }
   const old=leaf.lastElementChild
   leaf.replaceChildren(face);leaf.scrollTop=0
   if(previous!==undefined&&old&&old.animate){
@@ -147,8 +204,8 @@ export function mountKeepsake(host,card,start=0){
    transition(old,face,kind,previous>i,Math.min(previous,i)===0)
   }
   where.textContent=(i+1)+' / '+card.pages.length
-  prev.disabled=i===0
-  next.textContent=i===0?t('Open card','Karte öffnen'):p.type==='route'&&!opened?t('Trace route','Weg zeigen'):p.surprise&&!opened?t('Unwrap','Öffnen'):i===card.pages.length-1?t('Open again','Nochmal öffnen'):t('Next page','Weiter')
+  prev.disabled=i===0&&(!postal||editing)
+  next.textContent=i===0?(postal?t('Turn over','Umdrehen'):t('Open card','Karte öffnen')):p.type==='route'&&!opened?t('Trace route','Weg zeigen'):p.surprise&&!opened?t('Unwrap','Öffnen'):i===card.pages.length-1?t('Open again','Nochmal öffnen'):t('Next page','Weiter')
  }
  function change(n){
   const before=i
@@ -158,10 +215,17 @@ export function mountKeepsake(host,card,start=0){
   leaf.lastElementChild.style.transformOrigin=''
   i=n;opened=false;render(before===i||n===0&&before>1?undefined:before)
  }
- prev.onclick=()=>change(Math.max(i-1,0))
- next.onclick=()=>{const p=card.pages[i];if((p.type==='route'||p.surprise)&&!opened){opened=true;render()}else change((i+1)%card.pages.length)}
- root.onkeydown=e=>{if(root.querySelector('dialog[open]'))return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft')prev.click()}
- render()
+ prev.onclick=()=>postal&&i===0?seal():change(Math.max(i-1,0))
+ next.onclick=()=>{
+  if(root.classList.contains('sealed'))return unseal()
+  const p=card.pages[i]
+  if((p.type==='route'||p.surprise)&&!opened){opened=true;render()}
+  else if(postal&&i===card.pages.length-1)seal()
+  else change((i+1)%card.pages.length)
+ }
+ root.onkeydown=e=>{if(editing||root.querySelector('dialog[open]'))return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft'&&!prev.hidden)prev.click()}
+ if(postal&&!editing&&start===0)seal()
+ else render()
 }
 
 export function standalone(delivery,fonts,css,notices){

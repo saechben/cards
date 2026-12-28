@@ -85,3 +85,102 @@
 .keepsake .egg[aria-expanded=true]{font:7cqw/1.14 Hand,cursive;border-block:1px dotted;padding:3cqw}
 .keepsake.still *{animation:none!important;transition:none!important}
 .keepsake.still .trailPath{stroke-dashoffset:0}
+
+/* The edition travels with the card, including in an offline download. */
+.keepsake.postal{
+ --paper:#fff9eb;--gold:#b89755;--wax:#a22d2a;
+ --grain:repeating-radial-gradient(ellipse at 42% 60%,#78471709 0 .45px,transparent .6px 2px) 0 0/7px 5px;
+ --shadow:0 1px 2px #160e0a40,0 3px 1px #987448,0 6px 6px #160d0840,0 18px 34px -9px #24140961;
+}
+.postal .paperLeaf{perspective-origin:center;box-shadow:var(--shadow);border-radius:1px}
+.keepsake.postal .paperFace{
+ color:var(--dark);padding:7cqw;outline:none;border:none;
+ background:var(--grain),linear-gradient(120deg,#fff5,transparent 58%,#ae7f3412),var(--paper)
+}
+.postal .paperFace:after{
+ content:'';position:absolute;inset:2.4cqw;border:1px solid #b8975580;
+ outline:1px solid #b8975540;outline-offset:.78cqw;pointer-events:none
+}
+.postal .paperFace.cover{min-height:66.667cqw;cursor:pointer;border-image:none}
+.liveMock .postal .cover{cursor:auto}
+.postal .composition{font:6cqw/1.18 Hand,cursive;text-align:left}
+.postal .cover .composition{text-align:center}
+.postal .cover .composition>.setTitle{font:italic 11.6cqw/1.03 Instrument,serif;text-wrap:balance}
+.postal .cover .composition:not(:has(svg,img)):before{
+ content:'♥';display:block;color:var(--wax);font:5cqw/1.25 Georgia,serif;margin:0 auto 2cqw;
+ background:linear-gradient(90deg,transparent 32%,var(--gold) 43%,transparent 43% 57%,var(--gold) 57%,transparent 68%) center/100% 1px no-repeat
+}
+.postal .cover .composition:not(:has(svg,img)):after{
+ content:'✦';display:block;color:var(--gold);font:3.2cqw/1.3 Georgia,serif;margin-top:3.2cqw
+}
+.postal .paperFace:has(.postalAddress){justify-content:flex-start;align-items:flex-start;gap:6cqw}
+.postalAddress{display:flex;width:100%;align-items:center;justify-content:space-between;gap:3cqw;border-bottom:1px solid #92704566;padding:0 0 3.2cqw}
+.addressee{font:7.8cqw/1.1 Hand,cursive;text-align:left;transform:rotate(-2deg);padding:1cqw 0;border-bottom:1px solid #92704544;flex:1}
+.imprint{flex:none;width:39cqw;transform:rotate(-2deg)}
+.imprint svg{display:block;width:100%}
+.postal .longAddress{margin-top:5%;font-size:4.7cqw;width:73%;line-height:1}
+.postal .longAddress:before{display:none}
+.postal button.imprint{padding:0;cursor:pointer}
+.postal button.imprint:hover,.postal button.imprint:focus-visible{transform:rotate(3deg) scale(1.05)}
+.postal .postscript{color:var(--accent);font:6cqw/1.15 Hand,cursive;text-align:left;white-space:pre-wrap}
+.postal .sender{color:var(--accent);font-size:7cqw;text-align:left}
+.postal .composition .printPhoto{position:relative;background:#fffefa;padding:1.55cqw 1.55cqw 4cqw;box-shadow:0 .25cqw .4cqw #41281326,0 1.1cqw 2.8cqw #41281330}
+.postal .cover .printPhoto img{max-height:39cqw}
+.postal .composition .printPhoto:after{content:'';position:absolute;left:34%;top:-1.6cqw;width:32%;height:4cqw;background:#e8d59094;transform:rotate(-4deg)}
+.postal .printPhoto:focus-visible,.postal .envelope:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+
+/* An envelope is a reading state, never a page in the sender's count. */
+.postal.sealed .paperLeaf{overflow:visible;background:none;box-shadow:none}
+.postal.sealed .leafControls{justify-content:center}
+.postal .envelope{
+ display:block;position:relative;width:100%;aspect-ratio:3/2;padding:0;
+ background:#d8c6a6;transform:rotate(-2deg);border-radius:2px;box-shadow:var(--shadow);
+ perspective:200cqw
+}
+.envelope>span{display:block;position:absolute;inset:0;pointer-events:none}
+.envelope .lining{background:repeating-linear-gradient(45deg,#fff2 0 1px,transparent 1px 1.5cqw),var(--dark);inset:1.1cqw}
+.envelope .insert{inset:4% 4% 2%;background:var(--grain),var(--paper);outline:1px solid #ae864685;outline-offset:-2.3cqw}
+.envelope .pocket{
+ background:var(--grain),linear-gradient(119deg,#f9efd6,#d4bd94 55%,#f8ebcc);
+ clip-path:polygon(0 0,50% 51%,100% 0,100% 100%,0 100%)
+}
+.pocket:before,.pocket:after,.mailFlap:before,.mailFlap:after{content:'';position:absolute;inset:0}
+.pocket:before{background:#80633588;clip-path:polygon(0 99%,50% 34%,100% 99%,100% 100%,0 100%)}
+.pocket:after{background:var(--grain),radial-gradient(ellipse at 50% 38%,#ceb992,transparent 64%),linear-gradient(155deg,#ebd9b8,#fff9e8);clip-path:polygon(0 100%,50% 35%,100% 100%)}
+.envelope .mailFlap{transform-origin:top;filter:drop-shadow(0 .75cqw .85cqw #381e105c)}
+.mailFlap:before,.mailFlap:after{clip-path:polygon(0 0,100% 0,50% 56%);background:var(--grain),linear-gradient(#fff9e9,#efe1c1)}
+.mailFlap:before{background:#b5965d}
+.mailFlap:after{inset:0 2% 2%}
+.mailTo{position:relative;display:block;z-index:1;margin:7% auto;width:62%;font:7.25cqw/1.12 Hand,cursive;color:var(--dark);text-wrap:balance;overflow-wrap:anywhere}
+.mailTo:before{content:'· ✦ ·';display:block;font:3cqw Georgia,serif;color:#b29259;margin-bottom:1cqw}
+.envelope .wax{
+ inset:54% auto auto 50%;transform:translate(-50%,-50%) rotate(-12deg);width:13.6cqw;aspect-ratio:1;
+ display:grid;place-items:center;border-radius:46% 52% 47% 54%;font:6.7cqw Georgia,serif;
+ color:#911f1a;text-shadow:0 .3cqw .2cqw #ed776d,0 -.3cqw .3cqw #490808;
+ background:radial-gradient(circle,#b73931 43%,#8d1915 49%,#d15345 54%,#821816 62%,#ba312c 69%);
+ box-shadow:inset .4cqw .65cqw .6cqw #ffb39094,inset -.6cqw -.8cqw .75cqw #4a06084a,0 1cqw 1.3cqw #3b190f61
+}
+@media(prefers-reduced-motion:no-preference){
+ .postal:not(.still) .envelope:not(.opening){transition:transform .28s}
+ .postal:not(.still) .envelope:not(.opening):hover{transform:translateY(-1.3%) rotate(-1deg)}
+ .envelope.opening{animation:mailOut 1.18s ease-in-out both;pointer-events:none}
+ .opening .wax{animation:breakSeal .22s ease-out both}
+ .opening .mailFlap{animation:liftFlap .58s .12s ease-in-out both}
+ .opening .insert{animation:drawPrint .64s .54s ease-in-out both}
+ @keyframes breakSeal{to{opacity:0;scale:1.13}}
+ @keyframes liftFlap{49%{transform:rotateX(90deg);filter:brightness(.77)}50%{opacity:1}to{transform:rotateX(166deg);opacity:0}}
+ @keyframes drawPrint{to{transform:translateY(-69%) rotate(2deg)}}
+ @keyframes mailOut{35%{transform:translateY(12%) rotate(-1deg)}74%{opacity:1}to{transform:translateY(49%);opacity:0}}
+}
+/* Keep the writing desk out of the editor and checkout chrome. */
+body:has(>main>.postal),body:has(.recipientBook>.postal){
+ background:radial-gradient(ellipse at 50% 40%,#ffffff18,transparent 69%),var(--desk,#1c3632);
+ min-height:100svh;box-sizing:border-box
+}
+body:has(.postal.rose){--desk:#45242a}
+body:has(.postal.sea){--desk:#19293f}
+body:has(.postal.sun){--desk:#383127}
+body:has(>main>.postal){display:grid;align-items:center}
+body>main:has(>.postal){width:100%}
+body>main>.postal .leafControls,.recipientBook>.postal .leafControls{color:var(--paper)}
+body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--paper);color:var(--dark)}

@@ -20,6 +20,7 @@ async function setup(t,respond){
   assert.equal(url,'https://api.openai.com/v1/responses')
   assert.equal(params.store,false)
   assert.equal(params.reasoning.effort,'high')
+  assert.equal(params.model,'gpt-6.3-astra')
   assert.doesNotMatch(body,/private-gift|private-signature|egg-words|jpeg;base64/)
   requests.push(JSON.parse(params.input))
   return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(respond(requests.length))}]}],usage:{input_tokens:30,output_tokens:55}})
@@ -40,11 +41,18 @@ test('creative plan keeps editable slots, local photos, palette, reveal and chec
  assert.deepEqual(r.pages.map(p=>p.pics),[[1],[0],[]])
  assert.equal(r.pages.at(-1).surprise,brief.reveal)
  r.pages[1].egg='egg-words'
- const card={theme:r.theme,language:r.language,motion:'flip',title:'North',name:'N',sign:'private-signature',pages:r.pages,photos:brief.photos.map(()=>'data:image/jpeg;base64,QQ==')}
+ assert.equal(r.stationery,'postcard-v1')
+ const card={stationery:r.stationery,theme:r.theme,language:r.language,motion:'flip',title:'North',name:'N',sign:'private-signature',pages:r.pages,photos:brief.photos.map(()=>'data:image/jpeg;base64,QQ==')}
  const checkout=()=>post('checkout',{id,card,expected:'demo'})
  assert.equal((await checkout()).status,200)
  const {token}=await post('order',{id})
- assert.deepEqual((await post('open',{token})).pages,card.pages)
+ const opened=await post('open',{token})
+ assert.deepEqual(opened.pages,card.pages)
+ assert.equal(opened.stationery,'postcard-v1')
+ card.stationery='unknown'
+ assert.equal((await checkout()).status,400)
+ delete card.stationery
+ assert.equal((await post('checkout',{id:crypto.randomUUID(),card,expected:'demo'})).status,200)
  card.pages[0].html='<form></form>'
  assert.equal((await checkout()).status,422)
 })
@@ -93,4 +101,10 @@ test('live font labels resolve to the bundled families in the preview and export
   const layout=paperLayout('<div style="font-family:'+name+'">{{text}}</div>')
   assert.deepEqual(layout.nodes[0].style,[['font-family',expected]])
  }
+})
+test('from-scratch proposals use the same creative model as the design',async t=>{
+ const {id,post}=await setup(t,()=>({title:'Night train'}))
+ const r=await post('assist',{kind:'proposal',draft:id,brief:{idea:'Our trip'}})
+ assert.equal(r.status,200)
+ assert.equal(r.usage.model,'gpt-6.3-astra')
 })
