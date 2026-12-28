@@ -156,10 +156,10 @@ function compose(){
  '<p>Choose the length and tone. You can edit every page before sending.</p>'+
  lengthChoice()+'<label class="mkField">Tone for AI writing<select data-field="tone">'+['Natural','Playful','Tender','Understated','Poetic'].map(t=>option(t,t,tone)).join('')+'</select></label>'+
  '<div class="writerChoice">'+(writer?'<b>Write with '+h(writer.name)+'</b><small>Your story and photo descriptions go to '+h(writer.name)+'. The original photos and hidden message stay out of the prompt.</small>':
- '<b>Built-in layout</b><small>Uses your own words and photos. For AI writing, use ChatGPT or Claude below. Automatic AI writing is disconnected.</small>')+
+ '<b>Built-in layout</b><small>Keep your own words or use your ChatGPT or Claude account below for help writing.</small>')+
  '<div class="composeButtons">'+btn(writer?'generate':'arrange',writer?'Generate my card':'Build from my words')+(writer?btn('arrange','Use my words','link'):'')+'</div></div>'+
- '<details class="ownChat"><summary>Use ChatGPT or Claude</summary><p>Copy your story and instructions into your chat. Paste its JSON reply here to build the card. Only the text you copy goes to that chat.</p>'+
- btn('prompt','Copy writing prompt','minor')+'<textarea id="copyPrompt" aria-label="Writing prompt" rows="4" readonly hidden></textarea>'+
+ '<details class="ownChat"'+(writer?'':' open')+'><summary>Write with your own ChatGPT or Claude account</summary><p>Copy the prompt, paste it into your chat, then bring the full reply back here. The prompt includes your story and photo descriptions. Photos and the separate surprise stay out.</p>'+
+ '<div class="composeButtons">'+btn('prompt','Copy writing prompt','minor')+'<a class="link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a><a class="link" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude ↗</a></div><textarea id="copyPrompt" aria-label="Writing prompt" rows="4" readonly hidden></textarea>'+
  '<label class="mkField">Reply from your chat<textarea id="reply" rows="4" maxlength="24000" placeholder="Paste the full JSON reply"></textarea></label>'+btn('import','Build from reply')+'</details>'+
  '<div class="footNav">'+btn('back','Back','link')+(data.pages.length?btn('resumeEdit',same?'Keep existing card':'Return to editor','link'):'')+'</div></div>'+
  '<div class="storySlip"><h2>Your story</h2>'+summary+'<div><button class="link" data-act="step:photos">Photos</button><p>'+data.photos.length+' selected</p></div></div></div>'
@@ -260,10 +260,10 @@ const choices=[
 ]
 function brief(){
  const proposal=data.proposals[Number(data.design.replace('option',''))-1]
- const concept=template()?[template().occasion,template().tone,template().title].join(' · '):[data.brief,proposal?.title,proposal?.description].filter(Boolean).join(' · ')
+ const concept=template()?'':[data.brief,proposal?.title,proposal?.description].filter(Boolean).join(' · ')
  const [occasion='',memory='',reveal='',closing='']=data.answers.map(x=>x?.trim()||'')
  return {recipient:data.name.trim(),occasion,memory,reveal,closing,count:data.count||0,tone:data.tone||'Natural',
-  concept:concept.slice(0,900),photos:data.photos.map((_,i)=>data.captions?.[i]||'')}
+  templateId:template()?.id,concept:concept.slice(0,900),photos:data.photos.map((_,i)=>data.captions?.[i]||'')}
 }
 async function composeAction(kind){
  const b=brief(),stamp=JSON.stringify(b),seq=epoch

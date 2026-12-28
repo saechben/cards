@@ -26,3 +26,11 @@ Questions are built into the UI. A proposal is a separate optional call. The ser
 Run `node --test` for offline regression tests. Run `node compare.mjs` to check the four fictional briefs with the built-in layout. For a paid trial, set the chosen provider and credential securely in the shell environment, then run `node compare.mjs --live`. Each live run attempts four requests outside the hosted counters. Use the same cases for each provider. Compare the returned pages without showing the model name to the reviewer.
 
 Score factual errors and invented promises first. Then record whether a specific memory shapes the interaction, whether the sender would send the result unchanged, and how many edits it needs. Compare cost per accepted card, including failed generations. The script estimates standard text token charges on returned usage for the two default models at USD 0.10 input and 0.50 output per million tokens as of 28 December 2026. Other models require their own rates. Provider invoices are authoritative. See [OpenAI pricing](https://developers.openai.com/api/docs/pricing) and [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+
+## Sample guidance
+
+At the writing step, both the copyable prompt and hosted writer use the same validated interview and optional guidance from the private sample catalog. The Worker reads one small JSON object from the sample bucket. A chosen template takes precedence. Otherwise a simple English or German occasion match with tone as a tie-breaker selects a reference. An unambiguous tone match can also guide pacing. The sender's requested length and tone take priority.
+
+Only predefined writing cues derived from the match and the sample's pacing enter the prompt. Gallery text, titles, images, films and customer orders stay out. If the catalog is unavailable or invalid, generation continues using the interview alone. Importing a response and arranging pages locally need no reference or model request.
+
+For a pilot without an API key, choose **Write with your own ChatGPT or Claude account**, copy the prompt, open your chat and paste the full response back into the editor. The links open a blank destination with no story in the URL. The hosted option uses a server-side provider key and makes one model request per draft. Any separate concept proposals have their own cost.

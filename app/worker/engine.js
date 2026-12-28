@@ -33,8 +33,11 @@ function getBrief(b){
  return brief
 }
 function material({reveal,count,...facts}){return {...facts,hasReveal:!!reveal,pageCount:count||'auto'}}
-function chatPrompt(b){
- return instruction+'\nReturn precisely this shape. Repeat page objects as needed. Use empty strings or [] for unused fields.\n'+
+function instructionsFor(guide){
+ return guide?instruction+'\nOptional pacing from a sample card. Keep the requested tone and length. Skip any idea the sender’s material does not support. '+guide:instruction
+}
+function chatPrompt(b,guide){
+ return instructionsFor(guide)+'\nReturn precisely this shape. Repeat page objects as needed. Use empty strings or [] for unused fields.\n'+
   '{"pages":[{"type":"cover","title":"…","text":"","action":"","pics":[]},{"type":"end","title":"","text":"…","action":"","pics":[]}]}\nStory material\n'+JSON.stringify(material(b))
 }
 function planFromResponse(raw,b){
@@ -137,7 +140,7 @@ async function complete(env,instructions,input,schema,maxTokens){
  const usage={model:active.model,input:result.usage?.input_tokens||0,output:result.usage?.output_tokens||0}
  return {raw,usage}
 }
-function generate(env,b){
- return complete(env,instruction,material(b),planSchema,Math.min(5200,1400+270*(b.count||14)))
+function generate(env,b,guide){
+ return complete(env,instructionsFor(guide),material(b),planSchema,Math.min(5200,1400+270*(b.count||14)))
 }
 export const engine={generate,provider,complete,getBrief,material,chatPrompt,planFromResponse,arrange,planSchema,instruction,pageKinds}

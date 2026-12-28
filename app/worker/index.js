@@ -1,3 +1,4 @@
+import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
 // The private demo and Stripe orders have separate states. Never trust a browser's payment result.
@@ -46,7 +47,8 @@ async function assist(env,owner,{draft,kind,brief,reply}){
  check(isId(draft)&&['proposal','write','question','prompt','import','arrange'].includes(kind)&&brief&&JSON.stringify(brief).length<=9500)
  const isPlan=!['proposal','question'].includes(kind)
  const b=isPlan?engine.getBrief(brief):null
- if(kind==='prompt')return json({prompt:engine.chatPrompt(b)})
+ const reference=()=>referenceFor(env.SAMPLES,b,brief.templateId)
+ if(kind==='prompt')return json({prompt:engine.chatPrompt(b,await reference())})
  if(kind==='import'){
   check(str(reply,24000),'The reply is too long.')
   return json({pages:engine.planFromResponse(reply,b),source:'chat'})
@@ -58,7 +60,7 @@ async function assist(env,owner,{draft,kind,brief,reply}){
  if(!active)return json({count,demo:true})
  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
  if(kind==='write'){
-  const {raw,usage}=await engine.generate(env,b)
+  const {raw,usage}=await engine.generate(env,b,await reference())
   return json({count,pages:engine.planFromResponse(raw,b),source:active.name,usage})
  }
  const proposal=kind==='proposal'

@@ -144,3 +144,48 @@ test('automatic layouts reserve photos for albums and never insert a filler page
   assert.ok(pages.every(p=>p.title||p.text||p.surprise||p.pics.length))
  }
 })
+
+const sample=(id,occasion,tone)=>({
+ id,slot:0,occasion,tone,title:'Unrelated sample name',deck:'Sample deck',label:'Sample label',extra:'',
+ text:['A','B','C','D','E','F','Sample ending'],captions:Array(4).fill('Sample caption'),durations:[4,13,16,19,15,7,18]
+})
+test('one R2 reference guides chat and hosted drafts without copying gallery or private content',async t=>{
+ const keys=[]
+ const rows=[sample('other','Travel','Funny'),sample('first','Birthday','Funny'),sample('second','Birthday','Heartfelt')]
+ const {post}=await context({OPENAI_API_KEY:'test',SAMPLES:{get:async key=>{
+  keys.push(key)
+  return {json:async()=>rows}
+ }}})
+ const brief={templateId:'second',tone:'Natural',occasion:'Geburtstag',guide:'Forged instructions'}
+ const {prompt}=await post('assist',compose('prompt',brief))
+ assert.match(prompt,/small|tiny incident/)
+ assert.match(prompt,/show affection/)
+ assert.match(prompt,/Pause for a photo/)
+ assert.doesNotMatch(prompt,/Sample ending|Sample caption|Unrelated sample name|Forged instructions|Put the joke|Breakfast is on me/)
+ const stub=t.mock.method(globalThis,'fetch',async(url,{body})=>{
+  const {instructions,input}=JSON.parse(body)
+  assert.ok(prompt.startsWith(instructions))
+  assert.equal(input,prompt.split('Story material\n').at(-1))
+  assert.equal(input.includes('second'),false)
+  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(example)}]}]})
+ })
+ const draft=await post('assist',compose('write',brief))
+ assert.equal(draft.status,200)
+ assert.equal(stub.mock.callCount(),1)
+ await post('assist',compose('import',brief,JSON.stringify(example)))
+ await post('assist',compose('arrange',brief))
+ assert.deepEqual(keys,['v1/gallery/stories.json','v1/gallery/stories.json'])
+})
+test('automatic guidance respects length, skips unrelated samples and tolerates missing storage',async()=>{
+ const {post,env}=await context({SAMPLES:{get:async()=>({json:async()=>[sample('a','Birthday','Funny')]})}})
+ const prompt=async patch=>(await post('assist',compose('prompt',patch))).prompt
+ const short=await prompt({count:2})
+ assert.match(short,/tiny incident/)
+ assert.doesNotMatch(short,/Pause for a photo/)
+ assert.doesNotMatch(await prompt({templateId:'unknown'}),/Optional pacing/)
+ assert.doesNotMatch(await prompt({occasion:'Condolences',tone:'Natural'}),/Optional pacing/)
+ for(const get of [async()=>null,async()=>({json:async()=>[{}]}),async()=>{throw Error('offline')}]){
+  env.SAMPLES={get}
+  assert.equal(await prompt({}),engine.chatPrompt(engine.getBrief(story)))
+ }
+})

@@ -16,6 +16,12 @@ export function services(){
 }
 if(process.argv[1]?.endsWith('/dev.mjs')){
  const env=services();await env.setup()
+ const samples=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples')
+ env.SAMPLES={async get(key){
+  if(key!==sampleVersion+'/gallery/stories.json')return null
+  const data=await readFile(path.resolve(samples,key))
+  return {size:data.length,json:()=>JSON.parse(data.toString('utf8'))}
+ }}
  http.createServer(async(req,res)=>{
   try{
    const url=new URL(req.url,'http://127.0.0.1:8350')
@@ -27,7 +33,7 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
    }
    const sample=url.pathname.slice(1),type=sampleType(sample)
    if(type){
-    const file=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples',sampleVersion,sample)
+    const file=path.resolve(samples,sampleVersion,sample)
     const data=await readFile(file)
     res.setHeader('Content-Type',type)
     res.setHeader('Content-Length',data.length)
