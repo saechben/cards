@@ -1,9 +1,9 @@
-import {initAccount,accountControls,loginURL} from './account.js?v=17'
-import {agreement,gate,shopHome,policy} from './shop.js?v=17'
+import {initAccount,accountControls,loginURL} from './account.js?v=18'
+import {agreement,gate,shopHome,policy} from './shop.js?v=18'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
 import {dictation} from './voice.js?v=17'
-import {mountKeepsake,standalone} from './card.js?v=16'
+import {mountKeepsake,standalone} from './card.js?v=18'
 ;(()=>{
 const $=q=>document.querySelector(q),host=$('#maker')
 const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -62,7 +62,7 @@ async function request(action,value,signal){
   res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store'})
  }catch{
   const local=['127.0.0.1','localhost'].includes(location.hostname)
-  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dearly server and try again. Your draft is still here.':'Connection lost. Check your network and try again. Your draft is still here.'),{status:503})
+  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dear Memori server and try again. Your draft is still here.':'Connection lost. Check your network and try again. Your draft is still here.'),{status:503})
  }
  let info
  try{info=await res.json()}catch{throw Error('The service isn’t available. Please try again.')}
@@ -163,7 +163,7 @@ function move(step){
 }
 function header(active){
  const steps=flow(),current=steps.indexOf(active)
- return '<div class="makerBar"><a class="logo" href="#story" aria-label="Dearly home"><svg><use href="#heart"/></svg>Dearly</a>'+
+ return '<div class="makerBar"><a class="logo" href="#story" aria-label="Dear Memori home"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
  (current>=0?'<nav class="stepNav" aria-label="Create a card">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">Save &amp; exit<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':accountControls())+'</div>'
 }
 function lastOrder(){
@@ -270,7 +270,7 @@ function draw(scroll=true,openAt){
  stopVoice()
  const s=data.step
  host.hidden=false;document.body.classList.add('creating')
- document.title='Dearly · '+stepTitles[s]
+ document.title='Dear Memori · '+stepTitles[s]
  host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
  if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
@@ -325,6 +325,7 @@ async function order(id){
  const status=await request('order',{id})
  if(location.hash!=='#order/'+id)return
  if(status.state==='pending'){
+  document.title='Dear Memori · Payment pending'
   const resume=status.url?'<a class="pill" href="'+h(status.url)+'">Resume checkout</a>':''
   asPage(intro('Payment <em>pending.</em>',status.url?'This checkout is still open. If you already paid, check the status before trying again.':'Waiting for Stripe to confirm your payment. You can safely check again.')+
    resume+' '+btn('refresh','Check status','link')+(data.order===id?' '+btn('resume','Back to preview','link'):''))
@@ -338,7 +339,7 @@ async function order(id){
  if(location.hash!=='#order/'+id)return
  delivery=card
  link=location.origin+'/#card/'+status.token
- document.title='Dearly · Your card'
+ document.title='Dear Memori · Your card'
  asPage('<div class="proof"><div>'+intro('Yours to <em>share.</em>')+
  '<p>'+(status.state==='demo'?'Demo complete. No payment was taken.':status.service==='live'?'Payment received. Your card is ready.':'Stripe test payment confirmed. No real charge.')+'</p>'+
  '<div class="demoNotice">'+(config.public?'Anyone with this link can open the card without signing in until ':'This preview link works for the owner until ')+new Date(status.expires).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+'. Download a copy to keep it.</div>'+
@@ -362,7 +363,7 @@ async function download(){
  const notices=(await Promise.all(['instrument-serif','dm-sans','caveat'].map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
  const html=standalone(delivery,fonts,css,notices)
  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}))
- const a=document.createElement('a');a.href=url;a.download='Dearly-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+ const a=document.createElement('a');a.href=url;a.download='dearmemori-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 async function route(){
  stopVoice();interviewActive=false
@@ -372,7 +373,7 @@ async function route(){
  document.body.classList.add('creating');host.hidden=false
  try{
   if(root==='card'){
-   document.title='A card for you'
+   document.title='A card for you · Dear Memori'
    host.innerHTML='<div class="recipientBook"></div>'
    const card=await request('open',{token:arg})
    if(seq===epoch)mountKeepsake($('.recipientBook'),card)
@@ -382,11 +383,11 @@ async function route(){
   if(!config||(!config.ai&&arg==='chat'))await configure()
   if(seq!==epoch)return
   if(root==='terms'||root==='privacy'){
-   document.title='Dearly · '+(root==='terms'?'Terms of sale':'Privacy')
+   document.title='Dear Memori · '+(root==='terms'?'Terms of sale':'Privacy')
    return asPage(policy(root,config))
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
-   document.title='Dearly · Sign in'
+   document.title='Dear Memori · Sign in'
    return asPage(root==='order'?intro('Your <em>order.</em>','Sign in with the account you used at checkout.')+'<a class="pill" href="'+loginURL()+'">Continue with Google</a>':gate(config))
   }
   opened??=storage()

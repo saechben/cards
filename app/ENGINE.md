@@ -1,4 +1,4 @@
-# Dearly studio
+# Dear Memori studio
 
 Start with up to 12 photos or skip them. Choose Talk or Write, then start the interview. The assistant asks first. Both modes share the same transcript. End with the button or a spoken or typed closing phrase. The agent can finish earlier if it has enough information. The agent can pause, answer a question, explore a personal detail or finish. There is no required question sequence. Starting a new card preserves earlier drafts in IndexedDB until deleted. Preview, ask for up to three changes, then check out.
 
@@ -16,7 +16,7 @@ The same [reader](public/make/card.js) handles preview, delivery and standalone 
 
 Run `npm run dev` for the local layout preview. Interviews require a connected API. Without credentials, the user can explicitly preview a layout with placeholder text and photos. The interview stays in the browser draft. After connecting the writer, select **Check connection**, then **Write my card** to compose from that interview with all three changes available. Checkout is available after composition. Accounts, counters and orders live in memory locally and reset on restart. The browser saves its draft separately.
 
-On macOS you can also open `Start-Dearly.command` in Finder. Leave its terminal open while using the app. If a browser tab outlives the server, restart it and reload the tab to resume the draft.
+On macOS you can also open `Start-Dear-Memori.command` in Finder. Leave its terminal open while using the app. If a browser tab outlives the server, restart it and reload the tab to resume the draft.
 
 ### Live voice
 
@@ -29,7 +29,7 @@ The Cloudflare Worker uses its own secret. With Wrangler authenticated, run `npm
 ## Privacy and limits
 
 - The model sees the sender’s messages and photo dimensions. If the sender opts in, OpenAI also receives JPEG previews up to 320 pixels on the longest side. The original files stay local during generation. The dedicated hidden note and gift stay outside model requests. Anything typed into the conversation goes to the configured provider.
-- Live voice uses OpenAI’s Marin voice and semantic turn detection. The Worker permits three connection attempts per draft. Realtime audio and input transcription are separately metered by OpenAI. Spoken edits have a 90-second limit. Dearly does not store user audio. Spoken edits require review before sending.
+- Live voice uses OpenAI’s Marin voice and semantic turn detection. The Worker permits three connection attempts per draft. Realtime audio and input transcription are separately metered by OpenAI. Spoken edits have a 90-second limit. Dear Memori does not store user audio. Spoken edits require review before sending.
 - A draft gets one successful creation and up to three successful changes. A question, failed response or one structural retry does not consume an extra change. Separate limits cap provider calls at 20 text interview calls, ten design attempts and ten recorded clip transcriptions per draft, with a combined daily limit of 50 calls including voice connection attempts per owner shared with the legacy API.
 - Checkout uploads the approved snapshot and photos to the private store. During the private pilot, hosted access is restricted to the owner. In customer mode paid links are bearer links. Anyone with the URL can view the card until it expires or is revoked. Downloads remain readable offline.
 

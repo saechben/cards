@@ -128,7 +128,7 @@ function saveImage(renderer,k){
  ctx.drawImage(card,0,0)
  const a=output.querySelector('a')
  a.href=output.querySelector('img').src=tmp.toDataURL()
- a.download='Dearly-'+k+'.png'
+ a.download='dearmemori-'+k+'.png'
  output.showModal()
 }
 $('#save').onclick=()=>{saveImage(draw,theme);refresh()}
@@ -181,7 +181,7 @@ function route(){
  all('header nav a').forEach(a=>{if(a.hash===(onShelf||mode==='films'?'#gallery':'#'+mode))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')})
  $('.hero .guide span').textContent=films?'Scroll to watch':'Scroll to open'
  $('.explore').textContent=films?'Watch the cards':'See it open'
- document.title='Dearly — '+$('header nav a[aria-current]').textContent
+ document.title='Dear Memori — '+(onShelf||films?'Explore cards':'A card worth keeping')
  if(!onShelf)scrollTo(0,0)
  videos.forEach(mediaState)
  if(mode==='story'){pick('travel');setStep(0);update()}

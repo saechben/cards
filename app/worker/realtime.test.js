@@ -28,6 +28,7 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
   assert.equal(session.tools[0].name,'finish_interview')
   assert.equal(session.tools[1].name,'wait_for_user')
   assert.equal(session.audio.input.turn_detection.eagerness,'low')
+  assert.match(session.instructions,/Dear Memori/)
   assert.match(session.instructions,/wait silently/i)
   return calls===1?new Response('private failure',{status:403}):new Response(sdp)
  })

@@ -15,7 +15,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 header{position:fixed;inset:0 0 auto;z-index:5;background:var(--paper)}
 .bar,nav,.pill,.logo,.actions,.options,.guide,.steps,.storyActions{display:flex;align-items:center}
 .bar{height:var(--bar);justify-content:space-between}
-.logo{font:800 clamp(30px,3vw,42px) Fraunces;letter-spacing:-.07em;gap:.22em}
+.logo{font:800 clamp(28px,2.7vw,39px)/1 Fraunces,serif;letter-spacing:-.065em;word-spacing:.04em;gap:.22em;flex-shrink:0;white-space:nowrap}
 .logo svg,.sign{color:var(--red);width:.93em;height:.95em;transform:rotate(-12deg)}
 nav{position:absolute;left:50%;transform:translateX(-50%);gap:30px;font-size:15px}
 nav a,.options button{padding:10px 0;white-space:nowrap;position:relative}

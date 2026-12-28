@@ -135,6 +135,7 @@ test('a pause after five replies stays on topic, then the agent can continue wit
  assert.equal(pause.question,undefined)
  assert.equal(pause.pages,undefined)
  assert.equal(calls.length,1)
+ assert.match(calls[0].instructions,/Dear Memori/)
  assert.match(calls[0].instructions,/wait silently/i)
  assert.equal(calls[0].model,'gpt-6-luna')
  messages.push(messages.at(-2),'She laughed until she cried.')

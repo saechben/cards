@@ -4,10 +4,10 @@ set -eu
 cd "${0:A:h}"
 umask 077
 if [[ -e .dev.vars ]]; then
-  echo 'app/.dev.vars already exists. Edit OPENAI_API_KEY there, then check the connection in Dearly.'
+  echo 'app/.dev.vars already exists. Edit OPENAI_API_KEY there, then check the connection in Dear Memori.'
   exit 0
 fi
-echo 'Connect Dearly to the OpenAI API for billable interviews and card creation.'
+echo 'Connect Dear Memori to the OpenAI API for billable interviews and card creation.'
 echo 'This stores the key in app/.dev.vars on this Mac, outside Git.'
 read -rs 'key?OpenAI project key (hidden, Return to cancel): '
 echo
@@ -19,4 +19,4 @@ fi
 setopt noclobber
 printf 'OPENAI_API_KEY=%s\n' "$key" > .dev.vars
 unset key
-echo 'Key saved. Click Check connection in Dearly.'
+echo 'Key saved. Click Check connection in Dear Memori.'

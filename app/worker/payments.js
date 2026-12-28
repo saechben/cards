@@ -31,19 +31,20 @@ async function stripe(env,order,origin,verifiedEmail){
  if(!order.checkout){
   // Never create a second session after Stripe's idempotency window.
   check(order.created>Date.now()-23*3600000,410,'Checkout expired. Please start checkout again.')
+  // Keep the original operational prefix so a retry uses the same key across rebrands.
   headers['Idempotency-Key']='dearly-'+await digest(JSON.stringify([order.owner,order.id,order.digest,order.created]))
   body=new URLSearchParams({
    mode:'payment',client_reference_id:order.id,'payment_method_types[0]':'card',
    'adaptive_pricing[enabled]':'false',
    'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(price),
-   'line_items[0][price_data][product_data][name]':'Dearly · One digital card','line_items[0][quantity]':'1',
+   'line_items[0][price_data][product_data][name]':'Dear Memori · One digital card','line_items[0][quantity]':'1',
    success_url:origin+'/#order/'+order.id,cancel_url:origin+'/#create/preview'
   })
   if(env.DEARLY_MODE==='public'){
    const support=typeof env.SUPPORT_EMAIL==='string'&&/^[\w.+-]+@[\w.-]+$/.test(env.SUPPORT_EMAIL)?' Help at '+env.SUPPORT_EMAIL+'.':''
    const url=body.get('success_url')
    body.set('custom_text[submit][message]','After payment, return to [your order]('+url+') to download the card and share its 30-day link.'+support)
-   body.set('payment_intent_data[description]','Dearly digital card with download and 30-day link. '+url+support)
+   body.set('payment_intent_data[description]','Dear Memori digital card with download and 30-day link. '+url+support)
    // Only the verified account, never an address from the checkout request.
    if(verifiedEmail){
     body.set('customer_email',verifiedEmail)

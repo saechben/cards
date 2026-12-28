@@ -1,7 +1,7 @@
 import {writeFile} from 'node:fs/promises'
 import {sampleBucket,customerBucket,database} from './resources.mjs'
 const id=process.env.CLOUDFLARE_D1_ID
-if(!id&&!process.argv.includes('--local'))throw Error('Set CLOUDFLARE_D1_ID to the UUID of the Dearly database.')
+if(!id&&!process.argv.includes('--local'))throw Error('Set CLOUDFLARE_D1_ID to the UUID of the Dear Memori database.')
 if(id&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))throw Error('Invalid D1 database id')
 const config={
  name:'dearly-cards',main:'worker/main.js',compatibility_date:'2026-03-01',

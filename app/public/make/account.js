@@ -51,8 +51,8 @@ function showAccount(failed=false){
    '<h2 id="accountHeading">My <em>cards.</em></h2><p class="accountIdentity"></p>'+
    '<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>'+
    '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
-   '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dearly.</em>')+'</h2>'+
-   '<p>'+(failed?'Sign-in didn’t finish. Try your Google account again or return to Dearly.':
+   '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+
+   '<p>'+(failed?'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.':
     'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
    '<a class="accountLogin pill">Continue with Google <svg aria-hidden="true"><use href="#arrow"/></svg></a>')+
   '<p class="accountAlert" role="alert" hidden></p>'+

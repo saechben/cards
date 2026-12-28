@@ -1,4 +1,4 @@
-# Dearly
+# Dear Memori
 
 Choose photos, tell the story by text or voice and open the resulting postcard. Ask for up to three changes before checkout. The default deployment is private. The [launch checklist](docs/deployment.md#customer-launch) covers Google sign-in, Stripe Checkout, customer order history and recipient links.
 

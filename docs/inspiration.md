@@ -1,4 +1,4 @@
-# Dearly design references
+# Dear Memori design references
 
 Use one idea when it fits the interview. Open the source to study the technique. Keep third-party pages, artwork and personal stories out of the model input and out of the public repository. These are editorial references. They are separate from the private gallery and the generated cards.
 

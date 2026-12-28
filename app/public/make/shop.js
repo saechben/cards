@@ -1,4 +1,4 @@
-import {loginURL} from './account.js?v=17'
+import {loginURL} from './account.js?v=18'
 
 const escapeText=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const amount=config=>'CHF '+(config.price/100).toFixed(2)

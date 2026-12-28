@@ -1,4 +1,6 @@
-# Cloudflare deployment
+# Dear Memori on Cloudflare
+
+The site and checkout use **Dear Memori**. Existing Cloudflare resources, environment variables, browser storage keys and session cookies keep their original identifiers so deployed data and saved drafts remain accessible.
 
 | Resource | Purpose | Updated by |
 | --- | --- | --- |
