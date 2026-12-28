@@ -16,6 +16,11 @@ export function services(){
 }
 if(process.argv[1]?.endsWith('/dev.mjs')){
  const env=services();await env.setup()
+ if(process.argv.includes('--live')){
+  if(!process.env.OPENAI_API_KEY)throw Error('Live design requires OPENAI_API_KEY in this shell.')
+  env.OPENAI_API_KEY=process.env.OPENAI_API_KEY
+  env.DEARLY_CREATIVE_MODEL=process.env.DEARLY_CREATIVE_MODEL
+ }
  const samples=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples')
  env.SAMPLES={async get(key){
   if(key!==sampleVersion+'/gallery/stories.json')return null

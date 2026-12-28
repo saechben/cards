@@ -100,6 +100,10 @@ Offer **Add Easter egg** in the draft toolbar and on an individual photo or page
 
 Keep an actual **gift or invitation** on the main path, with its exact wording intact. The recipient should be able to miss every Easter egg and still receive the complete card. A hidden detail can be found by anyone with the card, so keep confidential information out.
 
+## References for the next design
+
+See the [design references and Easter egg collection](inspiration.md) for links, physical movement studies and ideas to adapt from the interview.
+
 ## Before approving a draft
 
 - [ ] Can the sender point to a design decision that came from their interview or manual choices?

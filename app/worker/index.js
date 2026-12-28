@@ -1,3 +1,4 @@
+import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
@@ -28,8 +29,12 @@ function validate(c){
  check(c&&str(c.title,90)&&c.title.trim()&&str(c.name,55)&&c.name.trim()&&str(c.sign,80)&&str(c.theme,25))
  check(Array.isArray(c.photos)&&c.photos.length<=12&&c.photos.every(x=>str(x,1600000)&&x.startsWith('data:image/jpeg;base64,')&&!/[^a-zA-Z0-9+/=]/.test(x.slice(23))))
  check(Array.isArray(c.pages)&&c.pages.length>=2&&c.pages.length<=14)
- for(const p of c.pages){
+ check(c.language===undefined||typeof c.language==='string'&&/^[a-z]{2}$/.test(c.language))
+ check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))
+ for(const [i,p] of c.pages.entries()){
   check(p&&str(p.title,90)&&str(p.text,520)&&str(p.surprise,190)&&engine.pageKinds.includes(p.type)&&str(p.action??'',48))
+  check(p.egg===undefined||str(p.egg,190))
+  if(p.html!==undefined)creative.validateSheet(p,i,c.pages.length,true)
   check(Array.isArray(p.pics)&&p.pics.length<=4&&p.pics.every(i=>Number.isInteger(i)&&i>=0&&i<c.photos.length))
  }
  check(c.pages[0].type==='cover'&&c.pages.at(-1).type==='end')
@@ -43,16 +48,29 @@ async function reserve(env,owner,draft,kind,limit){
  return record.calls
 }
 const schema=keys=>({type:'object',additionalProperties:false,required:keys,properties:Object.fromEntries(keys.map(k=>[k,{type:'string'}]))})
-async function assist(env,owner,{draft,kind,brief}){
- check(isId(draft)&&['proposal','write','question','arrange'].includes(kind)&&brief&&JSON.stringify(brief).length<=9500)
+async function assist(env,owner,{draft,kind,brief,revision}){
+ check(isId(draft)&&['proposal','write','question','arrange','design','revise'].includes(kind)&&brief&&JSON.stringify(brief).length<=9500)
  const isPlan=!['proposal','question'].includes(kind)
  const b=isPlan?engine.getBrief(brief):null
  if(kind==='arrange')return json({pages:engine.arrange(b),source:'local'})
  const active=engine.provider(env)
  if(!active&&isPlan)check(false,'AI writing is unavailable. You can still create a card with your own words.',503)
- const count=await reserve(env,owner,draft,kind,kind==='proposal'?3:kind==='write'?4:12)
+ const design=kind==='design'||kind==='revise'
+ if(kind==='revise')check(revision,'Select a page to revise.')
+ const input=design?creative.prepare(b,brief,kind==='revise'?revision:null):null
+ const charge=async()=>{
+  const budget=design?'write':kind
+  const n=await reserve(env,owner,draft,budget,budget==='proposal'?3:budget==='write'?4:12)
+  if(active)await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+  return n
+ }
+ let count=await charge()
  if(!active)return json({count,demo:true})
- await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+ if(design){
+  const guide=await referenceFor(env.SAMPLES,b,brief.templateId)
+  const result=await creative.compose(env,b,input,guide,async()=>{count=await charge()})
+  return json({...result,count,source:active.name})
+ }
  if(kind==='write'){
   const {raw,usage}=await engine.generate(env,b,await referenceFor(env.SAMPLES,b,brief.templateId))
   return json({count,pages:engine.planFromResponse(raw,b),source:active.name,usage})

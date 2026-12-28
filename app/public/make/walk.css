@@ -196,3 +196,9 @@
  .contactSheet{grid-template-columns:repeat(3,minmax(0,1fr))}
  .contactSheet input{font-size:13px}
 }
+.secretTool{margin:14px 0;padding:14px 0;border-top:1px solid #351f2226}
+.secretTool summary{cursor:pointer;font:600 15px DM,sans-serif}
+.secretTool[open] summary{margin-bottom:14px}
+.secretTool .minor{margin-top:12px}
+
+#layoutHint:not(:empty){display:block;margin:22px auto 0;text-align:center;max-width:32ch}

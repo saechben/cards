@@ -1,10 +1,11 @@
+import {mountKeepsake,standalone} from './card.js'
 ;(()=>{
 const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)],host=$('#maker')
 const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const newId=()=>crypto.randomUUID()
-const empty=()=>({id:newId(),path:'',method:'',photos:[],captions:[],count:0,tone:'Natural',brief:'',proposals:[],used:0,design:'',style:'rose',answers:[],questions:[],pages:[],name:'',sign:'',selected:0,step:'start'})
+const empty=()=>({id:newId(),path:'',method:'',photos:[],ratios:[],captions:[],count:0,motion:'auto',taste:'',language:'',palette:'auto',tone:'Natural',brief:'',proposals:[],used:0,design:'',style:'rose',answers:[],questions:[],pages:[],name:'',sign:'',selected:0,step:'start'})
 let data=empty(),db,config,busy=false,filter='All',toast='',keep=false,epoch=0
-const styles={rose:'Cherry',sun:'Honey',sea:'Coast',pine:'Pine'}
+const styles={rose:'Rose',sun:'Sun',sea:'Sea',pine:'Pine'}
 const stock=['rose','sun','sea','pine']
 const presets=[
  ['Happy birthday!','Remember when…','Make a wish','Our greatest hits','One more year'],
@@ -25,7 +26,7 @@ const assisted=()=>data.method==='ai'
 const flow=()=>['start','photos','design',...(assisted()?['interview']:[]),'write','preview']
 const stepTitles={start:'Start',photos:'Photos',design:'Design',interview:'Interview',write:'Edit',preview:'Preview'}
 const template=()=>stories.find(s=>s.id===data.design)
-const pageCard=()=>({name:data.name.trim(),sign:data.sign.trim(),theme:data.style,title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
+const pageCard=()=>({name:data.name.trim(),sign:data.sign.trim(),theme:data.style,motion:data.motion,language:data.language||undefined,title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length&&data.pages.every((p,i)=>i===0?p.title.trim():p.type==='gift'?p.surprise.trim():['end','route','line'].includes(p.type)?p.text.trim():p.text.trim()||p.pics.length)
 async function request(action,value){
  const res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}:{cache:'no-store'})
@@ -133,10 +134,14 @@ function lengthChoice(){
 function interview(){
  const i=data.q||0
  if(i===4)return compose()
- const q=i===1&&data.name?'Which moment would '+data.name+' recognize?':prompts[i]
+ const q=i!==1?prompts[i]:data.photos.length>=3?'Which picture should '+data.name+' pause at, and why?':
+ /trip|reise|journey|holiday|urlaub/i.test(data.answers[0])?'Which moment from the trip would you start with?':
+ 'Which moment would '+data.name+' recognize?'
  const fields=[
   input('name','Their name',data.name,55,'Mia')+input('answer0','Who are they to you, and what’s the occasion?',data.answers[0],320,'My best friend is moving to Lisbon…',true),
-  input('answer1','A detail, a memory or the whole story (optional)',data.answers[1],2200,'We ran for the last tram and beat it to the next stop.\n\nUse a new paragraph for each memory.',true),
+  input('answer1','A detail, a memory or the whole story (optional)',data.answers[1],2200,'We ran for the last tram and beat it to the next stop.\n\nUse a new paragraph for each memory.',true)+
+  (config.ai?input('taste','How should it feel? (optional)',data.taste,450,'What would they love? What would feel too much?'):''),
+
   input('answer2','Exact words to reveal (optional)',data.answers[2],190,'Dinner for two next Sunday…',true)+'<small>Leave this blank for a card without a surprise. We add these words after the writing is done.</small>',
   input('answer3','Closing message'+(data.answers[1]?.trim()?' (optional)':''),data.answers[3],520,'Save me a seat on the tram.',true)+input('sign','Sign off',data.sign,80,'Love, Sam')
  ]
@@ -147,14 +152,19 @@ function answerReady(){
  const i=data.q||0
  return i===0?!!(data.name.trim()&&data.answers[0]?.trim()):i===3?!!(data.answers[1]?.trim()||data.answers[3]?.trim()):true
 }
+function motionChoice(){
+ return '<label class="mkField">Page transitions<select data-field="motion">'+
+ Object.entries({auto:'Let the design decide',fold:'Fold at the spine',slide:'Slide the print',flip:'Turn over',fade:'Dissolve',still:'Still'}).map(([v,n])=>option(v,n,data.motion)).join('')+'</select></label>'
+}
 function compose(){
  const tone=data.tone||'Natural'
  const summary=['Occasion','Story','Surprise','Ending'].map((name,i)=>'<div><button class="link" data-act="answer:'+i+'">'+name+'</button><p>'+h(data.answers[i]||'Skipped')+'</p></div>').join('')
  const same=data.pages.length&&data.written===JSON.stringify(brief())
  return '<div class="composeGrid"><div>'+intro('A card for <em>'+h(data.name)+'.</em>')+
  '<p>You can edit every page before sending.</p>'+
- lengthChoice()+(config.ai?'<label class="mkField">Tone<select data-field="tone">'+['Natural','Playful','Tender','Understated','Poetic'].map(t=>option(t,t,tone)).join('')+'</select></label>':'')+
- '<div class="writerChoice"><small>'+(config.ai?'We share your story and photo descriptions with '+h(config.writer.name)+' to draft the card. Photos and the separate surprise stay out of the AI request.':'We’ll arrange your words and photos without rewriting your message.')+'</small>'+
+ lengthChoice()+(config.ai?'<label class="mkField">Colours<select data-field="palette">'+
+ Object.entries({auto:'Choose for me',...styles}).map(([v,n])=>option(v,n,data.palette)).join('')+'</select></label>'+motionChoice():'')+(config.ai?'<label class="mkField">Tone<select data-field="tone">'+['Natural','Playful','Tender','Understated','Poetic'].map(t=>option(t,t,tone)).join('')+'</select></label>':'')+
+ '<div class="writerChoice"><small>'+(config.ai?'We share your story, style notes, photo shapes and captions with '+h(config.writer.name)+' to design your card. Photos, sign-off and surprises stay out. A formatting error can use one extra attempt.':'We’ll arrange your words and photos without rewriting your message.')+'</small>'+
  '<div class="composeButtons">'+btn(config.ai?'generate':'arrange','Create my card')+(config.ai?btn('arrange','Keep my wording','link'):'')+'</div></div>'+
  '<div class="footNav">'+btn('back','Back','link')+(data.pages.length?btn('resumeEdit',same?'Keep existing card':'Return to editor','link'):'')+'</div></div>'+
  '<div class="storySlip"><h2>Your story</h2>'+summary+'<div><button class="link" data-act="step:photos">Photos</button><p>'+data.photos.length+' selected</p></div></div></div>'
@@ -190,7 +200,7 @@ function navigatorBar(i,inner){
  return '<div class="pageJump">'+btn('edit:'+(i-1),'←','minor',i===0)+picker+btn('edit:'+(i+1),'→','minor',i===data.pages.length-1)+'</div>'+
  '<div class="arrangeTools"><label class="insertPage">+ Add page<select id="insertPage" aria-label="Add page" '+(data.pages.length>=14?'disabled':'')+'><option value="">Add page</option>'+choices.map(([k,label])=>option(k,label)).join('')+'</select></label>'+
  (inner?btn('earlier','Earlier','link',i<=1)+btn('later','Later','link',i>=data.pages.length-2)+btn('remove','Remove','link'):'')+'</div>'+
- (inner?'<label class="mkField">Page style<select id="pageType">'+choices.map(([k,label])=>option(k,label,data.pages[i].type)).join('')+'</select></label>':'')
+ (inner&&!data.pages[i].html?'<label class="mkField">Page style<select id="pageType">'+choices.map(([k,label])=>option(k,label,data.pages[i].type)).join('')+'</select></label>':'')
 }
 function editor(){
  const i=data.selected,p=data.pages[i],inner=!['cover','end'].includes(p.type)
@@ -199,11 +209,19 @@ function editor(){
  (p.type==='cover'?'<div class="inputs2">'+input('name','For',data.name,55,'Recipient')+input('sign','Sign off',data.sign,80,'Your name')+'</div>':'')+
  input('p.title',p.type==='cover'?'Cover title':'Heading',p.title,90,'Write a heading')+
  input('p.text',p.type==='cover'?'Subtitle (optional)':p.type==='route'?'Message at the destination':'Message',p.text,520,p.type==='end'?'Write your closing note':'In your own words…',true)+
- (['route','gift'].includes(p.type)?input('p.action','Button text (optional)',p.action||'',48,p.type==='route'?'Take the scenic route':'Unwrap your surprise'):'')+
+ (['route','gift'].includes(p.type)||p.html&&p.effect!=='none'?input('p.action','Button text (optional)',p.action||'',48,p.type==='route'?'Take the scenic route':'Unwrap your surprise'):'')+
  (['gift','end'].includes(p.type)?input('p.surprise',p.type==='gift'?'Behind the wrapping':'Hidden note (optional)',p.surprise,190,'A little surprise…'):'')+
  '<div class="assignLabel">Photos on this page · '+p.pics.length+' / 4</div><div class="assign">'+data.photos.map((src,j)=>'<button aria-pressed="'+p.pics.includes(j)+'" data-act="place:'+j+'" aria-label="Photo '+(j+1)+'"><img alt="" src="'+src+'"></button>').join('')+btn('step:photos','Add photos','link')+'</div>'+
- '<div class="extraTools">'+palettes()+'</div>'+
- '<div class="editButtons">'+btn('back','Back','link')+(i<data.pages.length-1?btn('edit:'+(i+1),'Next page','minor'):'')+btn('forward','Preview')+'</div></div><div class="liveMock"><div id="mock"></div></div></div>'
+ '<div class="extraTools">'+palettes()+'</div>'+motionChoice()+
+ '<details class="secretTool" '+(p.egg?'open':'')+'><summary>'+(p.egg?'Edit Easter egg':'+ Add Easter egg')+'</summary>'+
+ input('p.egg','Tap the little star to reveal this note',p.egg,190,'Something only they would get…')+
+ '<small>Optional and separate from any gift. Leave blank to remove.</small></details>'+
+ (p.html&&config.ai?'<details class="secretTool"><summary>Revise this page with AI</summary>'+
+ input('change','What should change?',data.change,500,'Give the photo more space and shorten the caption.')+
+ '<small>Shares this page’s text, layout and size checks with the writer. Uses the same four attempts per card.</small>'+
+ btn('revise','Revise page','minor')+'</details>':'')+
+
+ '<div class="editButtons">'+btn('back','Back','link')+(i<data.pages.length-1?btn('edit:'+(i+1),'Next page','minor'):'')+btn('forward','Preview')+'</div></div><div class="liveMock"><div id="mock"></div><small role="status" id="layoutHint"></small></div></div>'
 }
 function preview(){
  const test=config.service==='demo'
@@ -229,7 +247,24 @@ function paint(){
  card.name||='Someone special'
  const edit=data.step==='write'
  mountKeepsake($('#mock'),card,edit?data.selected:0)
- if(edit)$('#mock .leafControls').remove()
+ if(edit){
+  $('#mock .leafControls').remove()
+  const face=$('#mock .paperFace')
+  const check=()=>{
+   if(!face.isConnected)return
+   const issue=measure(face)
+   const hint=$('#layoutHint')
+   hint.textContent=issue.overflowX?'Part of this layout extends past the page. Adjust it before sending.':
+    issue.smallText?'Some text is smaller than 14 pixels. Check it on a phone.':
+    issue.tall?'This page is long. Consider splitting it into two.':''
+  }
+  for(const image of face.querySelectorAll('img'))image.addEventListener('load',check,{once:true})
+  document.fonts.ready.then(check)
+ }
+}
+function measure(face){
+ return {overflowX:face.scrollWidth>face.clientWidth+1,tall:face.clientHeight>face.clientWidth*1.65,
+  smallText:[...face.querySelectorAll('.setText,.setTitle')].some(el=>el.textContent&&parseFloat(getComputedStyle(el).fontSize)<14)}
 }
 async function addPhotos(files){
  const list=Array.from(files).slice(0,12-data.photos.length)
@@ -244,6 +279,7 @@ async function addPhotos(files){
   const src=canvas.toDataURL('image/jpeg',.82)
   if(src.length>1500000||size+src.length>11600000)throw Error('These images are too large. Try a smaller photo.')
   size+=src.length
+  data.ratios[data.photos.length]=Number((canvas.width/canvas.height).toFixed(3))
   data.photos.push(src);changed()
  }
  save();draw(false)
@@ -256,16 +292,39 @@ const choices=[
 function brief(){
  const proposal=!template()&&data.proposals[Number(data.design.replace('option',''))-1]
  const [occasion='',memory='',reveal='',closing='']=data.answers.map(x=>x?.trim()||'')
- return {recipient:data.name.trim(),occasion,memory,reveal,closing,count:data.count||0,tone:data.tone||'Natural',
+ return {ratios:data.ratios,taste:data.taste,palette:data.palette,motion:data.motion,recipient:data.name.trim(),occasion,memory,reveal,closing,count:data.count||0,tone:data.tone||'Natural',
   templateId:template()?.id,idea:template()?'':data.brief,proposal:proposal?{title:proposal.title,description:proposal.description}:undefined,photos:data.photos.map((_,i)=>data.captions?.[i]||'')}
+}
+function removeSlot(p,index){
+ if(p.html){p.html=p.html.replace(/\{\{([1-4])\}\}/g,(token,n)=>n-1===index?'':n-1>index?'{{'+(n-1)+'}}':token)
+  if(!p.html.trim())p.html='{{text}}'
+ }
+}
+async function revisePage(){
+ const index=data.selected,current=data.pages[index],seq=epoch
+ if(!data.change?.trim())throw Error('Describe the change first.')
+ const face=$('#mock .paperFace')
+ const preview=measure(face)
+ const {title,text,action,html,turn,effect,pics}=current
+ const revision={index,total:data.pages.length,current:{title,text,action,html,turn,effect,pics},request:data.change,preview}
+ const stamp=JSON.stringify([current,brief(),data.change])
+ note('Revising this page…')
+ const result=await request('assist',{draft:data.id,kind:'revise',brief:brief(),revision})
+ if(seq!==epoch||index!==data.selected||stamp!==JSON.stringify([current,brief(),data.change]))return
+ Object.assign(current,result.page)
+ if(index>0&&index<data.pages.length-1)current.type=current.text?'note':'album'
+ data.change='';data.order='';save();draw(false);note('Page updated. Check the result before sharing.')
 }
 async function composeAction(kind){
  const b=brief(),stamp=JSON.stringify(b),seq=epoch
  if(data.pages.length&&!confirm('Replace the current pages and edits with a new card?'))return
  save()
- note(kind==='write'?'Writing your card…':'Arranging your pages…')
+ note(kind==='design'?'Designing your card and checking the layout…':'Arranging your pages…')
  const result=await ask(kind,b)
  if(seq!==epoch||JSON.stringify(brief())!==stamp)return
+ if(result.theme)data.style=result.theme
+ data.language=result.language||''
+ data.change=''
  data.pages=result.pages;data.written=stamp;data.built=data.design;data.selected=0;data.order=''
  data.initialCount=b.count
  toast=data.pages.length+' pages · '+(result.source==='local'?'Your own words':'Draft ready')+'. '+
@@ -287,7 +346,7 @@ async function propose(){
  choice.description=String(choice.description??'').slice(0,900)
  if(!stock.includes(choice.style))choice.style='rose'
  data.used=r.count;data.proposals.push(choice)
- data.design='option'+data.proposals.length;data.style=choice.style;data.order=''
+ data.design='option'+data.proposals.length;data.style=choice.style;data.palette=choice.style;data.order=''
  save();draw(false)
 }
 async function forward(){
@@ -365,8 +424,7 @@ async function download(){
  const resource=async path=>{const r=await fetch(path);if(!r.ok)throw Error('Could not package this card. Try again.');return r.text()}
  const css=await resource('make/card.css')
  const notices=(await Promise.all(['instrument-serif','dm-sans','caveat'].map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
- const data=JSON.stringify(delivery).replaceAll('<','\\u003c')
- const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>A card for you</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,65svh);margin:auto}</style><main></main><script>'+mountKeepsake.toString()+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
+ const html=standalone(delivery,fonts,css,notices)
  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='Dearly-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
@@ -413,7 +471,7 @@ async function act(action){
  const [a,k,v]=action.split(':'),i=Number(k),idx=data.selected
  if(a==='answer'){data.q=i;draw();save()}
  else if(a==='resumeEdit')move('write')
- else if(['arrange','generate'].includes(a))await composeAction(a==='generate'?'write':a)
+ else if(['arrange','generate'].includes(a))await composeAction(a==='generate'?'design':a)
  else if(a==='pick'){
   if(k==='path'&&data.path!==v)data.design=v==='blank'?'option0':''
   data[k]=v;changed();draw(false)
@@ -431,20 +489,28 @@ async function act(action){
   }))
   await addPhotos(files)
  }else if(a==='removePhoto'){
-  data.photos.splice(i,1);data.captions.splice(i,1)
-  data.pages.forEach(p=>p.pics=p.pics.filter(x=>x!==i).map(x=>x>i?x-1:x))
+  data.photos.splice(i,1);data.captions.splice(i,1);data.ratios.splice(i,1)
+  data.pages.forEach(p=>{
+   const n=p.pics.indexOf(i)
+   if(n>=0)removeSlot(p,n)
+   p.pics=p.pics.filter(x=>x!==i).map(x=>x>i?x-1:x)
+  })
   changed();draw(false)
  }else if(a==='peek')document.querySelector('.shelfItem button.jacket img[src="gallery/'+k+'/0.webp"]').parentElement.click()
  else if(a==='filter'){filter=k;draw(false)}
- else if(a==='template'){data.design=stories[i].id;data.style=stock[stories[i].slot];changed();draw(false)}
+ else if(a==='template'){data.design=stories[i].id;data.style=stock[stories[i].slot];data.palette=data.style;changed();draw(false)}
  else if(a==='propose')await propose()
- else if(a==='idea'){data.design='option'+i;data.style=data.proposals[i-1]?.style||data.style;changed();draw(false)}
- else if(a==='style'){data.style=k;changed();draw(false)}
- else if(a==='edit'){data.selected=i;save();draw()}
+ else if(a==='idea'){data.design='option'+i;data.style=data.proposals[i-1]?.style||data.style;data.palette=data.style;changed();draw(false)}
+ else if(a==='style'){data.style=k;data.palette=k;changed();draw(false)}
+ else if(a==='revise')await revisePage()
+ else if(a==='edit'){data.change='';data.selected=i;save();draw()}
  else if(a==='place'){
   const p=data.pages[idx].pics
-  if(p.includes(i))p.splice(p.indexOf(i),1)
-  else if(p.length<4)p.push(i)
+  if(p.includes(i)){removeSlot(data.pages[idx],p.indexOf(i));p.splice(p.indexOf(i),1)}
+  else if(p.length<4){
+   p.push(i)
+   if(data.pages[idx].html)data.pages[idx].html+='<div>{{'+p.length+'}}</div>'
+  }
   else throw Error('Remove a photo before adding another.')
   changed();draw(false)
  }else if(a==='add'){
@@ -478,7 +544,16 @@ host.addEventListener('click',e=>{
 host.addEventListener('input',e=>{
  const f=e.target.dataset.field,val=e.target.value
  if(!f)return
- if(f.startsWith('p.'))data.pages[data.selected][f.slice(2)]=val
+ if(f==='change'){data.change=val;return}
+ if(f.startsWith('p.')){
+  const p=data.pages[data.selected],key=f.slice(2)
+  p[key]=val
+  if(p.html&&key==='text'&&!val){p.effect='none';p.action=''}
+  if(p.html&&['title','text'].includes(key)){
+   const token='{{'+key+'}}'
+   if(val&&!p.html.includes(token))p.html=key==='title'?token+p.html:p.html+token
+  }
+ }
  else if(f==='count')data.count=Number(val)
  else if(f.startsWith('caption'))data.captions[Number(f.slice(7))]=val
  else if(f.startsWith('answer'))data.answers[Number(f.slice(-1))]=val

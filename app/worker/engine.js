@@ -118,7 +118,7 @@ function arrange(b){
  pages.push(page('end','',closing,photos.splice(0,4),gift?'':b.reveal))
  return pages
 }
-async function complete(env,instructions,input,schema,maxTokens){
+async function complete(env,instructions,input,schema,maxTokens,creative=false){
  const active=provider(env)
  requirePlan(active,'AI writing is unavailable.',503)
  const claude=active.name==='Anthropic'
@@ -129,17 +129,21 @@ async function complete(env,instructions,input,schema,maxTokens){
   model:active.model,instructions,input:JSON.stringify(input),store:false,max_output_tokens:maxTokens,
   text:{format:{type:'json_schema',name:'card',schema,strict:true}}
  }
+ if(creative&&!claude){
+  payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.1-terra'
+  payload.reasoning={effort:'high'}
+ }
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  let response
  try{
   response=await fetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
-   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)})
+   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
  }catch{requirePlan(false,'The writer did not respond. Your draft is saved.',502)}
  requirePlan(response.ok,'AI writing is unavailable. You can still create a card with your own words.',502)
  const result=await response.json()
  const raw=claude?result.content?.find(x=>x.type==='text')?.text:result.output?.flatMap(o=>o.content||[]).find(p=>p.type==='output_text')?.text
  requirePlan(raw&&result.status!=='incomplete'&&result.stop_reason!=='max_tokens','The writer could not finish. Try a shorter card.',502)
- const usage={model:active.model,input:result.usage?.input_tokens||0,output:result.usage?.output_tokens||0}
+ const usage={model:payload.model,input:result.usage?.input_tokens||0,output:result.usage?.output_tokens||0}
  return {raw,usage}
 }
 function generate(env,b,guide){

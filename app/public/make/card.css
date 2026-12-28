@@ -62,3 +62,26 @@
  @keyframes mapInk{from{stroke-dashoffset:.9}}
  @keyframes mapWords{from{opacity:0}}
 }
+/* The sheet underneath remains in normal flow during a turn. */
+.keepsake{--paper:#fff8e9;--accent:#b14242}
+.keepsake.sea{--accent:#a83b22}
+.keepsake.pine{--accent:#885522}
+.paperLeaf{perspective:240cqw;perspective-origin:0 50%;isolation:isolate;overflow:clip}
+.paperFace{position:relative;animation:none}
+.paperFace.leaving{position:absolute;inset:0;pointer-events:none}
+.paperFace.turning{z-index:2;backface-visibility:hidden}
+.paperFace.bespoke{padding:7cqw;outline:none;border:none;background:linear-gradient(90deg,#49271118,transparent 4%,#fff5 5%,transparent 7%),var(--paper);color:var(--dark);white-space:normal}
+.paperFace.bespoke.cover{background:linear-gradient(90deg,#0001,transparent 6%),var(--light)}
+.composition{width:100%;font:5cqw/1.35 DM,sans-serif}
+.composition>div,.composition div{min-width:0;max-width:100%}
+.composition .setTitle,.composition .setText{white-space:pre-wrap;overflow-wrap:anywhere}
+.composition>.setTitle{font:12cqw/1 Instrument,serif}
+.composition svg{width:100%;display:block;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
+.composition .printPhoto{display:block;width:100%;padding:0;transform:none}
+.composition .printPhoto img{aspect-ratio:auto;max-height:87cqw;object-fit:contain}
+.composition .discovery,.keepsake .egg{min-height:44px;min-width:44px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}
+.composition .discovery[aria-expanded=false]{font:600 max(15px,4.4cqw) DM,sans-serif;border:1px dashed;border-radius:4px;padding:3cqw}
+.keepsake .egg[aria-expanded=false]{font-size:7cqw}
+.keepsake .egg[aria-expanded=true]{font:7cqw/1.14 Hand,cursive;border-block:1px dotted;padding:3cqw}
+.keepsake.still *{animation:none!important;transition:none!important}
+.keepsake.still .trailPath{stroke-dashoffset:0}
