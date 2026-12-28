@@ -1,61 +1,111 @@
-// Push to talk. Always leave the transcript editable before sending it.
-export function dictation({hosted,draft,onText,onState,onError}){
- let cancel=false,stream,stop,timer
+// One spoken turn. Request a fresh stream for each answer and release it
+// before transcription so that prompts and thinking time are never recorded.
+export function dictation({service,draft,automatic=false,onText,onState,onError,onLevel=()=>{}}){
+ let cancelled=false,stream,stop,timer,meter,context,controller,heard=false,processing=false
  function release(){
-  clearTimeout(timer)
-  stream?.getTracks().forEach(track=>track.stop())
-  if(!cancel)onState('')
+  clearTimeout(timer);clearInterval(meter)
+  stream?.getTracks().forEach(track=>track.stop());stream=null
+  context?.close().catch(()=>{});context=null
  }
  function finish(text){
-  if(cancel)return
-  release()
-  if(text?.trim())onText(text.trim())
-  else onError('I didn’t catch anything. Try again or type your message.')
+  if(cancelled)return
+  if(!text?.trim())return fail('I didn’t catch that. Tap to try again.')
+  release();cancelled=true;onState('');onText(text.trim())
  }
  function fail(message){
-  if(cancel)return
-  release();cancel=true
-  onError(message||'Microphone access failed. Allow microphone access or type instead.')
+  if(cancelled)return
+  release();cancelled=true;onState('')
+  onError(message||'Allow microphone access for this site, or switch to writing.')
+ }
+ function monitor(recorder){
+  if(!automatic||!context)return
+  const analyser=context.createAnalyser()
+  analyser.fftSize=1024
+  context.createMediaStreamSource(stream).connect(analyser)
+  const buffer=new Float32Array(analyser.fftSize)
+  let speech=0,last=0
+  meter=setInterval(()=>{
+   analyser.getFloatTimeDomainData(buffer)
+   let sum=0
+   for(const v of buffer)sum+=v*v
+   const level=Math.sqrt(sum/buffer.length)
+   onLevel(Math.min(1,level*10))
+   if(level>.018){
+    last=Date.now();speech++
+    if(speech>=4)heard=true
+   }
+   if(heard&&Date.now()-last>1650&&recorder.state==='recording')stop()
+  },55)
  }
  async function start(){
   try{
-   if(hosted&&navigator.mediaDevices?.getUserMedia&&window.MediaRecorder){
+   if(service!=='browser'){
+    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return fail('This browser can’t access the microphone. Open in a browser with microphone support or switch to writing.')
     onState('Allow microphone access…')
-    stream=await navigator.mediaDevices.getUserMedia({audio:true})
-    if(cancel)return release()
     const mimeType=['audio/webm','audio/mp4','audio/ogg'].find(t=>MediaRecorder.isTypeSupported(t))
-    if(!mimeType)return fail('Use keyboard dictation or type in this browser.')
+    if(!mimeType)return fail('This browser cannot record a supported audio format. Switch to writing.')
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+    if(cancelled)return release()
+    if(automatic&&window.AudioContext){
+     try{context=new AudioContext();context.resume().catch(()=>{})}catch{}
+    }
     const recorder=new MediaRecorder(stream,{mimeType,audioBitsPerSecond:64000})
     const parts=[]
     recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
-    recorder.onerror=()=>fail()
+    recorder.onerror=()=>fail('The recording stopped. Tap to try again.')
     recorder.onstop=async()=>{
-     clearTimeout(timer)
-     stream.getTracks().forEach(track=>track.stop())
-     if(cancel)return
+     release()
+     if(cancelled)return
+     if(!parts.length)return fail('No audio captured. Check the microphone and try again.')
      onState('Transcribing…')
+     controller=new AbortController()
      try{
-      const res=await fetch('/api/voice?draft='+encodeURIComponent(draft),{method:'POST',body:new Blob(parts,{type:mimeType})})
+      const res=await fetch('/api/voice?draft='+encodeURIComponent(draft),{method:'POST',body:new Blob(parts,{type:mimeType}),signal:controller.signal})
       const r=await res.json()
       if(!res.ok)return fail(r.error)
       finish(r.text)
-     }catch{fail('Couldn’t transcribe that. You can try again or type.')}
+     }catch{fail('Couldn’t transcribe that. Tap to try again or switch to writing.')}
+    }
+    stop=()=>{
+     if(recorder.state==='recording'){
+      processing=true;recorder.stop();clearInterval(meter)
+     }
     }
     recorder.start()
-    stop=()=>{if(recorder.state==='recording')recorder.stop()}
+    monitor(recorder)
    }else{
     const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
-    if(!Recognition)return fail('This browser has no speech recognition. Use keyboard dictation or type instead.')
+    if(!Recognition)return fail('Recording isn’t available in this browser. You can continue in writing.')
     const listener=new Recognition()
-    listener.lang=navigator.language;listener.continuous=true
+    listener.lang=navigator.language;listener.continuous=!automatic
     let transcript=''
-    listener.onresult=e=>{transcript=Array.from(e.results,x=>x[0].transcript).join(' ')}
-    listener.onerror=()=>fail('Speech recognition is unavailable. Try keyboard dictation or type instead.')
+    listener.onresult=e=>{transcript=Array.from(e.results,x=>x[0].transcript).join(' ');heard=!!transcript.trim()}
+    listener.onerror=e=>fail(e.error==='not-allowed'?undefined:'Couldn’t hear you. Check the mic or switch to writing.')
     listener.onend=()=>finish(transcript)
-    listener.start();stop=()=>cancel?listener.abort():listener.stop()
+    listener.start();stop=()=>cancelled?listener.abort():listener.stop()
    }
    timer=setTimeout(()=>stop(),90000);onState('Listening…')
-  }catch{fail()}
+  }catch(e){fail(e.name==='NotFoundError'?'No microphone found. Connect one or switch to writing.':undefined)}
  }
- return {start,stop:()=>stop?.(),cancel(){cancel=true;stop?.();release()}}
+ return {start,stop:()=>stop?.(),heard:()=>heard,processing:()=>processing,cancel(){cancelled=true;controller?.abort();stop?.();release()}}
+}
+
+// Speak the question before opening the microphone. Keep the written question
+// available even when the OS has no matching voice or audio is blocked.
+export function speak(question,ready){
+ let ended=false,timer,utterance
+ const synth=window.speechSynthesis
+ function finish(){
+  if(ended)return
+  ended=true;clearTimeout(timer);ready()
+ }
+ try{
+  utterance=new SpeechSynthesisUtterance(question)
+  utterance.lang=/\b(was|karte|oder|möchtest|wie|für|dir|deine)\b/i.test(question)?'de-DE':'en-US'
+  utterance.rate=.98
+  utterance.onend=utterance.onerror=finish
+  timer=setTimeout(()=>{synth.cancel();finish()},Math.max(8000,question.length*95))
+  synth.speak(utterance)
+ }catch{queueMicrotask(finish)}
+ return ()=>{ended=true;clearTimeout(timer);synth?.cancel()}
 }

@@ -4,6 +4,7 @@ import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {sampleType,sampleVersion} from './worker/samples.js'
 import worker from './worker/index.js'
+import {localSpeech} from './scripts/local-speech.mjs'
 export function services(){
  const db=new DatabaseSync(':memory:')
  db.exec('PRAGMA foreign_keys=ON')
@@ -21,6 +22,7 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
   env.OPENAI_API_KEY=process.env.OPENAI_API_KEY
   env.DEARLY_CREATIVE_MODEL=process.env.DEARLY_CREATIVE_MODEL
  }
+ if(!env.OPENAI_API_KEY)env.localTranscribe=localSpeech()
  const samples=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples')
  env.SAMPLES={async get(key){
   if(key!==sampleVersion+'/gallery/stories.json')return null
@@ -35,7 +37,13 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
    const url=new URL(req.url,origin)
    if(url.origin!==origin){res.writeHead(403);res.end();return}
    if(url.pathname.startsWith('/api/')){
-    const parts=[];for await(const chunk of req)parts.push(chunk)
+    const parts=[]
+    let bytes=0
+    for await(const chunk of req){
+     bytes+=chunk.length
+     if(bytes>(url.pathname==='/api/voice'?3145728:12500000)){res.writeHead(413);res.end();return}
+     parts.push(chunk)
+    }
     const request=new Request(url,{method:req.method,headers:req.headers,body:parts.length?Buffer.concat(parts):undefined})
     const response=await worker.fetch(request,env,{waitUntil:p=>p.catch(console.error)},'local-demo')
     res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return

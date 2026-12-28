@@ -252,3 +252,7 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
  body>main:has(>.postal){max-width:min(100%,880px,109svh)}
  body>main>.postal{width:100%}
 }
+.postal.letter-serif .composition,.postal.letter-serif .sender{font-family:Instrument,Georgia,serif}
+.postal.letter-sans .composition,.postal.letter-sans .sender{font-family:DM,sans-serif}
+.postal:is(.letter-sans,.letter-serif) .paperFace:not(.cover) .composition:not(.memorySheet) .setText{font-size:.87em;line-height:1.4}
+.postal.letter-sans .cover .setTitle{font-family:DM,sans-serif;font-style:normal}

@@ -73,7 +73,6 @@
 .miniRoll img:nth-child(even){transform:rotate(6deg)}
 .miniRoll span{padding-left:12px}
 .chatDesk{max-width:675px}
-.chatDesk .said{font-size:17px;background:#f6eee1;border-radius:16px 16px 2px 16px;padding:14px 18px;margin:0 0 24px auto;text-align:left;width:fit-content;overflow-wrap:anywhere;white-space:pre-wrap}
 .said+h1{font-size:clamp(36px,4vw,55px);margin-bottom:24px}
 .composer{padding:18px;border:1px solid #d6c6b7;border-radius:19px;background:#fffefa;box-shadow:0 6px 19px #3818070a}
 .composer:focus-within{border-color:#9c7465;box-shadow:0 0 0 3px #a4816c19}
@@ -144,3 +143,84 @@
 }
 .photoConsent{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;cursor:pointer;margin-top:12px}
 .photoConsent input{width:17px;height:17px;accent-color:var(--red)}
+
+/* Interview */
+.welcome p{max-width:26em;text-wrap:balance}
+.methods{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;max-width:530px;margin:0 auto 30px}
+.method{display:flex;align-items:center;text-align:left;gap:14px;border:1px solid #d9cdbf;border-radius:20px;padding:20px 16px;background:#fffefa;transition:border-color .2s,background .2s}
+.method:hover{border-color:#b47868}
+.method[aria-pressed=true]{border-color:var(--red);background:#fff3ec;box-shadow:0 0 0 .5px var(--red)}
+.methodIcon{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#f7f0e5}
+.method[aria-pressed=true] .methodIcon{color:white;background:var(--red)}
+.method svg{width:22px}
+.method b{font-size:19px}
+.method small{margin:2px 0 0}
+.method i{margin-left:auto;width:17px;height:17px;border-radius:50%;border:1px solid #c5b7a8;background:white}
+.method[aria-pressed=true] i{border:5px solid var(--red)}
+.welcome .begin{min-width:228px}
+.welcome .notice,.thread .chatTip{font-size:13px;margin:13px auto 0;text-align:center;text-wrap:balance}
+.welcome .extras{max-width:450px;margin-top:24px}
+.welcome .extras summary{color:#654a3f}
+.interviewBar,.switchMode,.endInterview,.sendReply{display:flex;align-items:center;justify-content:center}
+.interviewBar{gap:20px;margin-top:18px}
+.interviewBar button{gap:8px;min-height:44px;font-size:15px;font-weight:bold}
+.switchMode svg{width:19px;height:19px}
+.switchMode:hover{color:var(--red)}
+.endInterview{padding:0 21px;border-radius:40px;border:1px solid #e6b5a8;color:#ad271e}
+.endInterview:hover{background:#ffede5}
+.workshop.chat:has(.thread){margin-block:16px}
+.thread{margin:auto;max-width:680px;display:flex;flex-direction:column;height:clamp(360px,calc(100dvh - 163px),820px)}
+.dialogue{flex:1;overflow:auto;overscroll-behavior:contain;padding:22px 4px;scrollbar-width:thin}
+.bubble{display:flex;gap:13px;width:fit-content;max-width:93%;overflow-wrap:anywhere;white-space:pre-wrap;animation:arrive .3s ease-out}
+.bubble+.bubble{margin-top:22px}
+.bubble.question{font:clamp(26px,2.4vw,36px)/1.16 Instrument,serif;letter-spacing:-.02em;text-wrap:pretty}
+.bubble.question svg{flex:none;color:var(--red);width:.82em;height:.82em;transform:rotate(-12deg);margin-top:.18em}
+.bubble.question:only-child{margin:clamp(12px,10svh,85px) auto 0;flex-direction:column;align-items:center;max-width:12em;text-align:center;font-size:clamp(37px,5vw,63px);line-height:1.04;text-wrap:balance;gap:22px}
+.bubble.question:only-child svg{width:.68em;height:.68em}
+.bubble.reply{margin-left:auto;border-radius:22px 22px 5px 22px;background:#f6e8dc;padding:14px 20px;font-size:17px;line-height:1.5;max-width:83%}
+.bubble.working{font:italic 24px Instrument;color:#745348}
+.messageLine{display:flex;align-items:flex-end;gap:10px;padding:9px 10px 9px 20px;border-radius:32px;background:#fffefa;border:1px solid #d6c6b7;box-shadow:0 6px 19px #3818070a}
+.messageLine:focus-within{border-color:#ab7965;box-shadow:0 0 0 3px #a4816c19}
+.messageLine textarea{flex:1;min-width:0;background:none;color:var(--ink);border:0;outline:none;resize:none;font:17px/24px DM,sans-serif;padding:10px 0;max-height:130px}
+.sendReply{width:44px;height:44px;border-radius:50%;background:var(--red);color:white}
+.sendReply svg{transform:rotate(-90deg)}
+.thread .chatTip{margin-top:6px}
+.voiceRoom{text-align:center;max-width:690px;margin:auto;padding-top:1svh}
+.aura{--level:0;position:relative;width:clamp(156px,29svh,255px);aspect-ratio:1;border-radius:50%;margin:1svh auto 4svh;display:block}
+.workshop .aura:disabled{opacity:1}
+.halo,.planet,.planet i,.planet:after{position:absolute;inset:0;border-radius:50%}
+.halo{filter:drop-shadow(0 16px 21px #ba586536);animation:floatVoice 4s ease-in-out infinite}
+.planet{isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 30% 20%,#fffde5 1%,#ffb683 22%,transparent 48%),radial-gradient(ellipse at 77% 80%,#32c7ff,#885de9 30%,transparent 62%),#eb2863;box-shadow:0 0 42px #ff675333;transform:scale(calc(.91 + var(--level)*.13));transition:transform .12s}
+.planet i{inset:-28% -8% 10% -30%;box-shadow:inset -12px -13px 32px #ffdb9a,inset -4px -4px 6px #fff3da;border-radius:48% 52% 64% 36%;mix-blend-mode:screen;animation:whirl 7s linear infinite;transform-origin:56% 68%}
+.planet i:nth-child(2){inset:14% -24% -19% -6%;box-shadow:inset 4px 13px 26px #8dfaff,inset 2px 3px 4px white;transform-origin:48% 41%;animation-duration:5.7s;animation-direction:reverse}
+.planet i:nth-child(3){inset:14% -14% -7% -18%;box-shadow:inset 2px 3px 30px #ffc6ff,inset 1px 5px 8px white;animation-duration:9s;transform-origin:50% 33%}
+.planet:after{content:'';box-shadow:inset 0 1px 6px 3px #fff9,inset 0 -12px 24px #fff5;background:radial-gradient(ellipse at 30% 15%,#fffc 0%,transparent 22%)}
+[data-phase=speaking] .planet{animation:swell .68s ease-in-out alternate infinite}
+[data-phase=thinking] .planet,[data-phase=waiting] .planet{animation:whirl 2s linear infinite}
+#phase{font-weight:bold;font-size:15px;color:#ac2b21;margin-bottom:16px}
+.voiceRoom h1{font-size:clamp(31px,3.55vw,47px);text-wrap:balance;overflow-wrap:anywhere}
+.voiceRoom #heard:empty{display:none}
+.voiceRoom #heard{margin:18px auto 0;font-size:16px;max-width:30em;max-height:4.5em;overflow:auto;overflow-wrap:anywhere}
+#voiceHint{margin-top:18px;font-size:14px;color:var(--gray)}
+@keyframes arrive{from{opacity:0;transform:translateY(6px)}}
+@keyframes whirl{to{transform:rotate(360deg)}}
+@keyframes floatVoice{50%{transform:translateY(-9px)}}
+@keyframes swell{from{transform:scale(.91)}to{transform:scale(1.02)}}
+@media(max-width:560px){
+ .methods{gap:10px;margin-bottom:23px}
+ .method{position:relative;flex-direction:column;text-align:center;padding:17px 4px 13px;gap:8px}
+ .method i{position:absolute;right:11px;top:11px}
+ .method small{font-size:13px}
+ .interviewBar{gap:15px}
+ .interviewBar button{font-size:14px}
+ .endInterview{padding-inline:13px}
+ .thread{height:calc(100dvh - 146px);min-height:310px}
+ .dialogue{padding-block:14px}
+ .bubble.question:only-child{margin-top:5svh}
+ .bubble.reply{font-size:16px}
+ .voiceRoom .aura{width:clamp(135px,24svh,210px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .halo,.planet i,.voiceRoom .planet,.bubble{animation:none;transition:none}
+ .voiceRoom .planet{transform:none}
+}

@@ -31,6 +31,7 @@ function validate(c){
  check(Array.isArray(c.photos)&&c.photos.length<=12&&c.photos.every(x=>str(x,1600000)&&x.startsWith('data:image/jpeg;base64,')&&!/[^a-zA-Z0-9+/=]/.test(x.slice(23))))
  check(Array.isArray(c.pages)&&c.pages.length>=2&&c.pages.length<=14)
  check(c.language===undefined||typeof c.language==='string'&&/^[a-z]{2}$/.test(c.language))
+ check(c.lettering===undefined||['hand','serif','sans'].includes(c.lettering))
  check(c.signOnLetter===undefined||typeof c.signOnLetter==='boolean')
  check(c.stationery===undefined||c.stationery==='postcard-v1')
  check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))
@@ -76,7 +77,7 @@ async function studio(env,owner,body){
  }
 }
 async function transcribe(request,env,owner,url){
- check(owner&&engine.provider(env)?.name==='OpenAI','Voice recording is unavailable here.',503)
+ check(owner&&(env.localTranscribe||engine.provider(env)?.name==='OpenAI'),'Voice recording is unavailable here.',503)
  const draft=url.searchParams.get('draft')
  check(isId(draft))
  const mime=request.headers.get('content-type')?.split(';')[0]
@@ -85,6 +86,12 @@ async function transcribe(request,env,owner,url){
  check(Number(request.headers.get('content-length'))<=max,'Try a shorter voice note.',413)
  const blob=await request.blob()
  check(blob.size>0&&blob.size<=max,'Try a shorter voice note.',413)
+ if(env.localTranscribe){
+  const lang=url.searchParams.get('lang')
+  const text=await env.localTranscribe(blob,['en','de'].includes(lang)?lang:undefined)
+  check(str(text,2200)&&text.trim(),'I didn’t catch that. Tap to try again.',422)
+  return json({text})
+ }
  await reserve(env,owner,draft,'voice',10)
  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
  const form=new FormData()
@@ -204,7 +211,7 @@ async function api(request,env,ctx,url,owner){
  const action=url.pathname.slice(5)
  if(action==='config'){
   const writer=engine.provider(env)
-  return json({ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
+  return json({speech:env.localTranscribe?'local':writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
  }
  check(request.method==='POST','Use POST',405)
  if(!env.BUCKET&&!['assist','studio','voice'].includes(action))check(false,'Card storage is unavailable.',503)

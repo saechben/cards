@@ -5,6 +5,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  const root=el('div','keepsake '+(['rose','sun','pine','sea'].includes(card.theme)?card.theme:'rose'))
  const postal=card.stationery==='postcard-v1'
  if(postal)root.classList.add('postal')
+ if(['serif','sans'].includes(card.lettering))root.classList.add('letter-'+card.lettering)
  const leaf=el('div','paperLeaf'),controls=el('div','leafControls')
  leaf.setAttribute('aria-live','polite')
  const prev=el('button','rewind','Back'),where=el('span','position'),next=el('button','advance')

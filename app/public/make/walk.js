@@ -1,16 +1,16 @@
-import {dictation} from './voice.js'
-import {mountKeepsake,standalone} from './card.js'
+import {dictation,speak} from './voice.js?v=13'
+import {mountKeepsake,standalone} from './card.js?v=13'
 ;(()=>{
 const $=q=>document.querySelector(q),host=$('#maker')
 const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const newId=()=>crypto.randomUUID()
-const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',messages:[],prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
+const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
 const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+t+'</button>'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
-const stepTitles={photos:'Photos',chat:'Your story',preview:'Preview'}
-const pageCard=()=>({stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
+const stepTitles={photos:'Photos',chat:'Interview',preview:'Preview'}
+const pageCard=()=>({stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos,pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -31,6 +31,10 @@ function restore(saved){
    }
   }
  }
+ if(saved.messages?.length===2&&!saved.turns){
+  draft.turns=[opening,saved.messages[0]];draft.question=saved.messages[1]
+ }
+ delete draft.messages
  return draft
 }
 async function request(action,value){
@@ -108,35 +112,56 @@ function photos(){
  '<button class="drop" data-act="files"><span class="littlePrints">'+prints()+'</span><span class="pill">Choose photos '+arrow+'</span><span>or drop them here</span></button>')+
  '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':stories.length?btn('samples','Try sample photos','link'):'')+'<small>Original photos stay here until checkout.</small></div>'+
  '<div class="startActions">'+btn('story',has?'Tell me your story '+arrow:'Continue without photos '+arrow,has?'pill':'link')+'</div>'+
- '<div class="draftTools">'+(old?btn('resume','Return to preview','link'):'')+(old||has||data.prompt?btn('reset','Start over','quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">Last order</a>':'')+'</div></section>'
+ '<div class="draftTools">'+(old?btn('resume','Return to preview','link'):'')+(old||has||data.prompt||data.turns.length?btn('reset','Start over','quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">Last order</a>':'')+'</div></section>'
 }
-function composer(edit){
- const field=edit?'change':'prompt'
- const copy=edit&&!config.ai?'Replacement note':edit?'What would you like to change?':data.messages.length?'Your reply':'Tell me your story'
- const placeholder=edit?(config.ai?'Make the ending funnier and put the beach photo first…':'Replace the note on the back…'):data.messages.length?'Your reply…':'For Mum. Remember when we missed the ferry and you turned the wait into a picnic?'
- return '<div class="composer"><textarea aria-label="'+copy+'" rows="'+(edit?2:4)+'" maxlength="'+(config.ai?2200:450)+'" data-field="'+field+'" placeholder="'+placeholder+'">'+h(data[field])+'</textarea>'+
+const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
+const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
+const opening='Who’s the card for, and what’s the occasion?'
+const ask=()=>data.question||opening
+const speakingNotice=()=>config.speech==='hosted'?'OpenAI transcribes your voice.':config.speech==='local'?'Voice is transcribed locally.':'Voice uses your browser’s speech service.'
+const photoConsent=()=>data.photos.length&&config.writer?.name==='OpenAI'?'<label class="photoConsent"><input type="checkbox" id="photoConsent" '+(data.sharePreviews?'checked':'')+'> Let Astra see small photo previews for this card</label>':''
+function composer(){
+ return '<div class="composer"><textarea aria-label="What would you like to change?" rows="2" maxlength="'+(config.ai?2200:450)+'" data-field="change" placeholder="'+(config.ai?'Make the ending funnier and put the beach photo first…':'Replace the note on the back…')+'">'+h(data.change)+'</textarea>'+
  '<div class="composeBar"><button class="record" type="button" data-act="talk">'+mic+' Talk</button>'+
- btn('send',(edit?'Apply change':'Make my card')+arrow,'pill',!data[field].trim())+'</div></div>'+
- '<small id="voiceInfo" role="status">'+(config.writer?.name==='OpenAI'?'Voice notes go to OpenAI for transcription.':'Voice uses your browser’s speech service.')+' Review before sending.</small>'+
- (data.photos.length&&config.writer?.name==='OpenAI'?'<label class="photoConsent"><input type="checkbox" id="photoConsent" '+(data.sharePreviews?'checked':'')+'> Let Astra see small photo previews for this card</label>':'')
+ btn('send','Apply change'+arrow,'pill',!data.change.trim())+'</div></div>'+
+ '<small id="voiceInfo" role="status">'+speakingNotice()+' Review before sending.</small>'+photoConsent()
 }
-function conversation(){
- return '<section class="chatDesk">'+
+function interviewEntry(){
+ const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
+ return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="Review photos">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
- (data.messages.length?'<p class="said">'+h(data.messages[0])+'</p><h1>'+h(data.messages[1])+'</h1>':
- '<h1>Who’s it <em>for?</em></h1><p>Tell me what you’d love them to remember. A few words are enough.</p>')+
- composer(false)+'<div class="asideLine">'+(config.ai?'Your words and photo dimensions go to '+h(config.writer.name)+'.':'Local preview · Your words will appear as written. Astra is offline.')+'</div>'+
+ '<h1>How shall we <em>chat?</em></h1><p>I’ll ask about the person, the story and how the card should look.</p>'+
+ '<div class="methods" role="group" aria-label="Interview mode">'+mode('talk',wave,'Talk','Answer out loud')+mode('write',pen,'Write','Chat by text')+'</div>'+
+ btn('begin',(data.turns.length?'Resume interview':'Start interview')+arrow,'pill begin')+
+ '<small class="notice">'+(data.channel==='talk'?speakingNotice()+' Answers send after a pause. ':'')+
+ (config.ai?'Your answers go to '+h(config.writer.name)+'.':'Local preview · Astra is offline.')+'</small>'+photoConsent()+
  '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>Add a hidden note or gift</summary>'+
  '<label>Under the stamp<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="A little P.S."></label>'+
- '<label>Gift to unwrap<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="Dinner for two"></label><small>These two fields stay out of the conversation.</small></details>'+
- (data.messages.length?btn('rewrite','Restart conversation','quiet'):'')+'</section>'
+ '<label>Gift to unwrap<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="Dinner for two"></label><small>These two fields stay out of the conversation.</small></details></section>'
+}
+function interviewBar(talk){
+ return '<div class="interviewBar">'+btn('switch',talk?pen+' Switch to writing':wave+' Switch to voice','switchMode')+
+ btn('finish','End interview','endInterview')+'</div>'
+}
+function conversation(){
+ if(!interviewActive)return interviewEntry()
+ if(data.channel==='talk')return '<section class="voiceRoom" data-phase="idle">'+
+ '<button class="aura" aria-label="Speak" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
+ '<div id="phase" role="status">Tap to speak</div><h1>'+h(ask())+'</h1>'+
+ '<p id="heard">'+h(data.prompt)+'</p>'+
+ '<div id="voiceHint">Pause or tap the orb to send. Say “that’s all” to finish.</div>'+interviewBar(true)+'</section>'
+ const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
+ return '<section class="thread"><div class="dialogue" role="log" aria-label="Your interview">'+[...data.turns,ask()].map(bubble).join('')+'</div>'+
+ '<div class="messageLine"><textarea rows="1" maxlength="'+(config.ai?2200:450)+'" data-field="prompt" aria-label="Your reply" placeholder="Write a reply…">'+h(data.prompt)+'</textarea>'+
+ '<button aria-label="Send reply" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
+ interviewBar(false)+'<small class="chatTip">'+speakingNotice()+' Voice answers send after a pause.</small></section>'
 }
 function preview(){
  const test=config.service==='demo'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
  intro('One last <em>look.</em>','Open the envelope and turn the card over.')+
  '<div class="changes"><b>'+data.remaining+' '+(data.remaining===1?'change':'changes')+' left</b>'+
- (data.remaining?composer(true)+(config.ai?'':'<div class="demoEdits">Local preview · Replace the note on the back. Astra is offline.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
+ (data.remaining?composer()+(config.ai?'':'<div class="demoEdits">Local preview · Replace the note on the back. Astra is offline.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
  '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
  btn('checkout',test?'Try demo checkout':config.service==='test'?'Continue to Stripe':'Checkout unavailable','pill',config.service==='disabled')+
  '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Checkout uploads your card and photos. The 30-day link is private to you. You can share the HTML download.</small>'+
@@ -149,6 +174,8 @@ function draw(scroll=true,openAt){
  document.title='Dearly · '+stepTitles[s]
  host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
  if(s==='preview')mountKeepsake($('#mock'),pageCard(),openAt||0,false,openAt!==undefined)
+ const log=$('.dialogue')
+ if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
  if(scroll)scrollTo(0,0)
 }
 async function addPhotos(files){
@@ -224,7 +251,7 @@ async function download(){
  const a=document.createElement('a');a.href=url;a.download='Dearly-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 async function route(){
- stopVoice()
+ stopVoice();interviewActive=false
  const seq=++epoch
  const [root,arg]=location.hash.slice(1).split('/')
  if(!['create','order','card'].includes(root)){host.hidden=true;host.replaceChildren();document.body.classList.remove('creating');return}
@@ -261,16 +288,79 @@ async function locked(fn){
   }
  }finally{busy=false;host.removeAttribute('aria-busy')}
 }
-let voice,recording=false
+let voice,recording=false,interviewActive=false,cancelPrompt,ending=false,pending=false
 function stopVoice(){
- voice?.cancel();voice=null;recording=false
+ cancelPrompt?.();cancelPrompt=null
+ voice?.cancel();voice=null;recording=false;ending=false
+}
+function phase(state,label){
+ const room=$('.voiceRoom')
+ if(!room)return
+ room.dataset.phase=state
+ $('#phase').textContent=label
+ const orb=$('.aura')
+ orb.style.setProperty('--level',0)
+ orb.disabled=['waiting','thinking'].includes(state)
+ orb.setAttribute('aria-label',({speaking:'Skip question and listen',listening:'Send answer',idle:'Tap to speak'})[state]||label)
+}
+function startQuestion(){
+ if(data.channel!=='talk'){
+  $('.messageLine textarea')?.focus()
+  return
+ }
+ if(document.hidden)return
+ phase('speaking','Speaking…')
+ cancelPrompt=speak(ask(),()=>{cancelPrompt=null;listen()})
+}
+function listen(){
+ if(!$('.voiceRoom')||document.hidden)return
+ note('')
+ voice=dictation({service:config.speech,draft:data.id,automatic:true,
+  onLevel:v=>$('.aura')?.style.setProperty('--level',v),
+  onState:s=>{
+   recording=!!s
+   if(s)phase(s==='Listening…'?'listening':'waiting',s)
+   else voice=null
+  },
+  onText:text=>{
+   data.prompt=[data.prompt.trim(),text].filter(Boolean).join(' ')
+   save()
+   const finish=ending;ending=false
+   if(data.prompt.length>(config.ai?2200:450)){
+    data.channel='write';draw(false)
+    return note('Please shorten your answer before sending.')
+   }
+   locked(()=>send(finish))
+  },
+  onError:message=>{
+   if(ending&&data.turns.length){ending=false;return locked(()=>send(true))}
+   ending=false;phase('idle','Tap to try again');note(message)
+  }
+ })
+ voice.start()
+}
+function endInterview(){
+ if(voice&&(voice.heard()||voice.processing())){
+  ending=true;voice.stop();return
+ }
+ stopVoice()
+ if(data.turns.length||data.prompt.trim())return send(true)
+ interviewActive=false;draw()
+}
+function addLine(text,cls){
+ const row=document.createElement('div')
+ row.className='bubble '+cls
+ const span=document.createElement('span')
+ span.textContent=text;row.append(span)
+ const log=$('.dialogue')
+ log.append(row);log.scrollTop=log.scrollHeight
 }
 function talk(){
  if(voice)return voice.stop()
  const field=$('.composer textarea'),button=$('.record'),info=$('#voiceInfo')
  const idle=info.textContent
  const active=document.querySelector('[data-act=send]')
- voice=dictation({hosted:config.writer?.name==='OpenAI',draft:data.id,
+ voice=dictation({service:config.speech,draft:data.id,
   onState:status=>{
    recording=!!status
    info.textContent=status||idle
@@ -299,43 +389,66 @@ async function thumbnail(src){
  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
  return canvas.toDataURL('image/jpeg',.65)
 }
-async function send(){
+async function send(finish=false){
  const edit=data.step==='preview'
  const message=(edit?data.change:data.prompt).trim()
- if(!message||recording)return
+ if(recording||(!message&&(edit||!finish||!data.turns.length)))return
+ if(message.length>(config.ai?2200:450))return note('Please shorten your answer before sending.')
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
- const payload={draft,messages:edit?[message]:[...data.messages,message],ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
+ const turns=message?[...data.turns,ask(),message]:data.turns
+ const payload={draft,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={name:c.name,sign:c.sign,language:c.language,theme:c.theme,
+  payload.current={name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
  }
  save()
- const field=$('.composer textarea'),submit=$('[data-act=send]')
- field.readOnly=true;submit.disabled=true;submit.textContent=edit?'Making changes…':'Making your card…'
- const button=$('.record');button.disabled=true
- let result
- const consent=$('#photoConsent')
+ const field=$('[data-act=send]'),consent=$('#photoConsent')
  if(consent)consent.disabled=true
+ if(field)field.disabled=true
+ if(edit){
+  $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent='Making changes…'
+ }else{
+  pending=true
+  $('.switchMode').disabled=true
+  $('.endInterview').disabled=finish
+  if($('.dialogue')){
+   const editor=$('.messageLine textarea');editor.value='';editor.readOnly=true
+   if(message)addLine(message,'reply')
+   addLine(finish?'Making your card…':'Thinking…','question working')
+  }else{
+   if(message)$('#heard').textContent=message
+   phase('thinking',finish?'Making your card…':'Thinking…')
+  }
+ }
+ let result
  try{
-  if(consent?.checked){
+  if(data.sharePreviews&&config.writer?.name==='OpenAI'&&data.photos.length){
    payload.sharePreviews=true
    payload.previews=await Promise.all(data.photos.map(thumbnail))
    if(seq!==epoch||data.id!==draft)return
   }
   result=await request('studio',payload)
- }
- finally{
+ }catch(error){
+  if(seq===epoch&&!edit){data.channel='write';draw(false)}
+  throw error
+ }finally{
+  pending=false
   if(consent)consent.disabled=false
-  field.readOnly=false;button.disabled=false;submit.disabled=false;submit.innerHTML=(edit?'Apply change':'Make my card')+arrow
+  if(edit&&seq===epoch){
+   $('.composer textarea').readOnly=false;$('.record').disabled=false
+   field.disabled=false;field.innerHTML='Apply change'+arrow
+  }
  }
  if(seq!==epoch||data.id!==draft)return
  if(result.question){
-  data.messages=[message,result.question];data.prompt='';save();draw()
-  $('.composer textarea').focus();return
+  data.turns=turns;data.question=result.question;data.prompt='';save()
+  if(ending){ending=false;draw(false);return send(true)}
+  draw(false);startQuestion();return
  }
+ if(!edit){data.turns=turns;data.question='';data.prompt=''}
  if(result.replacement&&edit){
   const letter=data.pages[1]
   letter.text=result.replacement
@@ -356,6 +469,7 @@ async function send(){
   if(data.secret.trim())data.pages[1].egg=data.secret.trim()
   if(data.gift.trim())data.pages.at(-1).surprise=data.gift.trim()
  }
+ data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
  data.order='';data.change='';data.remaining=result.remaining;data.legacy=false
  if(edit){
@@ -368,10 +482,21 @@ async function send(){
 async function act(action){
  const [a,k]=action.split(':'),i=Number(k)
  if(a==='talk')return talk()
- if(recording)return
+ if(recording&&data.step==='preview')return
+ if(a==='choose'){
+  data.channel=k;save();draw(false);$('[data-act="choose:'+k+'"]').focus({preventScroll:true});return
+ }
+ if(a==='begin'){interviewActive=true;draw();startQuestion();return}
+ if(a==='switch'){
+  data.channel=data.channel==='talk'?'write':'talk';save();draw(false);startQuestion();return
+ }
+ if(a==='finish')return endInterview()
+ if(a==='orb'){
+  if(voice)return voice.stop()
+  cancelPrompt?.();cancelPrompt=null;listen();return
+ }
  if(a==='send')return send()
 
- if(a==='rewrite'){data.prompt=data.messages[0];data.messages=[];save();draw();return}
  if(a==='step')return move(k)
  if(a==='story')return move('chat')
  if(a==='files')return $('#mkFiles').click()
@@ -405,17 +530,25 @@ else if(a==='checkout')await checkout()
 host.addEventListener('click',e=>{
  if(e.target.closest('a[href="#story"]')&&saveTimer)save()
  const b=e.target.closest('button[data-act]')
+ if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
+  ending=true;b.textContent='Finishing…';b.disabled=true;return
+ }
  if(b&&!b.disabled)locked(()=>act(b.dataset.act))
 })
+function resizeReply(field){
+ field.style.height='auto'
+ field.style.height=field.scrollHeight+'px'
+}
 host.addEventListener('input',e=>{
  const field=e.target.dataset.field
  if(!['change','prompt','secret','gift'].includes(field))return
  data[field]=e.target.value
+ if(field==='prompt')resizeReply(e.target)
  if(field==='prompt'||field==='change')$('[data-act=send]').disabled=recording||!data[field].trim()
  clearTimeout(saveTimer);saveTimer=setTimeout(save,250)
 })
 host.addEventListener('keydown',e=>{
- if(e.target.matches('.composer textarea')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+ if(e.target.matches('.composer textarea,.messageLine textarea')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
   e.preventDefault();if(!recording)locked(send)
  }
 })
@@ -424,6 +557,11 @@ host.addEventListener('change',e=>{
  if(e.target.id==='mkFiles')locked(()=>addPhotos(e.target.files))
 })
 addEventListener('pagehide',stopVoice)
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&$('.voiceRoom')&&(voice||cancelPrompt)){
+  stopVoice();phase('idle','Paused · Tap to speak')
+ }
+})
 host.addEventListener('dragover',e=>{if(data.step==='photos')e.preventDefault()})
 host.addEventListener('drop',e=>{if(data.step==='photos'){e.preventDefault();locked(()=>addPhotos(e.dataTransfer.files))}})
 window.addEventListener('hashchange',route)

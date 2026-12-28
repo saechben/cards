@@ -108,3 +108,63 @@ test('image previews require explicit opt-in and stay out of structured text',as
  assert.doesNotMatch(content[0].text,/base64/)
  assert.equal(content[1].image_url,photo)
 })
+
+test('interview asks for missing visuals, then applies them without printing instructions',async t=>{
+ const {send}=await harness(t)
+ const messages=['Who is it for?','For Amelia, her birthday.']
+ const next=()=>send({messages,interview:true,ratios:[1,1]})
+ const memory=(await next()).question
+ assert.match(memory,/Amelia/)
+ const note='You saved my camping trip with that spare pair of socks. I still have them.'
+ messages.push(memory,note)
+ const style=(await next()).question
+ assert.match(style,/look/)
+ messages.push(style,'A blue card with modern lettering, a soft transition and photo 2 on the cover.')
+ const card=await next()
+ assert.equal(card.remaining,3)
+ assert.equal(card.theme,'sea')
+ assert.equal(card.lettering,'sans')
+ assert.equal(card.motion,'fade')
+ assert.deepEqual(card.pages[0].pics,[1])
+ assert.equal(card.pages[1].text,note)
+})
+test('finish button, closing phrases and sufficient detail end the interview',async t=>{
+ for(const reply of ["I don't have anything to add.",'That’s all!','Ich habe nichts mehr hinzuzufügen.',null]){
+  const {send}=await harness(t)
+  const messages=['Who?','For Mia, her birthday.']
+  if(reply)messages.push('Any memories?',reply)
+  const card=await send({interview:true,messages,finish:!reply})
+  assert.equal(card.name,'Mia')
+  assert.equal(card.pages[1].text,'Happy birthday!')
+  assert.equal(card.remaining,3)
+ }
+ const {send}=await harness(t)
+ const card=await send({interview:true,messages:['Who?','For Mia. Thanks for making the best pancakes. Make it pink and elegant.']})
+ assert.equal(card.theme,'rose')
+ assert.equal(card.lettering,'serif')
+ assert.equal(card.pages[1].text,'Thanks for making the best pancakes.')
+})
+test('hosted interviewer can choose to complete early or ask multiple questions without spending edits',async t=>{
+ const {send,calls}=await harness(t,n=>n<3?{...record,question:n===1?'A memory?':'A favourite colour?'}:{...record,lettering:'sans',motion:'still'})
+ const messages=['Who?','For N.']
+ const next=()=>send({interview:true,messages})
+ messages.push((await next()).question,'We shared a picnic.')
+ messages.push((await next()).question,'Green.')
+ const result=await next()
+ assert.equal(result.remaining,3)
+ assert.equal(result.lettering,'sans')
+ assert.equal(result.motion,'still')
+ const input=JSON.parse(calls.at(-1).input)
+ assert.equal(input.canAsk,true)
+ assert.deepEqual(input.messages,messages)
+ assert.equal((await send({current:result,messages:['Shorter please'],focus:1})).remaining,2)
+})
+test('completion signals disable another provider question and malformed turns are rejected',async t=>{
+ for(const body of [{finish:true},{reply:'I don’t have anything to add.'},{reply:'Das war’s.'},{max:true}]){
+  const {send,calls}=await harness(t,()=>record)
+  const messages=Array(body.max?5:1).fill(['Who?',body.reply||'Mia']).flat()
+  assert.equal((await send({messages:['Who?'],interview:true})).status,422)
+  assert.equal((await send({interview:true,messages,finish:body.finish})).remaining,3)
+  assert.equal(JSON.parse(calls[0].input).canAsk,false)
+ }
+})
