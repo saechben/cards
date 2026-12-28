@@ -63,11 +63,12 @@ async function studio(env,owner,body){
  // before calling so concurrent submissions cannot spend the same last change.
  const count=await reserve(env,owner,draft,kind,limit)
  try{
-  const result=await designStudio(env,input,async()=>{
-   await reserve(env,owner,draft,'studioCalls',10)
+  const result=await designStudio(env,input,async kind=>{
+   if(kind==='conversation')await reserve(env,owner,draft,'conversation',20)
+   else await reserve(env,owner,draft,'studioCalls',10)
    await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
   })
-  if(result.question||result.layoutOnly){
+  if(result.question||result.waiting||result.layoutOnly){
    await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
    return json(result.layoutOnly?{...result,remaining:3,source:'local'}:result)
   }
@@ -78,7 +79,7 @@ async function studio(env,owner,body){
  }
 }
 async function transcribe(request,env,owner,url){
- check(owner&&(env.localTranscribe||engine.provider(env)?.name==='OpenAI'),'Voice recording is unavailable here.',503)
+ check(owner&&engine.provider(env)?.name==='OpenAI','Voice recording is unavailable here.',503)
  const draft=url.searchParams.get('draft')
  check(isId(draft))
  const mime=request.headers.get('content-type')?.split(';')[0]
@@ -87,12 +88,6 @@ async function transcribe(request,env,owner,url){
  check(Number(request.headers.get('content-length'))<=max,'Try a shorter voice note.',413)
  const blob=await request.blob()
  check(blob.size>0&&blob.size<=max,'Try a shorter voice note.',413)
- if(env.localTranscribe){
-  const lang=url.searchParams.get('lang')
-  const text=await env.localTranscribe(blob,['en','de'].includes(lang)?lang:undefined)
-  check(str(text,2200)&&text.trim(),'I didn’t catch that. Tap to try again.',422)
-  return json({text})
- }
  await reserve(env,owner,draft,'voice',10)
  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
  const form=new FormData()
@@ -212,7 +207,7 @@ async function api(request,env,ctx,url,owner){
  const action=url.pathname.slice(5)
  if(action==='config'){
   const writer=engine.provider(env)
-  return json({realtime:writer?.name==='OpenAI',localVoice:env.localPrompts,speech:env.localTranscribe?'local':writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
+  return json({realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
  }
  check(request.method==='POST','Use POST',405)
  if(!env.BUCKET&&!['assist','studio','voice','realtime'].includes(action))check(false,'Card storage is unavailable.',503)

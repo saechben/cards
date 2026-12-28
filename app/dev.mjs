@@ -3,11 +3,9 @@ import {readFile} from 'node:fs/promises'
 import path from 'node:path'
 import {existsSync} from 'node:fs'
 import {parseEnv} from 'node:util'
-import prompts from './scripts/voice-prompts.json' with {type:'json'}
 import {DatabaseSync} from 'node:sqlite'
 import {sampleType,sampleVersion} from './worker/samples.js'
 import worker from './worker/index.js'
-import {localSpeech} from './scripts/local-speech.mjs'
 export function services(){
  const db=new DatabaseSync(':memory:')
  db.exec('PRAGMA foreign_keys=ON')
@@ -21,15 +19,13 @@ export function services(){
 if(process.argv[1]?.endsWith('/dev.mjs')){
  const env=services();await env.setup()
  const live=process.argv.includes('--live')
- const keys=existsSync('.dev.vars')?parseEnv(await readFile('.dev.vars','utf8')):{}
- if(live||keys.OPENAI_API_KEY){
-  env.OPENAI_API_KEY=keys.OPENAI_API_KEY||process.env.OPENAI_API_KEY
-  if(!env.OPENAI_API_KEY)throw Error('Live design requires OPENAI_API_KEY in this shell or .dev.vars.')
+ async function refreshWriter(){
+  const keys=existsSync('.dev.vars')?parseEnv(await readFile('.dev.vars','utf8')):{}
+  env.OPENAI_API_KEY=keys.OPENAI_API_KEY||(live?process.env.OPENAI_API_KEY:undefined)
   env.DEARLY_CREATIVE_MODEL=process.env.DEARLY_CREATIVE_MODEL
- }else{
-  env.localTranscribe=localSpeech()
-  if(Object.keys(prompts).every(key=>existsSync('.openai/questions/'+key+'.wav')))env.localPrompts=prompts
  }
+ await refreshWriter()
+ if(live&&!env.OPENAI_API_KEY)throw Error('Live design requires OPENAI_API_KEY in this shell or .dev.vars.')
  const samples=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples')
  env.SAMPLES={async get(key){
   if(key!==sampleVersion+'/gallery/stories.json')return null
@@ -43,12 +39,7 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
    const origin='http://'+host
    const url=new URL(req.url,origin)
    if(url.origin!==origin){res.writeHead(403);res.end();return}
-   const clip=/^\/local-voice\/([a-z]+)\.wav$/.exec(url.pathname)
-   if(clip&&env.localPrompts&&Object.hasOwn(prompts,clip[1])){
-    const file=await readFile('.openai/questions/'+clip[1]+'.wav')
-    res.writeHead(200,{'Content-Type':'audio/wav','Cache-Control':'private, max-age=3600'})
-    res.end(file);return
-   }
+   if(url.pathname==='/api/config')await refreshWriter()
    if(url.pathname.startsWith('/api/')){
     const parts=[]
     let bytes=0

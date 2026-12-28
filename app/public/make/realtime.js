@@ -1,7 +1,7 @@
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
-export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError}){
+export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait}){
  let peer,channel,stream,audio,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
  let current=question,spoken=false,responding=false
  const items=new Map(),history=[...turns]
@@ -60,12 +60,10 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
      if(entry.saved||!entry.text)continue
      if(entry.text.length>2200)return fail('That answer was too long. Please shorten it in writing.')
      entry.saved=true
-     if(history.length<10)history.push(entry.question,entry.text)
-     else if(history[9].length+entry.text.length<2200)history[9]+=' '+entry.text
+     if(history.length<120)history.push(entry.question,entry.text)
      else return fail('There’s no more room in this interview. Check the answers before finishing.')
      onTurns([...history])
     }
-    if(history.length>=10)finish()
     flush();break
    }
    case 'response.output_audio_transcript.done':
@@ -87,7 +85,15 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
    case 'response.done':
     responding=false
     if(e.response?.status==='failed')return fail('The voice reply failed. Your previous answers are saved.')
-    if(e.response?.status==='completed'&&e.response.output?.some(o=>o.type==='function_call'&&o.name==='finish_interview'))finish()
+    if(e.response?.status==='completed'&&!ending){
+     const calls=e.response.output?.filter(o=>o.type==='function_call')||[]
+     const wait=calls.find(o=>o.name==='wait_for_user')
+     if(wait){
+      // Acknowledge the call without creating a response. VAD will wake the agent.
+      say({type:'conversation.item.create',item:{type:'function_call_output',call_id:wait.call_id,output:'Waiting silently.'}})
+      onWait?.();phase('listening','Take your time…')
+     }else if(calls.some(o=>o.name==='finish_interview')&&!micActive)finish()
+    }
     break
    case 'conversation.item.input_audio_transcription.failed':
     fail('I missed that answer. You can add it in writing or try voice again.')
@@ -128,7 +134,8 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     phase('waiting','Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
      text:JSON.stringify({priorQuestionsAndAnswers:turns,photoCount:photos,currentQuestion:question})}]}})
-    say({type:'response.create',response:{instructions:'Ask only the current question from the interview context, naturally, in its language. No introduction.'}})
+    if(waiting)phase('listening','Take your time…')
+    else say({type:'response.create',response:{instructions:'Open naturally with the current question in its language. No introduction.'}})
    }
    const offer=await peer.createOffer()
    await peer.setLocalDescription(offer)

@@ -26,6 +26,9 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
   assert.equal(session.audio.output.voice,'marin')
   assert.equal(session.audio.input.turn_detection.interrupt_response,true)
   assert.equal(session.tools[0].name,'finish_interview')
+  assert.equal(session.tools[1].name,'wait_for_user')
+  assert.equal(session.audio.input.turn_detection.eagerness,'low')
+  assert.match(session.instructions,/wait silently/i)
   return calls===1?new Response('private failure',{status:403}):new Response(sdp)
  })
  const failed=await connect('owner')
@@ -35,7 +38,7 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
  assert.equal((await connect('owner')).status,429)
  assert.equal(calls,3)
 })
-function setup(t){
+function setup(t,waiting=false){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){
   const before=Object.getOwnPropertyDescriptor(target,name)
@@ -56,7 +59,7 @@ function setup(t){
  install(globalThis,'window',{RTCPeerConnection:Peer});install(globalThis,'RTCPeerConnection',Peer)
  install(globalThis,'Audio',class{pause(){}})
  install(navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})})
- const live=liveInterview({draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
+ const live=liveInterview({waiting,draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
   request:async()=>({answer:'sdp'}),onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
   onFinish:()=>state.finished++,onError:m=>state.errors.push(m)})
  t.after(()=>live.close())
@@ -99,4 +102,25 @@ test('network loss releases the microphone and preserves completed replies',asyn
  assert.equal(state.stopped,1);assert.equal(state.closed,1)
  assert.equal(state.finished,0);assert.equal(state.errors.length,1)
  assert.deepEqual(state.turns,['Who?','Mia.'])
+})
+
+test('thinking aloud keeps the mic open without prompting or finishing after five turns',async t=>{
+ const {live,state,emit}=setup(t);await live.start()
+ for(let n=0;n<6;n++)emit('conversation.item.input_audio_transcription.completed',{item_id:String(n),transcript:n===5?'I have to think about this for a second.':'Hmm.'})
+ emit('response.done',{response:{status:'completed',output:[{type:'function_call',name:'wait_for_user',call_id:'pause'}]}})
+ t.mock.timers.tick(10000)
+ assert.equal(state.closed,0)
+ assert.equal(state.question,undefined)
+ assert.equal(state.finished,0)
+ assert.equal(state.sent.at(-1).item.call_id,'pause')
+ assert.equal(state.sent.filter(e=>e.type==='response.create').length,1)
+ emit('conversation.item.input_audio_transcription.completed',{item_id:'more',transcript:'It was a picnic.'})
+ assert.deepEqual(state.turns.slice(-2),['Who?','It was a picnic.'])
+})
+
+test('resuming a paused conversation in voice leaves the floor with the sender',async t=>{
+ const {live,state}=setup(t,true)
+ await live.start()
+ assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create'])
+ assert.equal(state.finished,0)
 })

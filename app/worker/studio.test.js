@@ -110,45 +110,45 @@ test('image previews require explicit opt-in and stay out of structured text',as
  assert.equal(content[1].image_url,photo)
 })
 
-test('interview asks for missing visuals, then applies them without printing instructions',async t=>{
+test('a disconnected studio never substitutes a script for a conversation',async t=>{
  const {send}=await harness(t)
- const messages=['Who is it for?','For Amelia, her birthday.']
- const next=()=>send({messages,interview:true,ratios:[1,1]})
- const memory=(await next()).question
- assert.match(memory,/Amelia/)
- const note='You saved my camping trip with that spare pair of socks. I still have them.'
- messages.push(memory,note)
- const style=(await next()).question
- assert.match(style,/look/)
- messages.push(style,'A blue card with modern lettering, a soft transition and photo 2 on the cover.')
- const card=await next()
+ const messages=['Who is it for?','For Amelia, her birthday.','Any memories?','I have to think about this for a second.']
+ const offline=await send({messages,interview:true})
+ assert.equal(offline.status,503)
+ assert.equal(offline.question,undefined)
+ const card=await send({interview:true,finish:true,messages:[...messages,'Anything else?','Blue, modern, soft transition and photo 2 on the cover.'],ratios:[1,1]})
+ assert.ok(card.layoutOnly)
  assert.equal(card.remaining,3)
  assert.equal(card.theme,'sea')
  assert.equal(card.lettering,'sans')
  assert.equal(card.motion,'fade')
  assert.deepEqual(card.pages[0].pics,[1])
- assert.ok(card.layoutOnly)
- assert.doesNotMatch(JSON.stringify(card),/socks|Amelia|photo 2/)
+ assert.doesNotMatch(JSON.stringify(card),/Amelia|photo 2|second/)
 })
-test('finish button, closing phrases and sufficient detail end the interview',async t=>{
- for(const reply of ["I don't have anything to add.",'That’s all!','Ich habe nichts mehr hinzuzufügen.',null]){
-  const {send}=await harness(t)
-  const messages=['Who?','For Mia, her birthday.']
-  if(reply)messages.push('Any memories?',reply)
-  const card=await send({interview:true,messages,finish:!reply})
-  assert.ok(card.layoutOnly)
-  assert.doesNotMatch(JSON.stringify(card),/Mia|anything to add|That’s all|hinzuzufügen/)
-  assert.equal(card.remaining,3)
- }
- const {send}=await harness(t)
- const card=await send({interview:true,messages:['Who?','For Mia. Thanks for making the best pancakes. Make it pink and elegant.']})
- assert.equal(card.theme,'rose')
- assert.equal(card.lettering,'serif')
- assert.ok(card.layoutOnly)
- assert.doesNotMatch(JSON.stringify(card),/pancakes|Mia/)
+test('a pause after five replies stays on topic, then the agent can continue without spending a revision',async t=>{
+ const {send,calls}=await harness(t,n=>n===1?{action:'wait',message:''}:n===2?{action:'reply',message:'What made her laugh?'}:n===3?{action:'finish',message:''}:record)
+ const messages=Array(5).fill(['Tell me more','For my sister.']).flat()
+ messages.push('What happened at the picnic?','I have to think about this for a second.')
+ const next=()=>send({interview:true,messages})
+ const pause=await next()
+ assert.equal(pause.waiting,true)
+ assert.equal(pause.question,undefined)
+ assert.equal(pause.pages,undefined)
+ assert.equal(calls.length,1)
+ assert.match(calls[0].instructions,/wait silently/i)
+ assert.equal(calls[0].model,'gpt-6-luna')
+ messages.push(messages.at(-2),'She laughed until she cried.')
+ const nextQuestion=(await next()).question
+ assert.equal(nextQuestion,'What made her laugh?')
+ messages.push(nextQuestion,'A curious squirrel. That’s all.')
+ const result=await next()
+ assert.equal(result.remaining,3)
+ assert.equal(calls.length,4)
+ assert.equal(calls[3].model,'gpt-6.3-astra')
+ assert.equal(JSON.parse(calls[3].input).interviewContext.at(-1).answer,messages.at(-1))
 })
 test('hosted interviewer can choose to complete early or ask multiple questions without spending edits',async t=>{
- const {send,calls}=await harness(t,n=>n<3?{...record,question:n===1?'A memory?':'A favourite colour?'}:{...record,lettering:'sans',motion:'still'})
+ const {send,calls}=await harness(t,n=>n<3?{action:'reply',message:n===1?'A memory?':'A favourite colour?'}:n===3?{action:'finish',message:''}:{...record,lettering:'sans',motion:'still'})
  const messages=['Who?','For N.']
  const next=()=>send({interview:true,messages})
  messages.push((await next()).question,'We shared a picnic.')
@@ -158,29 +158,44 @@ test('hosted interviewer can choose to complete early or ask multiple questions 
  assert.equal(result.lettering,'sans')
  assert.equal(result.motion,'still')
  const input=JSON.parse(calls.at(-1).input)
- assert.equal(input.canAsk,true)
+ assert.equal(input.canAsk,false)
  assert.equal(input.messages,undefined)
  assert.deepEqual(input.interviewContext.flatMap(t=>[t.question,t.answer]),messages)
  assert.equal((await send({current:result,messages:['Shorter please'],focus:1})).remaining,2)
 })
-test('completion signals disable another provider question and malformed turns are rejected',async t=>{
- for(const body of [{finish:true},{reply:'I don’t have anything to add.'},{reply:'Das war’s.'},{max:true}]){
-  const {send,calls}=await harness(t,()=>record)
-  const messages=Array(body.max?5:1).fill(['Who?',body.reply||'Mia']).flat()
+test('manual finish bypasses chat, spoken intent is interpreted in context and malformed turns are rejected',async t=>{
+ for(const reply of [null,'I don’t have anything to add.','Das war’s.']){
+  const {send,calls}=await harness(t,n=>reply&&n===1?{action:'finish',message:''}:record)
+  const messages=['Who?','For Mia.']
+  if(reply)messages.push('Any memories?',reply)
   assert.equal((await send({messages:['Who?'],interview:true})).status,422)
-  assert.equal((await send({interview:true,messages,finish:body.finish})).remaining,3)
-  assert.equal(JSON.parse(calls[0].input).canAsk,false)
+  assert.equal((await send({interview:true,messages,finish:!reply})).remaining,3)
+  assert.equal(calls.length,reply?2:1)
+  assert.equal(JSON.parse(calls.at(-1).input).canAsk,false)
  }
 })
-test('a misheard noun before "is for" does not become the addressee',async t=>{
- const {send}=await harness(t)
- const messages=['Who are we making this card for?', 'The coat is for my sister.']
- assert.match((await send({interview:true,messages})).question,/to Sister\?/)
- const result=await send({interview:true,messages,finish:true})
- assert.ok(result.layoutOnly)
- assert.doesNotMatch(result.pages[1].text,/coat/)
+test('Astra framing needs consent, follows photo ids across reordering and falls back safely',async t=>{
+ const frame={x:20,y:10,width:60,height:80}
+ const {send,calls}=await harness(t,n=>({...record,coverPhoto:2,albums:[{title:'',story:'',prints:[{number:1,caption:''}]}],
+  framing:n===3?[]:[{number:2,...frame},{number:1,...frame,x:80}]}))
+ const options={ratios:[1,1.25],previews:Array(2).fill('data:image/jpeg;base64,/9j/QQ==')}
+ const card=await send(options)
+ assert.deepEqual(card.frames,[null,null])
+ const edited=await send({...options,sharePreviews:true,current:card})
+ assert.deepEqual(edited.frames,[null,frame])
+ assert.deepEqual(edited.pages[0].pics,[1])
+ assert.ok(calls[1].text.format.schema.required.includes('framing'))
+ const preserved=await send({...options,current:edited})
+ assert.deepEqual(preserved.frames,edited.frames)
+ assert.doesNotMatch(calls[2].input,/base64/)
 })
-
+test('pixel crops scale relative to the source without stretching or cutting past its edges',async()=>{
+ const {pixelRect}=await import('../public/make/framing.js')
+ const crop={x:25,y:10,width:75,height:50}
+ assert.deepEqual(pixelRect(crop,1200,800),{x:300,y:80,width:900,height:400})
+ assert.deepEqual(pixelRect(crop,400,800),{x:100,y:80,width:300,height:400})
+ for(const bad of [{x:-1},{width:15},{height:Infinity},{y:'25'},{x:30}])assert.equal(pixelRect({...crop,...bad},1200,800),null)
+})
 test('Astra gets the full interview as context and private side fields stay out of the card request',async t=>{
  const messages=['Who is it for?', 'For my mum.', 'What happened?', 'Um, she rescued my camping trip with dry socks. Can you make it blue?']
  const original='Mum, I packed the tent and forgot the one thing that mattered. My toes still owe you one.'

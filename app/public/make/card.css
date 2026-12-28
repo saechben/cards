@@ -216,7 +216,7 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .postal .printGroup .printPhoto{transform:rotate(-5deg);padding:1.55cqw}
 .postal .printGroup .printPhoto:nth-child(even){transform:rotate(5deg)}
 .postal .printGroup.group3 .printPhoto:last-child{grid-column:span 2;width:47%;justify-self:center;transform:rotate(-3deg)}
-.postal .printGroup .printPhoto img{aspect-ratio:1;object-fit:cover}
+.postal .printGroup .printPhoto img{aspect-ratio:auto;max-height:42cqw;object-fit:contain}
 .postal .printGroup.group1 img{aspect-ratio:auto;max-height:68cqw;object-fit:contain}
 .postal .printCaption{display:block;font:4.5cqw/1.04 Hand,cursive;margin-block:1cqw}
 .postStage{display:grid;align-items:center;min-height:124cqw;width:100%;overflow-anchor:none}
@@ -245,7 +245,7 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
  .postal .printGroup{display:flex;align-items:center;justify-content:center;margin-top:4cqw;gap:3cqw}
  .postal .printGroup .printPhoto,.postal .printGroup.group3 .printPhoto:last-child{width:30%;padding:1cqw}
  .postal .printGroup:is(.group1,.group2) .printPhoto{width:40%}
- .postal .printGroup.group1 img{max-height:34cqw}
+ .postal .printGroup .printPhoto img{max-height:34cqw}
  .postal .printCaption{font-size:2.8cqw}
 }
 @media(min-width:851px){

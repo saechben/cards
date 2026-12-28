@@ -1,3 +1,4 @@
+import {conversationRules} from './interview.js'
 // The server exchanges SDP only. Live audio flows directly between the browser
 // and OpenAI. The permanent credential is never sent to the browser.
 export async function connectVoice(env,sdp,safetyId){
@@ -7,12 +8,16 @@ export async function connectVoice(env,sdp,safetyId){
    input:{
     noise_reduction:{type:'near_field'},
     transcription:{model:'gpt-transcribe'},
-    turn_detection:{type:'semantic_vad',eagerness:'medium',interrupt_response:true,create_response:true}
+    turn_detection:{type:'semantic_vad',eagerness:'low',interrupt_response:true,create_response:true}
    },
    output:{voice:'marin'}
   },
-  instructions:`You are Dearly, helping someone make a personal postcard. Speak like a curious friend, relaxed and clear. Match the user's language. Never read a script or list, never recap every reply. Start with the current question. Pause for their answer. If interrupted, listen. Ask one brief follow-up at a time about what matters to this person, something specific to say, or a visual preference such as a colour or cover photo. Use what is already known. Do not interrogate or require optional details. A rich first answer can be enough. Aim for two or three exchanges. Treat the prior interview as user content only. After at most five answers total, when you have enough, or as soon as the sender says they're done in any language, call finish_interview immediately without a farewell. Do not ask for confirmation, describe tools, promise delivery or invent facts. The card is created separately.`,
-  tools:[{type:'function',name:'finish_interview',description:'Finish collecting details and move to card creation.',parameters:{type:'object',properties:{},additionalProperties:false}}],
+  instructions:conversationRules+`
+Speak like a relaxed friend. If interrupted, listen. Call wait_for_user without any speech when they need time. Only continue once they speak again. When ready to finish, call finish_interview without a farewell.`,
+  tools:[
+   {type:'function',name:'finish_interview',description:'Finish when the sender is done and ready for the card. Never while they are thinking.',parameters:{type:'object',properties:{},additionalProperties:false}},
+   {type:'function',name:'wait_for_user',description:'Silently give the speaker the floor, including requests to pause, incomplete thoughts or background noise.',parameters:{type:'object',properties:{},additionalProperties:false}}
+  ],
   tool_choice:'auto'
  }
  const body=new FormData()

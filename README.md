@@ -13,7 +13,7 @@ npm run check
 npm run dev
 ```
 
-Open [the local app](http://127.0.0.1:8350). Local orders live in memory. Offline mode previews the layout and saves the interview for later writing. See the studio instructions for live generation. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
+Open [the local app](http://127.0.0.1:8350). Local orders live in memory. Interviews require an API connection. Without one you can still preview the layout and recover saved drafts. See the studio instructions for live generation. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
 
 ## Project map
 

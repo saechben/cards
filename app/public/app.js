@@ -188,7 +188,7 @@ function route(){
  kinetic()
  if(onShelf)requestAnimationFrame(()=>$('#gallery').scrollIntoView())
 }
-all('[data-create]').forEach(b=>b.onclick=()=>{location.hash='create'})
+all('[data-create]').forEach(b=>b.onclick=()=>{location.hash='create/new'})
 addEventListener('hashchange',route)
 addEventListener('resize',()=>{update();kinetic()})
 addEventListener('scroll',()=>{update();kinetic()},{passive:true})
