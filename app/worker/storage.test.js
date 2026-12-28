@@ -35,3 +35,22 @@ test('video seeking, HEAD and cache validation',async()=>{
  assert.equal((await serve({method:'HEAD'})).headers.get('Content-Length'),'12')
  assert.equal((await serve({headers:{'if-none-match':'"abc"'}})).status,304)
 })
+test('a database-only installation cannot accept orders or expose storage',async()=>{
+ const get=(path,method='GET')=>worker.fetch(new Request('https://example.test/'+path,{method}),{}, {},'owner')
+ const config=await (await get('api/config')).json()
+ assert.equal(config.service,'disabled')
+ for(const action of ['checkout','order','delete','open','stripe-hook']){
+  assert.equal((await get('api/'+action,'POST')).status,503)
+ }
+ assert.equal((await get('gallery/stories.json')).status,503)
+})
+
+import {readStories} from '../public/gallery/schema.js'
+test('the uploader and browser reject incomplete or ambiguous stories',()=>{
+ const story={id:'a',slot:1,title:'T',tone:'T',occasion:'O',deck:'D',label:'L',extra:'',
+  text:Array(7).fill('page'),durations:Array(7).fill(2),captions:Array(4).fill('photo')}
+ assert.equal(readStories([story])[0].seconds,14)
+ for(const rows of [[],[story,story],[{...story,id:'../cards'}],[{...story,text:[]}],[{...story,extra:null}],[{...story,durations:Array(7).fill(-1)}]]){
+  assert.throws(()=>readStories(rows))
+ }
+})

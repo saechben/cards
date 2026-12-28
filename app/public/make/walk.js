@@ -438,7 +438,13 @@ async function act(action){
  else if(a==='step')move(k)
  else if(a==='files')$('#mkFiles').click()
  else if(a==='samples'){
-  const files=await Promise.all([0,1,2,3].map(n=>fetch('gallery/ferry/photo'+n+'.webp').then(r=>r.blob())))
+  const sample=template()||stories.find(s=>s.slot===2)||stories[0]
+  if(!sample)return
+  const files=await Promise.all([0,1,2,3].map(async n=>{
+   const response=await fetch('gallery/'+sample.id+'/photo'+n+'.webp')
+   if(!response.ok)throw Error('Sample photos unavailable. Try your own photos.')
+   return response.blob()
+  }))
   await addPhotos(files)
  }else if(a==='removePhoto'){
   data.photos.splice(i,1);data.captions.splice(i,1)

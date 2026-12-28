@@ -1,3 +1,4 @@
+import {readStories} from '../public/gallery/schema.js'
 import {readFile,lstat} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {promisify} from 'node:util'
@@ -12,17 +13,13 @@ const files=['media/fan.webp']
 for(const hero of ['birthday','travel','christmas']){
  for(const ext of ['jpg','webp','mp4'])files.push('media/'+hero+'.'+ext)
 }
-const stories=JSON.parse(await readFile(resolve(root,catalog),'utf8'))
-if(!Array.isArray(stories)||!stories.length)throw Error('Missing stories')
+const stories=readStories(JSON.parse(await readFile(resolve(root,catalog),'utf8')))
 for(const s of stories){
- if(!/^[a-z0-9-]{1,48}$/.test(s.id)||!Number.isInteger(s.slot)||s.slot<0||s.slot>3||
-   s.text?.length!==7||s.captions?.length!==4||s.durations?.length!==7)throw Error('Invalid catalog')
  const prefix='gallery/'+s.id+'/'
  for(let i=0;i<7;i++)files.push(prefix+i+'.webp')
  for(let i=0;i<4;i++)files.push(prefix+'photo'+i+'.webp')
  files.push(prefix+'watch.mp4')
 }
-if(new Set(files).size!==files.length)throw Error('Duplicate story ID')
 files.push(catalog)
 let bytes=0
 for(const name of files){

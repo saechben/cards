@@ -11,6 +11,7 @@ const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).joi
 const encode=s=>new TextEncoder().encode(s)
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',encode(s)))
 function service(env){
+ if(!env.BUCKET)return 'disabled'
  if(!env.STRIPE_SECRET_KEY)return 'demo'
  if(/^sk_test_/.test(env.STRIPE_SECRET_KEY))return 'test'
  return 'disabled'
@@ -139,6 +140,7 @@ async function api(request,env,ctx,url,owner){
  const action=url.pathname.slice(5)
  if(action==='config')return json({ai:!!engine.provider(env),writer:engine.provider(env),service:service(env),price,currency})
  check(request.method==='POST','Use POST',405)
+ if(!env.BUCKET&&action!=='assist')check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(request.headers.get('content-type')?.startsWith('application/json')&&(!request.headers.has('origin')||request.headers.get('origin')===url.origin),'Invalid origin',403)
  const body=parse(await read(request,action==='checkout'?12500000:action==='assist'?48000:12000))
@@ -173,7 +175,7 @@ export default {async fetch(request,env,ctx,owner){
  try{
   if(url.pathname.startsWith('/api/'))return await api(request,env,ctx,url,owner)
   const path=url.pathname.slice(1)
-  if(sampleType(path))return await serveSample(request,env.SAMPLES,path)
+  if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})
  }catch(e){return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)}
 }}

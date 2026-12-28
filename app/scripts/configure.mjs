@@ -10,4 +10,5 @@ const config={
  d1_databases:[{binding:'DB',database_name:database,database_id:id||'00000000-0000-0000-0000-000000000000',migrations_dir:'drizzle'}],
  r2_buckets:[{binding:'SAMPLES',bucket_name:sampleBucket},{binding:'BUCKET',bucket_name:customerBucket}]
 }
+if(process.argv.includes('--without-storage'))delete config.r2_buckets
 await writeFile('wrangler.json',JSON.stringify(config,null,2)+'\n')
