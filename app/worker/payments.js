@@ -1,3 +1,5 @@
+import {supportEmail} from './contact.js'
+
 // Fixed, server-priced product. Only Stripe or a private demo can release a link.
 export const day=86400000,price=1000,currency='chf'
 const json=value=>Response.json(value,{headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
@@ -41,7 +43,8 @@ async function stripe(env,order,origin,verifiedEmail){
    success_url:origin+'/#order/'+order.id,cancel_url:origin+'/#create/preview'
   })
   if(env.DEARLY_MODE==='public'){
-   const support=typeof env.SUPPORT_EMAIL==='string'&&/^[\w.+-]+@[\w.-]+$/.test(env.SUPPORT_EMAIL)?' Help at '+env.SUPPORT_EMAIL+'.':''
+   const inbox=supportEmail(env)
+   const support=inbox?' Help at '+inbox+'.':''
    const url=body.get('success_url')
    body.set('custom_text[submit][message]','After payment, return to [your order]('+url+') to download the card and share its 30-day link.'+support)
    body.set('payment_intent_data[description]','Dear Memori digital card with download and 30-day link. '+url+support)

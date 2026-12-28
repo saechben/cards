@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash,createHmac} from 'node:crypto'
 import worker from './cloudflare.js'
+import {policy} from '../public/make/shop.js'
 import {services} from '../dev.mjs'
 
 const origin='https://postcard.example'
@@ -54,6 +55,35 @@ async function setup(){
  }
  return {env,dispatch,config,post,signIn,seed}
 }
+
+test('support links work without a seller address and cannot enable live payments',async()=>{
+ const {env,config}=await setup()
+ env.SUPPORT_EMAIL='  hello@example.test  '
+ const guest=await config()
+ assert.equal(guest.supportEmail,'hello@example.test')
+ for(const page of ['privacy','terms']){
+  const html=policy(page,guest)
+  assert.ok(html.includes('href="mailto:hello@example.test"'))
+  assert.doesNotMatch(html,/<address>|undefined/)
+ }
+ Object.assign(env,{STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',ENABLE_SALES:'yes',SELLER_NAME:'Example'})
+ const paused=await config()
+ assert.equal(paused.service,'disabled')
+ assert.equal(paused.supportEmail,guest.supportEmail)
+ assert.equal(paused.seller,undefined)
+ env.SELLER_ADDRESS='Test Street 1'
+ env.SUPPORT_EMAIL='hello@example.test?bcc=other@example.test'
+ const invalid=await config()
+ assert.equal(invalid.service,'disabled')
+ assert.equal(invalid.supportEmail,undefined)
+ assert.equal(invalid.address,undefined)
+ assert.doesNotMatch(policy('terms',invalid),/mailto:/)
+ env.SUPPORT_EMAIL=guest.supportEmail
+ const live=await config()
+ assert.equal(live.service,'live')
+ assert.equal(live.address,env.SELLER_ADDRESS)
+ assert.ok(policy('privacy',live).includes('href="mailto:hello@example.test"'))
+})
 
 test('the public Worker serves the storefront, but sales require a configured API and matching Stripe environment',async()=>{
  const {env,dispatch,config,post,signIn}=await setup()

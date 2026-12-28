@@ -21,6 +21,6 @@ export async function previewRequest(request,env,ctx){
  const valid=path==='/api/config'?request.method==='GET':
   ['/api/studio','/api/voice','/api/realtime'].includes(path)&&request.method==='POST'
  if(!valid)return new Response('Not found',{status:404})
- const {DB,OPENAI_API_KEY,DEARLY_MODEL,DEARLY_CREATIVE_MODEL}=env
- return app.fetch(request,{DB,OPENAI_API_KEY,DEARLY_MODEL,DEARLY_CREATIVE_MODEL},ctx,'studio-preview')
+ const {DB,OPENAI_API_KEY,DEARLY_MODEL,DEARLY_CREATIVE_MODEL,SUPPORT_EMAIL}=env
+ return app.fetch(request,{DB,OPENAI_API_KEY,DEARLY_MODEL,DEARLY_CREATIVE_MODEL,SUPPORT_EMAIL},ctx,'studio-preview')
 }

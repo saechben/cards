@@ -25,7 +25,8 @@ export function agreement(config){
  '<small class="terms">Only your finished card and selected photos are uploaded at checkout. Anyone with the link can view it for 30 days. Download the HTML to keep it. <a target="_blank" rel="noopener" href="#privacy">Privacy</a></small>'
 }
 export function policy(page,config){
- const seller=config.seller?'<address>'+escapeText(config.seller)+'<br>'+escapeText(config.address)+'<br>'+help(config)+'</address>':'<p>This is a preview. Live sales are closed.</p>'
+ const seller=config.seller?'<address>'+escapeText(config.seller)+'<br>'+escapeText(config.address)+'<br>'+help(config)+'</address>':
+  '<p>Live sales are closed.</p>'+help(config)
  const privacy=page==='privacy'
  const terms='<h2>One digital card</h2><p>The total is '+amount(config)+'. Preview the wording, images and surprises before paying. Up to three successful changes are included. There’s no subscription or physical delivery.</p>'+
  '<h2>Payment and delivery</h2><p>Stripe handles payment. Once payment is confirmed, you can copy your link or download the interactive HTML from My cards. Links work for 30 days after payment unless deleted or refunded. Anyone with the link can see and copy the card. Save a download before the link expires.</p>'+

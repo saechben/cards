@@ -1,12 +1,13 @@
 import {authConfigured} from './auth.js'
 import {service} from './payments.js'
+import {supportEmail} from './contact.js'
 
 export const storefront=env=>env.DEARLY_MODE==='public'
 export function merchant(env){
- const supportEmail=env.SUPPORT_EMAIL?.trim()||''
+ const email=supportEmail(env)
  const seller=env.SELLER_NAME?.trim(),address=env.SELLER_ADDRESS?.trim()
- if(!seller||!address||!/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(supportEmail))return null
- return {seller,address,supportEmail}
+ if(!seller||!address||!email)return null
+ return {seller,address,supportEmail:email}
 }
 export function checkoutMode(env){
  const mode=service(env)

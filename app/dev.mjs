@@ -26,6 +26,7 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
  async function refreshWriter(){
   const keys=existsSync('.dev.vars')?parseEnv(await readFile('.dev.vars','utf8')):{}
   env.OPENAI_API_KEY=keys.OPENAI_API_KEY||(live?process.env.OPENAI_API_KEY:undefined)
+  env.SUPPORT_EMAIL=keys.SUPPORT_EMAIL||process.env.SUPPORT_EMAIL
   env.DEARLY_CREATIVE_MODEL=process.env.DEARLY_CREATIVE_MODEL
  }
  await refreshWriter()

@@ -1,5 +1,5 @@
 import {initAccount,accountControls,loginURL} from './account.js?v=18'
-import {agreement,gate,shopHome,policy} from './shop.js?v=18'
+import {agreement,gate,shopHome,policy} from './shop.js?v=19'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
 import {dictation} from './voice.js?v=17'

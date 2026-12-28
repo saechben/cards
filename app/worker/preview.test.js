@@ -4,11 +4,15 @@ import {previewRequest} from './preview.js'
 import entry from './cloudflare.js'
 
 test('private studio binding exposes only generation and model readiness, and is off on launch',async t=>{
- const env={OPENAI_API_KEY:'fake'}
+ const env={OPENAI_API_KEY:'fake',SUPPORT_EMAIL:'hello@example.test',SELLER_ADDRESS:'Test Street 1',SELLER_NAME:'Example'}
  const call=(path,method='GET')=>previewRequest(new Request('https://studio.invalid'+path,{method}),env,{})
  for(const path of ['/api/checkout','/api/open','/api/orders','/api/assist','/auth/login'])assert.equal((await call(path,'POST')).status,404)
  assert.equal((await entry.fetch(new Request('https://studio.invalid/ready'),env,{})).status,403)
- assert.equal((await (await call('/api/config')).json()).service,'disabled')
+ const config=await (await call('/api/config')).json()
+ assert.equal(config.service,'disabled')
+ assert.equal(config.supportEmail,env.SUPPORT_EMAIL)
+ assert.equal(config.address,undefined)
+ assert.equal(config.seller,undefined)
  t.mock.method(globalThis,'fetch',async(url,params)=>{
   assert.equal(url,'https://api.openai.com/v1/models')
   assert.equal(params.headers.Authorization,'Bearer fake')

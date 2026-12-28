@@ -69,7 +69,8 @@ Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client |
 | `STRIPE_MODE` | Start with `test` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
-| `SELLER_NAME`, `SELLER_ADDRESS`, `SUPPORT_EMAIL` | Only enter approved public details. All three are rendered publicly when set together. The support address can also appear on Stripe Checkout. |
+| `SUPPORT_EMAIL` | Dedicated public inbox for the footer, account help, privacy and terms pages, and Stripe Checkout. It can be configured before opening sales. |
+| `SELLER_NAME`, `SELLER_ADDRESS` | Only enter approved public details. Live checkout requires both and a valid support inbox. Test and paused storefronts omit the seller name and address. |
 | `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
 
 Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Keep the OAuth audience restricted until launch.

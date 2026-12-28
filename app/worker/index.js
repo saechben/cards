@@ -6,6 +6,7 @@ import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
 import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency} from './payments.js'
 import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
+import {supportEmail} from './contact.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 const isId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)
@@ -145,7 +146,7 @@ async function api(request,env,ctx,url,owner,account){
  const action=url.pathname.slice(5)
  if(action==='config'){
   const writer=engine.provider(env)
-  const info=publicSite?merchant(env):null
+  const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
   return json({public:publicSite,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
