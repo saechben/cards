@@ -41,6 +41,15 @@ function restore(saved){
     &&/^the .{1,32} is for /i.test(draft.turns[1])){
   draft.question='What would you love to say to them? Maybe there’s a moment you still smile about.'
  }
+ // Previous local proofs put the answer on the reverse. Mask those drafts
+ // in the reader, without mutating their pages, photos or saved interview.
+ if(saved.layoutOnly===undefined&&saved.studio&&saved.turns?.length&&saved.pages?.length>=2&&!saved.order){
+  const reverse=saved.pages[1]
+  const copied=saved.turns.some((v,i)=>i%2&&reverse.text&&v.includes(reverse.text))
+  const localTitle=['Happy birthday!','Alles Gute zum Geburtstag!','For '+saved.name,'Für '+saved.name].includes(saved.pages[0].title)
+  const oldProof=localTitle&&!saved.sign&&!reverse.title&&saved.pages.slice(2).every(p=>!p.title&&!p.text&&!p.captions?.some(Boolean))
+  draft.layoutOnly=!!(copied||oldProof)
+ }
  delete draft.messages
  return draft
 }
@@ -144,7 +153,7 @@ const voiceNotice=()=>config.realtime?'Live AI voice · Audio streams to OpenAI.
 const speakingNotice=()=>config.speech==='hosted'?'OpenAI transcribes your voice.':config.speech==='local'?'Voice is transcribed locally.':'Voice uses your browser’s speech service.'
 const photoConsent=()=>data.photos.length&&config.writer?.name==='OpenAI'?'<label class="photoConsent"><input type="checkbox" id="photoConsent" '+(data.sharePreviews?'checked':'')+'> Let Astra see small photo previews for this card</label>':''
 function composer(){
- return '<div class="composer"><textarea aria-label="What would you like to change?" rows="2" maxlength="'+(config.ai?2200:450)+'" data-field="change" placeholder="'+(config.ai?'Make the ending funnier and put the beach photo first…':'Replace the note on the back…')+'">'+h(data.change)+'</textarea>'+
+ return '<div class="composer"><textarea aria-label="What would you like to change?" rows="2" maxlength="2200" data-field="change" placeholder="Make the ending funnier and put the beach photo first…">'+h(data.change)+'</textarea>'+
  '<div class="composeBar"><button class="record" type="button" data-act="talk">'+mic+' Talk</button>'+
  btn('send','Apply change'+arrow,'pill',!data.change.trim())+'</div></div>'+
  '<small id="voiceInfo" role="status">'+speakingNotice()+' Review before sending.</small>'+photoConsent()
@@ -153,11 +162,11 @@ function interviewEntry(){
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="Review photos">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
- '<h1>How shall we <em>chat?</em></h1><p>I’ll ask about the person, the story and how the card should look.</p>'+
+ '<h1>How shall we <em>chat?</em></h1><p>Tell me about them. I’ll use your stories to write a card in your voice.</p>'+
  '<div class="methods" role="group" aria-label="Interview mode">'+mode('talk',wave,'Talk',config.realtime?'Live conversation':'Answer out loud')+mode('write',pen,'Write','Chat by text')+'</div>'+
  btn('begin',(data.turns.length?'Resume interview':'Start interview')+arrow,'pill begin')+
  '<small class="notice">'+(data.channel==='talk'?voiceNotice()+' ':'')+
- (config.ai?'Your answers go to '+h(config.writer.name)+'.':'Local preview · Astra is offline.')+'</small>'+photoConsent()+
+ (config.ai?'Your answers go to '+h(config.writer.name)+'.':'Astra is offline. You can save the interview and preview the layout.')+'</small>'+photoConsent()+
  '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>Add a hidden note or gift</summary>'+
  '<label>Under the stamp<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="A little P.S."></label>'+
  '<label>Gift to unwrap<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="Dinner for two"></label><small>These two fields stay out of the conversation.</small></details></section>'
@@ -175,16 +184,33 @@ function conversation(){
  '<div id="voiceHint">'+(config.realtime?'You can interrupt or say “that’s all” to finish.':'Pause or tap the orb to send. Say “that’s all” to finish.')+'</div>'+interviewBar(true)+'</section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
  return '<section class="thread"><div class="dialogue" role="log" aria-label="Your interview">'+[...data.turns,ask()].map(bubble).join('')+'</div>'+
- '<div class="messageLine"><textarea rows="1" maxlength="'+(config.ai?2200:450)+'" data-field="prompt" aria-label="Your reply" placeholder="Write a reply…">'+h(data.prompt)+'</textarea>'+
+ '<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="Your reply" placeholder="Write a reply…">'+h(data.prompt)+'</textarea>'+
  '<button aria-label="Send reply" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
  interviewBar(false)+'<small class="chatTip">'+voiceNotice()+'</small></section>'
 }
+function layoutCard(){
+ const card=pageCard(),de=card.language==='de'
+ const title=de?'Für dich':'For you'
+ return {...card,name:de?'dich':'you',sign:'',title,pages:card.pages.map((p,i)=>({
+  ...p,title:i===0?title:'',text:i===1?(de?'Hier wird deine persönliche Nachricht stehen.':'Your personal message will appear here.'):'',
+  captions:p.captions?.map(()=>'')
+ }))}
+}
+function layoutPreview(){
+ const writer=config.writer?.name==='OpenAI'?'Astra':config.writer?.name
+ return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
+ intro('Your <em>layout.</em>',writer?'Your interview is saved. '+h(writer)+' will use it as background to write a personal card.':'Your interview is saved. You can explore the photos and page turns now. Astra will write the message once connected.')+
+ (writer?btn('compose','Write my card'+arrow)+photoConsent()+'<small>Uses your saved answers and photo dimensions. All three edits stay available.</small>':
+ btn('reconnect','Check connection'+arrow)+'<small>Astra is offline. Your answers stay on this device.</small>')+
+ btn('reset','Start a new card','quiet')+'</section></div>'
+}
 function preview(){
+ if(data.layoutOnly)return layoutPreview()
  const test=config.service==='demo'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
  intro('One last <em>look.</em>','Open the envelope and turn the card over.')+
  '<div class="changes"><b>'+data.remaining+' '+(data.remaining===1?'change':'changes')+' left</b>'+
- (data.remaining?composer()+(config.ai?'':'<div class="demoEdits">Local preview · Replace the note on the back. Astra is offline.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
+ (data.remaining?(config.ai?composer():'<div class="demoEdits">Connect the writer to request changes.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
  '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
  btn('checkout',test?'Try demo checkout':config.service==='test'?'Continue to Stripe':'Checkout unavailable','pill',config.service==='disabled')+
  '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Checkout uploads your card and photos. The 30-day link is private to you. You can share the HTML download.</small>'+
@@ -196,7 +222,7 @@ function draw(scroll=true,openAt){
  host.hidden=false;document.body.classList.add('creating')
  document.title='Dearly · '+stepTitles[s]
  host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
- if(s==='preview')mountKeepsake($('#mock'),pageCard(),openAt||0,false,openAt!==undefined)
+ if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
  if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
  if(scroll)scrollTo(0,0)
@@ -225,6 +251,7 @@ function approvedCard(){
  return {...c,photos:used.map(i=>c.photos[i]),pages:c.pages.map(p=>({surprise:'',...p,pics:p.pics.map(i=>used.indexOf(i))}))}
 }
 async function checkout(){
+ if(data.layoutOnly)throw Error('Write the card before checkout.')
  if(!valid())throw Error('Your draft is incomplete. Start a new card to continue.')
  if(!data.order)data.order=newId()
  save()
@@ -378,7 +405,7 @@ function listen(){
    data.prompt=[data.prompt.trim(),text].filter(Boolean).join(' ')
    save()
    const finish=ending;ending=false
-   if(data.prompt.length>(config.ai?2200:450)){
+   if(data.prompt.length>2200){
     data.channel='write';draw(false)
     return note('Please shorten your answer before sending.')
    }
@@ -442,26 +469,28 @@ async function thumbnail(src){
  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
  return canvas.toDataURL('image/jpeg',.65)
 }
-async function send(finish=false){
- const edit=data.step==='preview'
- const message=(edit?data.change:data.prompt).trim()
+async function send(finish=false,compose=false){
+ const edit=data.step==='preview'&&!compose
+ const message=compose?'':(edit?data.change:data.prompt).trim()
  if(recording||(!message&&(edit||!finish||!data.turns.length)))return
- if(message.length>(config.ai?2200:450))return note('Please shorten your answer before sending.')
+ if(message.length>2200)return note('Please shorten your answer before sending.')
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
- const turns=message?[...data.turns,ask(),message]:data.turns
+ const turns=!edit&&message?[...data.turns,ask(),message]:data.turns
  const payload={draft,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
   payload.current={name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
+  payload.context=data.turns
  }
  save()
- const field=$('[data-act=send]'),consent=$('#photoConsent')
+ const field=$(compose?'[data-act=compose]':'[data-act=send]'),consent=$('#photoConsent')
  if(consent)consent.disabled=true
  if(field)field.disabled=true
- if(edit){
+ if(compose)field.textContent='Writing your card…'
+ else if(edit){
   $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent='Making changes…'
  }else{
   pending=true
@@ -485,7 +514,7 @@ async function send(finish=false){
   }
   result=await request('studio',payload)
  }catch(error){
-  if(seq===epoch&&!edit){
+  if(seq===epoch&&!edit&&!compose){
    data.channel='write'
    // A completed realtime session may already have reached the five-answer
    // limit. Put the final answer back into the composer so retry still fits.
@@ -498,6 +527,7 @@ async function send(finish=false){
  }finally{
   pending=false
   if(consent)consent.disabled=false
+  if(compose&&seq===epoch){field.disabled=false;field.innerHTML='Write my card'+arrow}
   if(edit&&seq===epoch){
    $('.composer textarea').readOnly=false;$('.record').disabled=false
    field.disabled=false;field.innerHTML='Apply change'+arrow
@@ -510,14 +540,7 @@ async function send(finish=false){
   draw(false);startQuestion();return
  }
  if(!edit){data.turns=turns;data.question='';data.prompt=''}
- if(result.replacement&&edit){
-  const letter=data.pages[1]
-  letter.text=result.replacement
-  if(!letter.html.includes('{{text}}'))letter.html+='{{text}}'
-  data.change='';data.order='';data.remaining=result.remaining
-  data.legacy=false;save();draw(false,1)
-  $('#mock').scrollIntoView({block:'nearest'});return
- }
+ data.layoutOnly=!!result.layoutOnly
  const hidden=edit?data.pages.map(p=>({egg:p.egg,surprise:p.surprise})):[]
  data.pages=result.pages
  if(edit){
@@ -542,6 +565,17 @@ async function send(finish=false){
 }
 async function act(action){
  const [a,k]=action.split(':'),i=Number(k)
+ if(a==='reconnect'){
+  const seq=epoch
+  const next=await request('config')
+  if(seq!==epoch)return
+  config=next;draw(false)
+  if(!config.ai)note(['localhost','127.0.0.1'].includes(location.hostname)?
+   'Add OPENAI_API_KEY to app/.dev.vars, restart the preview server, then check again.':
+   'Astra is still offline. Try again when the writer is connected.')
+  return
+ }
+ if(a==='compose'&&data.layoutOnly&&config.ai)return send(true,true)
  if(a==='talk')return talk()
  if(recording&&data.step==='preview')return
  if(a==='choose'){

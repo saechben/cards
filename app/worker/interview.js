@@ -29,10 +29,7 @@ export function localInterview(input){
   return photos.length?ask('How should it look? You can name a colour, a mood or a photo for the cover.','Wie soll die Karte aussehen? Eine Farbe, eine Stimmung oder ein Foto für die Vorderseite reicht.'):
    ask('What colour or style would suit them?','Welche Farbe oder Schrift würde zu dieser Person passen?')
  }
- const note=content(answers.find((a,i)=>i>0&&/love to say|möchtest du/i.test(messages[i*2]))||'')||story||(!/^(?:for |to |für |an |.*? is for |it['’]s for |die karte ist für )/i.test(first)||first.length>55?first:'')
- const greeting=de?'Für ':'For '
  const photo=Number(/(?:photo|image|bild|foto)\s*(?:number |nr\.? )?(\d+)/i.exec(style)?.[1])
  const coverPhoto=/no (?:cover )?photo|text.only|ohne foto|nur text/i.test(all)?0:photo>0&&photo<=photos.length?photo:photos.length?1:0
- const occasion=/birthday|geburtstag/i.test(first)?(de?'Alles Gute zum Geburtstag!':'Happy birthday!'):greeting+recipient
- return {name:recipient,title:occasion,language:de?'de':'en',letter:note||occasion,theme:theme||'pine',lettering,motion,coverPhoto}
+ return {language:de?'de':'en',theme:theme||'pine',lettering,motion,coverPhoto}
 }

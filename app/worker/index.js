@@ -67,9 +67,9 @@ async function studio(env,owner,body){
    await reserve(env,owner,draft,'studioCalls',10)
    await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
   })
-  if(result.question){
+  if(result.question||result.layoutOnly){
    await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
-   return json(result)
+   return json(result.layoutOnly?{...result,remaining:3,source:'local'}:result)
   }
   return json({...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'})
  }catch(error){

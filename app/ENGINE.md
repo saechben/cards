@@ -6,13 +6,15 @@ Start with up to 12 photos or skip them. Choose Talk or Write, then start the in
 
 [The offline extractor](scripts/reference-data.mjs) reads the embedded collection JSON in the private example exports. Run it from the app directory with the two HTML paths as arguments. It never executes the HTML. Only [aggregate measurements](worker/reference-data.json) enter Git. The original HTML, artwork, personal messages and photos stay outside the repository. No model training takes place.
 
-[The studio](worker/studio.js) sends the measurements and conversation to GPT-6.3 Astra with high reasoning. The model returns a follow-up question or postcard content, numbered prints, captions, a palette, lettering and motion. The application assembles those fields into a cover, letter, optional albums and optional ending. Every supplied photo must occur once. The sample lengths describe the source cards. A short note need not fill an album. The old layout prompt and gallery writing cues do not run in this flow.
+[The studio](worker/studio.js) sends the measurements and conversation to GPT-6.3 Astra with high reasoning. Voice and text share one writing path. The model receives question and answer pairs as background, with revision instructions in a separate field. It writes in the sender’s voice to the recipient. The server checks for copied answers, sentences and long word sequences in the generated fields, with one repair attempt shared with structural checks. This catches literal overlap, not every possible disclosure. The transcript stays out of the card, checkout payload and download. Hidden notes and gifts remain separate, intentional text.
+
+The model returns a follow-up question or postcard content, numbered prints, captions, a palette, lettering and motion. The application assembles those fields into a cover, letter, optional albums and optional ending. Every supplied photo must occur once. The sample lengths describe the source cards. A short note need not fill an album. The old layout prompt and gallery writing cues do not run in this flow.
 
 The same [reader](public/make/card.js) handles preview, delivery and standalone HTML. Opening the envelope and revealing a note cost no page or model call. Check the flip in both directions, slide through the prints, open a photo and replay on a phone and desktop. Reduced motion skips the animated turns.
 
 ## Local and hosted operation
 
-Run `npm run dev` for the local layout preview. The offline interview uses simple English and German rules for questions, style and cover selection. The local proof uses the sender’s words and groups photos by the measured album size. A local change replaces the note. Accounts, counters and orders live in memory locally and reset on restart. The browser saves its draft separately.
+Run `npm run dev` for the local layout preview. The offline interview uses simple English and German rules for questions, style and cover selection. Without a writer, the app only previews the layout with placeholder text. The interview stays in the browser draft. After connecting the writer, select **Check connection**, then **Write my card** to compose from that interview with all three changes available. Checkout is available after composition. Accounts, counters and orders live in memory locally and reset on restart. The browser saves its draft separately.
 
 On macOS you can also open `Start-Dearly.command` in Finder. Leave its terminal open while using the app. If a browser tab outlives the server, restart it and reload the tab to resume the draft.
 

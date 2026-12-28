@@ -79,7 +79,8 @@ test('local preview uses the same reader and album size for 0 to 12 images',asyn
   assert.equal(r.source,'local')
   assert.equal(r.stationery,'postcard-v1')
   assert.equal(r.pages.length,2+Math.ceil((n-1)/3))
-  assert.equal(r.pages[1].text,'Dear N, I ate three.')
+  assert.ok(r.layoutOnly)
+  assert.doesNotMatch(JSON.stringify(r),/I ate three/)
   assert.deepEqual(r.pages.flatMap(p=>p.pics),Array.from({length:n},(_,i)=>i))
  }
 })
@@ -126,7 +127,8 @@ test('interview asks for missing visuals, then applies them without printing ins
  assert.equal(card.lettering,'sans')
  assert.equal(card.motion,'fade')
  assert.deepEqual(card.pages[0].pics,[1])
- assert.equal(card.pages[1].text,note)
+ assert.ok(card.layoutOnly)
+ assert.doesNotMatch(JSON.stringify(card),/socks|Amelia|photo 2/)
 })
 test('finish button, closing phrases and sufficient detail end the interview',async t=>{
  for(const reply of ["I don't have anything to add.",'That’s all!','Ich habe nichts mehr hinzuzufügen.',null]){
@@ -134,15 +136,16 @@ test('finish button, closing phrases and sufficient detail end the interview',as
   const messages=['Who?','For Mia, her birthday.']
   if(reply)messages.push('Any memories?',reply)
   const card=await send({interview:true,messages,finish:!reply})
-  assert.equal(card.name,'Mia')
-  assert.equal(card.pages[1].text,'Happy birthday!')
+  assert.ok(card.layoutOnly)
+  assert.doesNotMatch(JSON.stringify(card),/Mia|anything to add|That’s all|hinzuzufügen/)
   assert.equal(card.remaining,3)
  }
  const {send}=await harness(t)
  const card=await send({interview:true,messages:['Who?','For Mia. Thanks for making the best pancakes. Make it pink and elegant.']})
  assert.equal(card.theme,'rose')
  assert.equal(card.lettering,'serif')
- assert.equal(card.pages[1].text,'Thanks for making the best pancakes.')
+ assert.ok(card.layoutOnly)
+ assert.doesNotMatch(JSON.stringify(card),/pancakes|Mia/)
 })
 test('hosted interviewer can choose to complete early or ask multiple questions without spending edits',async t=>{
  const {send,calls}=await harness(t,n=>n<3?{...record,question:n===1?'A memory?':'A favourite colour?'}:{...record,lettering:'sans',motion:'still'})
@@ -156,7 +159,8 @@ test('hosted interviewer can choose to complete early or ask multiple questions 
  assert.equal(result.motion,'still')
  const input=JSON.parse(calls.at(-1).input)
  assert.equal(input.canAsk,true)
- assert.deepEqual(input.messages,messages)
+ assert.equal(input.messages,undefined)
+ assert.deepEqual(input.interviewContext.flatMap(t=>[t.question,t.answer]),messages)
  assert.equal((await send({current:result,messages:['Shorter please'],focus:1})).remaining,2)
 })
 test('completion signals disable another provider question and malformed turns are rejected',async t=>{
@@ -173,6 +177,79 @@ test('a misheard noun before "is for" does not become the addressee',async t=>{
  const messages=['Who are we making this card for?', 'The coat is for my sister.']
  assert.match((await send({interview:true,messages})).question,/to Sister\?/)
  const result=await send({interview:true,messages,finish:true})
- assert.equal(result.name,'Sister')
+ assert.ok(result.layoutOnly)
  assert.doesNotMatch(result.pages[1].text,/coat/)
+})
+
+test('Astra gets the full interview as context and private side fields stay out of the card request',async t=>{
+ const messages=['Who is it for?', 'For my mum.', 'What happened?', 'Um, she rescued my camping trip with dry socks. Can you make it blue?']
+ const original='Mum, I packed the tent and forgot the one thing that mattered. My toes still owe you one.'
+ const {send,calls}=await harness(t,()=>({...record,name:'Mum',theme:'sea',letter:original}))
+ const card=await send({interview:true,finish:true,messages,secret:'private note',gift:'private ticket'})
+ assert.equal(card.pages[1].text,original)
+ assert.equal(card.remaining,3)
+ assert.equal(calls.length,1)
+ assert.equal(calls[0].model,'gpt-6.3-astra')
+ assert.match(calls[0].instructions,/background only/)
+ assert.doesNotMatch(JSON.stringify(calls),/private note|private ticket/)
+ assert.doesNotMatch(JSON.stringify(card),/she rescued|make it blue|interviewContext/)
+ const change='Keep the socks but make the ending warmer.'
+ await send({messages:[change],context:messages,current:card,focus:2})
+ const revision=JSON.parse(calls[1].input)
+ assert.deepEqual(revision.interviewContext,JSON.parse(calls[0].input).interviewContext)
+ assert.equal(revision.revisionRequest,change)
+ assert.equal(revision.messages,undefined)
+})
+test('copied interview content is rewritten across the letter, captions, titles and finale',async t=>{
+ const answer='Every Sunday we take the long train home together'
+ for(const field of ['title','letter','caption','story','finale','sign']){
+  await t.test(field,async t=>{
+   const {send,calls}=await harness(t,n=>{
+    const card={...record,albums:[{title:'Sunday',story:'',prints:[{number:1,caption:''}]}]}
+    if(n===1){
+     const echo=answer.toUpperCase()+'.'
+     if(field==='caption')card.albums[0].prints[0].caption=echo
+     else if(field==='story')card.albums[0].story=echo
+     else card[field]=echo
+    }
+    return card
+   })
+   const result=await send({messages:['A memory?',answer],interview:true,finish:true,ratios:[1]})
+   assert.equal(result.status,200)
+   assert.equal(result.remaining,3)
+   assert.equal(calls.length,2)
+   assert.match(JSON.parse(calls[1].input).correction.problem,/copied/)
+   assert.doesNotMatch(JSON.stringify(result),/long train/i)
+  })
+ }
+})
+test('repeated echoes fail safely and leave the first generation and revision slots available',async t=>{
+ const note='I want her to know that her weekly visits got me through the winter.'
+ const {send}=await harness(t,n=>({...record,letter:n<=2?'Well, HER WEEKLY VISITS GOT ME THROUGH THE WINTER.':n<=3?record.letter:n<=5?'Make this letter shorter.':'I ate two.'}))
+ const create=()=>send({messages:['Any memories?',note],interview:true,finish:true})
+ assert.equal((await create()).status,422)
+ const current=await create()
+ assert.equal(current.remaining,3)
+ const change=()=>send({messages:['Make this letter shorter'],current})
+ assert.equal((await change()).status,422)
+ assert.equal((await change()).remaining,2)
+})
+test('a local layout can later be written by Astra without using a change',async t=>{
+ const env=services();await env.setup()
+ const input={draft:crypto.randomUUID(),messages:['Who?','Für Ella. Sie hat mir beim Umzug geholfen.'],ratios:[],interview:true,finish:true}
+ async function post(data){
+  const res=await worker.fetch(new Request('https://local.test/api/studio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}),env,{},'owner')
+  return {status:res.status,...await res.json()}
+ }
+ const preview=await post(input)
+ assert.ok(preview.layoutOnly)
+ assert.doesNotMatch(JSON.stringify(preview),/Ella|Umzug/)
+ assert.equal((await post({...input,current:preview,messages:['Please make it warmer.']})).status,503)
+ env.OPENAI_API_KEY='mock'
+ t.mock.method(globalThis,'fetch',async()=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({...record,letter:'Ella, ohne dich säße ich immer noch zwischen Kisten.'})}]}]}))
+ const card=await post(input)
+ assert.equal(card.remaining,3)
+ assert.equal(card.source,'OpenAI')
+ assert.ok(!card.layoutOnly)
+ assert.match(card.pages[1].text,/Kisten/)
 })

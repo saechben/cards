@@ -143,7 +143,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
   response=await fetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
    method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
  }catch{requirePlan(false,'The writer did not respond. Your draft is saved.',502)}
- requirePlan(response.ok,'AI writing is unavailable. You can still create a card with your own words.',502)
+ requirePlan(response.ok,'The writer is unavailable. Please try again with your saved draft.',502)
  const result=await response.json()
  const raw=claude?result.content?.find(x=>x.type==='text')?.text:result.output?.flatMap(o=>o.content||[]).find(p=>p.type==='output_text')?.text
  requirePlan(raw&&result.status!=='incomplete'&&result.stop_reason!=='max_tokens','The writer could not finish. Try a shorter card.',502)
