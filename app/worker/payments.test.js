@@ -1,0 +1,142 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHmac} from 'node:crypto'
+import {services} from '../dev.mjs'
+import {checkout,cleanup,day,getOrder,removeOrder,service,webhook} from './payments.js'
+
+async function context(t,mode='live'){
+ const env=Object.assign(services(),{
+  APP_ORIGIN:'https://cards.example',DEARLY_MODE:'public',STRIPE_MODE:mode,
+  STRIPE_SECRET_KEY:'sk_'+mode+'_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture'
+ })
+ await env.setup()
+ const id=crypto.randomUUID(),card={title:'A private birthday card',photos:['private photo']}
+ const creation={id,card,expected:mode}
+ const calls=[],session={id:'cs_'+mode+'_fixture',client_reference_id:id,mode:'payment',livemode:mode==='live',
+   amount_total:1000,currency:'chf',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/fixture'}
+ const paid={...session,status:'complete',payment_status:'paid',payment_intent:'pi_fixture'}
+ t.mock.method(globalThis,'fetch',async(url,params)=>{
+  calls.push({url,...params})
+  return Response.json(session)
+ })
+ const start=(overrides={},owner='customer')=>checkout(env,owner,{...creation,...overrides},env.APP_ORIGIN)
+ const read=async()=>await (await getOrder(env,'customer',id)).json()
+ const row=()=>env.DB.prepare('SELECT * FROM creator_orders WHERE id=?').bind(id).first()
+ const send=(type,object,age=0)=>{
+  const raw=JSON.stringify({livemode:mode==='live',type,data:{object}})
+  const ts=Math.floor(Date.now()/1000)-age
+  const mac=createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(ts+'.'+raw).digest('hex')
+  return webhook(new Request(env.APP_ORIGIN+'/api/stripe-hook',{method:'POST',headers:{'Stripe-Signature':'t='+ts+',v1=invalid,v1='+mac},body:raw}),env)
+ }
+ const refund=(full=true)=>send('charge.refunded',{payment_intent:paid.payment_intent,refunded:full,livemode:mode==='live'})
+ return {env,id,session,paid,calls,creation,start,read,row,send,refund}
+}
+
+test('customer checkout requires explicit matching mode, keys, storage and canonical HTTPS',async t=>{
+ const {env,creation,calls}=await context(t)
+ assert.equal(service(env),'live')
+ for(const change of [{STRIPE_MODE:''},{STRIPE_MODE:'test'},{STRIPE_SECRET_KEY:undefined},{STRIPE_WEBHOOK_SECRET:''},
+     {APP_ORIGIN:'http://cards.example'},{APP_ORIGIN:'https://cards.example/app'},{BUCKET:null},{DB:null},{DEARLY_MODE:'private'}])
+  assert.equal(service({...env,...change}),'disabled')
+ await assert.rejects(checkout(env,'customer',creation,'https://different.example'),{status:403})
+ assert.equal(calls.length,0)
+})
+test('Stripe sees server price and reference only. Retries reuse one immutable session',async t=>{
+ const {env,id,calls,session,start,read,row}=await context(t)
+ assert.equal((await (await start()).json()).url,session.url)
+ const body=calls[0].body
+ assert.equal(body.get('success_url'),env.APP_ORIGIN+'/#order/'+id)
+ assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
+ assert.equal(body.get('line_items[0][price_data][currency]'),'chf')
+ assert.doesNotMatch(body.toString(),/private|birthday|customer/)
+ assert.ok(calls[0].headers['Idempotency-Key'])
+ assert.equal((await row()).title,'A private birthday card')
+ assert.equal((await read()).token,null)
+ await start()
+ assert.equal(calls.filter(c=>c.method==='POST').length,1)
+ await assert.rejects(start({expected:'test'}),{status:409})
+ await assert.rejects(start({card:{title:'Changed'}}),{status:409})
+ await assert.rejects(start({},'another'),{status:409})
+ await assert.rejects(getOrder(env,'another',id),{status:404})
+ await assert.rejects(removeOrder(env,'customer',id),{status:409})
+})
+test('verified live settlement cannot be replayed to rotate a link, stretch expiry or revive a refund',async t=>{
+ const {env,start,paid,read,send,refund,row}=await context(t)
+ await start()
+ const complete=(fields,age)=>send('checkout.session.completed',{...paid,...fields},age)
+ await assert.rejects(complete({},700),{status:403})
+ for(const delta of [{amount_total:9},{currency:'eur'},{livemode:false},{payment_intent:null}])
+  await assert.rejects(complete(delta),{status:403})
+ assert.equal((await read()).state,'pending')
+ await Promise.all([complete(),complete()])
+ const first=await read()
+ assert.equal(first.state,'paid')
+ assert.ok(first.token&&first.expires>Date.now()+29*day)
+ await complete()
+ assert.deepEqual(await read(),first)
+ await refund(false)
+ assert.deepEqual(await read(),first)
+ env.STRIPE_SECRET_KEY=undefined
+ assert.deepEqual(await read(),first)
+ env.STRIPE_SECRET_KEY='sk_live_fixture'
+ await refund()
+ await complete()
+ await assert.rejects(read(),{status:404})
+ assert.equal((await row()).token,null)
+})
+test('a refund received before checkout completion also blocks browser reconciliation',async t=>{
+ const {start,session,paid,read,refund,row}=await context(t,'test')
+ await start()
+ await refund()
+ Object.assign(session,paid)
+ await assert.rejects(read(),{status:410})
+ assert.equal((await row()).state,'refunded')
+})
+test('return from Stripe recovers a missed webhook. Deleted links stop working even during storage errors',async t=>{
+ const {env,id,start,session,paid,read,row}=await context(t)
+ await start()
+ Object.assign(session,paid)
+ assert.ok((await read()).token)
+ const drop=env.BUCKET.delete
+ env.BUCKET.delete=async()=>{throw Error('Storage unavailable')}
+ const result=await (await removeOrder(env,'customer',id)).json()
+ assert.ok(result.deleted&&result.cleanupPending)
+ assert.equal((await row()).token,null)
+ await assert.rejects(read(),{status:404})
+ env.BUCKET.delete=drop
+ await cleanup(env)
+ assert.equal(await env.BUCKET.get('cards/'+id),null)
+ assert.equal(await row(),undefined)
+})
+test('an expired checkout can be replaced without releasing a card',async t=>{
+ const {start,read,session,send,row}=await context(t)
+ await start()
+ await send('checkout.session.expired',{...session,status:'expired'})
+ await assert.rejects(read(),{status:404})
+ assert.equal((await row()).token,null)
+})
+test('Stripe receipt uses only a verified account and the sender can resume an unpaid session',async t=>{
+ const {env,id,session,paid,read,calls,creation}=await context(t)
+ env.SUPPORT_EMAIL='help@example.com'
+ await checkout(env,'customer',{...creation,receipt_email:'from-request@example.com'},env.APP_ORIGIN,'verified@example.com')
+ const body=calls[0].body
+ assert.equal(body.get('customer_email'),'verified@example.com')
+ assert.equal(body.get('payment_intent_data[receipt_email]'),'verified@example.com')
+ assert.ok(body.get('custom_text[submit][message]').includes(env.APP_ORIGIN+'/#order/'+id))
+ assert.ok(body.get('payment_intent_data[description]').includes(env.SUPPORT_EMAIL))
+ assert.doesNotMatch(body.toString(),/from-request|birthday|private/)
+ assert.equal((await read()).url,session.url)
+ session.url='https://invalid.example'
+ await assert.rejects(read(),{status:502})
+ Object.assign(session,paid)
+ assert.equal((await read()).url,undefined)
+})
+test('scheduled and checkout cleanup cannot race the same object',async t=>{
+ const {env,id,start,row}=await context(t)
+ await start()
+ await env.DB.prepare('UPDATE creator_orders SET expires=0 WHERE id=?').bind(id).run()
+ const drop=t.mock.method(env.BUCKET,'delete')
+ await Promise.all([cleanup(env),cleanup(env)])
+ assert.equal(drop.mock.callCount(),1)
+ assert.equal(await row(),undefined)
+})

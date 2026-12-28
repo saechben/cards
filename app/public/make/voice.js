@@ -1,6 +1,6 @@
 // One spoken turn. Request a fresh stream for each answer and release it
 // before transcription so that prompts and thinking time are never recorded.
-export function dictation({service,draft,automatic=false,onText,onState,onError,onLevel=()=>{}}){
+export function dictation({service,draft,scope,automatic=false,onText,onState,onError,onLevel=()=>{}}){
  let cancelled=false,stream,stop,timer,meter,context,controller,heard=false,processing=false
  function release(){
   clearTimeout(timer);clearInterval(meter)
@@ -60,7 +60,7 @@ export function dictation({service,draft,automatic=false,onText,onState,onError,
      onState('Transcribing…')
      controller=new AbortController()
      try{
-      const res=await fetch('/api/voice?draft='+encodeURIComponent(draft),{method:'POST',body:new Blob(parts,{type:mimeType}),signal:controller.signal})
+      const res=await fetch('/api/voice?draft='+encodeURIComponent(draft),{method:'POST',headers:scope?{'X-Dearly-Account':scope}:{},body:new Blob(parts,{type:mimeType}),signal:controller.signal})
       const r=await res.json()
       if(!res.ok)return fail(r.error)
       finish(r.text)

@@ -7,12 +7,13 @@
 <link rel="preload" as="font" href="media/caveat-600-normal.woff2" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="media/fan.webp" fetchpriority="high">
 <link rel="stylesheet" href="style.css?v=8">
-<script defer src="paper.js?v=4"></script><script defer src="app.js?v=16"></script>
+<script defer src="paper.js?v=4"></script><script defer src="app.js?v=17"></script>
 <link rel="stylesheet" href="gallery/reader.css">
 <script defer src="gallery/catalog.js"></script><script defer src="gallery/reader.js"></script>
 <link rel="stylesheet" href="make/card.css?v=16">
 <link rel="stylesheet" href="make/walk.css?v=16">
-<script type="module" src="make/walk.js?v=16"></script>
+<link rel="stylesheet" href="make/account.css?v=17">
+<script type="module" src="make/walk.js?v=17"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -22,6 +23,7 @@
 <header><div class="wrap bar">
 <a class="logo" href="#story" aria-label="Dearly home"><svg><use href="#heart"/></svg>Dearly</a>
 <nav aria-label="Main"><a href="#story">Scroll story</a><a href="#gallery">Explore cards</a></nav>
+<div id="account"></div>
 <button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button>
 </div></header>
 <main id="top">
@@ -30,6 +32,7 @@
 <h1>A card worth<br><em>keeping.</em></h1>
 <p>Fully personalized digital cards made from your photos and stories. Send yours with a link.</p>
 <div class="actions"><button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button><button class="link explore">See it open</button></div>
+<p id="shopPrice" hidden></p>
 </div>
 <div class="deck">
 <svg class="glints" viewBox="0 0 70 70" fill="currentColor" aria-hidden="true"><path d="M3 42Q22 40 22 13Q23 39 40 41Q23 44 22 67Q20 45 3 42M44 16Q54 15 55 0Q55 14 67 16Q55 18 55 32Q53 18 44 16"/></svg>
@@ -73,6 +76,7 @@
 <p>A birthday, a thank you, or just because.</p>
 <button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button>
 </section>
+<footer class="wrap siteFooter"><a href="#privacy">Privacy</a><a href="#terms">Terms of sale</a><span id="shopSupport"></span></footer>
 </main>
 <dialog id="export" aria-labelledby="savedTitle">
 <button class="close" aria-label="Close image">×</button>

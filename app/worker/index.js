@@ -4,8 +4,8 @@ import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
-// The private demo and Stripe orders have separate states. Never trust a browser's payment result.
-const day=86400000,price=1000,currency='chf'
+import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency} from './payments.js'
+import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 const isId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)
@@ -14,12 +14,6 @@ const database=(env,sql,...params)=>env.DB.prepare(sql).bind(...params)
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('')
 const encode=s=>new TextEncoder().encode(s)
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',encode(s)))
-function service(env){
- if(!env.BUCKET)return 'disabled'
- if(!env.STRIPE_SECRET_KEY)return 'demo'
- if(/^sk_test_/.test(env.STRIPE_SECRET_KEY))return 'test'
- return 'disabled'
-}
 async function read(request,max){
  check(Number(request.headers.get('content-length')||0)<=max,'Too large',413)
  const body=await request.text()
@@ -45,6 +39,16 @@ function validate(c){
  }
  check(c.pages[0].type==='cover'&&c.pages.at(-1).type==='end')
 }
+// Count paid attempts before provider calls across drafts and accounts. These
+// are request ceilings, separate from provider-side spending controls.
+async function chargeAI(env,owner,kind){
+ const date=new Date().toISOString().slice(0,10)
+ await reserve(env,owner,date,'daily',50)
+ if(!storefront(env))return
+ const [personal,total]=({realtime:[3,30],composition:[10,100],conversation:[35,500],transcription:[10,100]})[kind]
+ await reserve(env,owner,date,kind,personal)
+ await reserve(env,'public-total',date,kind,total)
+}
 const errorLimit='You’ve reached the limit for this card.'
 async function reserve(env,owner,draft,kind,limit){
  const record=await database(env,`INSERT INTO creator_budget (owner,draft,kind,calls,touched) VALUES(?,?,?,1,?)
@@ -66,7 +70,7 @@ async function studio(env,owner,body){
   const result=await designStudio(env,input,async kind=>{
    if(kind==='conversation')await reserve(env,owner,draft,'conversation',20)
    else await reserve(env,owner,draft,'studioCalls',10)
-   await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+   await chargeAI(env,owner,kind==='conversation'?'conversation':'composition')
   })
   if(result.question||result.waiting||result.layoutOnly){
    await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
@@ -89,7 +93,7 @@ async function transcribe(request,env,owner,url){
  const blob=await request.blob()
  check(blob.size>0&&blob.size<=max,'Try a shorter voice note.',413)
  await reserve(env,owner,draft,'voice',10)
- await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+ await chargeAI(env,owner,'transcription')
  const form=new FormData()
  form.set('model','gpt-transcribe');form.set('file',blob,'voice.'+mime.slice(6))
  const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{
@@ -135,125 +139,73 @@ async function assist(env,owner,{draft,kind,brief,revision}){
   schema(proposal?['title','description','style','first','gift','album','end']:['question']),proposal?3600:900,proposal)
  return json({count,result:parse(raw),usage})
 }
-async function stripe(env,path,body,id){
- const r=await fetch('https://api.stripe.com/v1/checkout/sessions'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,...(body?{'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'dearly-'+id}:{})},body})
- check(r.ok,'Stripe Checkout is unavailable. Your draft is saved.',502)
- return r.json()
-}
-const orderById=(env,id)=>database(env,'SELECT * FROM creator_orders WHERE id=?',id).first()
-async function unlock(env,order,session){
- check(order&&order.checkout===session.id&&order.id===session.client_reference_id&&order.service==='test'&&session.livemode===false&&session.amount_total===price&&session.currency===currency&&session.mode==='payment','Session does not match',403)
- if(session.payment_status!=='paid'||session.status!=='complete')return order
- await database(env,"UPDATE creator_orders SET state='paid',token=?,expires=? WHERE id=? AND state='pending' AND expires>?",crypto.randomUUID(),Date.now()+30*day,order.id,Date.now()).run()
- return orderById(env,order.id)
-}
-async function checkout(env,owner,{id,card,expected},origin){
- const mode=service(env)
- check(isId(id)&&expected===mode&&mode!=='disabled','Checkout settings changed. Refresh first.',409)
- validate(card)
- const data=JSON.stringify(card),hash=await digest(data)
- let order=await orderById(env,id)
- if(!order){
-  await reserve(env,owner,new Date().toISOString().slice(0,10),'orders',40)
-  await database(env,"INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created) VALUES(?,?,?,'pending',?,?,?)",id,owner,hash,Date.now()+2*day,mode,Date.now()).run()
-  order=await orderById(env,id)
- }
- check(order.owner===owner&&order.digest===hash&&order.service===mode&&order.expires>Date.now(),'This checkout no longer matches the card.',409)
- if(order.state!=='pending')return json({id})
- await env.BUCKET.put('cards/'+id,data)
- if(mode==='demo'){
-  await database(env,"UPDATE creator_orders SET state='demo',token=?,expires=? WHERE id=? AND state='pending'",crypto.randomUUID(),Date.now()+30*day,id).run()
-  return json({id})
- }
- let session=order.checkout?await stripe(env,'/'+order.checkout):await stripe(env,'',new URLSearchParams({
-  mode:'payment',client_reference_id:id,'payment_method_types[0]':'card',
-  'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(price),
-  'line_items[0][price_data][product_data][name]':'Dearly · One digital card','line_items[0][quantity]':'1',
-  success_url:origin+'/#order/'+id,cancel_url:origin+'/#create/preview'
- }),id)
- check(session.id&&session.livemode===false,'Invalid Stripe session',502)
- await database(env,"UPDATE creator_orders SET checkout=? WHERE id=? AND checkout IS NULL",session.id,id).run()
- if(session.status==='complete')return json({id})
- check(session.status!=='expired','Checkout expired. Please start checkout again.',410)
- check(session.url&&new URL(session.url).origin==='https://checkout.stripe.com','No Checkout URL',502)
- return json({url:session.url})
-}
-async function webhook(request,env){
- check(env.STRIPE_WEBHOOK_SECRET&&service(env)==='test','Unavailable',404)
- const raw=await read(request,350000),sig=(request.headers.get('Stripe-Signature')||'').split(',').map(p=>p.trim())
- const timestamp=sig.find(p=>p.startsWith('t='))?.slice(2)
- check(Math.abs(Date.now()/1000-Number(timestamp))<300)
- const key=await crypto.subtle.importKey('raw',encode(env.STRIPE_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify'])
- const signatures=sig.filter(p=>/^v1=[a-f0-9]{64}$/.test(p))
- let ok=false
- for(const s of signatures)if(await crypto.subtle.verify('HMAC',key,Uint8Array.from(s.slice(3).match(/../g),v=>parseInt(v,16)),encode(timestamp+'.'+raw)))ok=true
- check(ok,'Invalid signature',403)
- const event=parse(raw),session=event.data?.object
- if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)&&isId(session?.client_reference_id)){
-  const order=await orderById(env,session.client_reference_id)
-  if(order)await unlock(env,order,session)
- }
- return json({received:true})
-}
-async function cleanup(env){
- const now=Date.now(),rows=(await database(env,'SELECT id FROM creator_orders WHERE expires<=? LIMIT 12',now).all()).results
- for(const row of rows){
-  const removed=await database(env,'DELETE FROM creator_orders WHERE id=? AND expires<=? RETURNING id',row.id,now).first()
-  if(removed)await env.BUCKET.delete('cards/'+row.id)
- }
- await database(env,'DELETE FROM creator_budget WHERE touched<?',now-30*day).run()
-}
-async function api(request,env,ctx,url,owner){
+async function api(request,env,ctx,url,owner,account){
+ const publicSite=storefront(env)
+ const mode=checkoutMode(env)
  const action=url.pathname.slice(5)
  if(action==='config'){
   const writer=engine.provider(env)
-  return json({realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
+  const info=publicSite?merchant(env):null
+  return json({public:publicSite,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
+   ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
  if(!env.BUCKET&&!['assist','studio','voice','realtime'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
+ if(publicSite){
+  if(action!=='open'){
+   check(owner&&account?.id===owner,'Sign in to continue.',401)
+   check(request.headers.get('X-Dearly-Account')===owner,'Your signed-in account changed. Please reload.',401)
+  }
+  check(action!=='assist','Unknown endpoint',404)
+  if(['voice','studio','realtime','checkout'].includes(action))check(mode!=='disabled','New cards are temporarily unavailable.',503)
+ }
  if(action==='voice')return transcribe(request,env,owner,url)
  check(request.headers.get('content-type')?.startsWith('application/json'),'Invalid request',403)
  const body=parse(await read(request,action==='checkout'?12500000:action==='studio'?1500000:action==='realtime'?48000:action==='assist'?48000:12000))
  if(action==='open'){
   check(isId(body.token),'This link is invalid.',404)
-  const order=await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','demo') AND expires>?",body.token,Date.now()).first()
+  const order=publicSite?
+   await database(env,"SELECT id FROM creator_orders WHERE token=? AND state='paid' AND service=? AND expires>?",body.token,env.STRIPE_MODE,Date.now()).first():
+   await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','demo') AND expires>?",body.token,Date.now()).first()
   check(order,'This card is unavailable or has expired.',404)
   const item=await env.BUCKET.get('cards/'+order.id)
   check(item,'This card is unavailable.',404)
   return new Response(item.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
  }
  check(owner,'Sign in to create a card.',401)
+ if(publicSite&&action==='orders')return json({orders:await listOrders(env,owner)})
  if(action==='realtime'){
   check(engine.provider(env)?.name==='OpenAI','Live voice needs an OpenAI API connection.',503)
   check(isId(body.draft)&&str(body.offer,40000)&&body.offer.startsWith('v=0')&&body.offer.includes('m=audio'),'Invalid voice offer')
   await reserve(env,owner,body.draft,'realtime',3)
-  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+  await chargeAI(env,owner,'realtime')
   return json(await connectVoice(env,body.offer,await digest(owner)))
  }
  if(action==='studio')return studio(env,owner,body)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){
-  ctx.waitUntil(cleanup(env))
-  return checkout(env,owner,body,url.origin)
+  check(body.expected===mode&&mode!=='disabled','Checkout is unavailable. Please refresh.',409)
+  if(publicSite)check(body.acceptTerms===true,'Review the terms before checkout.',422)
+  validate(body.card)
+  await reserve(env,owner,new Date().toISOString().slice(0,10),'orders',40)
+  if(!publicSite)ctx.waitUntil(cleanup(env))
+  return checkout(env,owner,{...body,card:snapshot(body.card)},url.origin,account?.email)
  }
  check(isId(body.id))
- let order=await orderById(env,body.id)
- check(order&&order.owner===owner&&order.expires>Date.now(),'This order is unavailable.',404)
- if(action==='delete'){
-  await database(env,'DELETE FROM creator_orders WHERE id=? AND owner=?',order.id,owner).run()
-  await env.BUCKET.delete('cards/'+order.id)
-  return json({deleted:true})
+ if(publicSite){
+  const found=await database(env,'SELECT id FROM creator_orders WHERE owner=? AND id=? AND service=?',owner,body.id,env.STRIPE_MODE).first()
+  check(found,'This order is unavailable.',404)
  }
+ if(action==='delete')return removeOrder(env,owner,body.id)
  check(action==='order','Unknown endpoint',404)
- if(order.state==='pending'&&order.checkout&&order.service===service(env))order=await unlock(env,order,await stripe(env,'/'+order.checkout))
- return json({state:order.state,token:order.token,expires:order.expires,service:order.service})
+ return getOrder(env,owner,body.id)
 }
-export default {async fetch(request,env,ctx,owner){
+export default {async fetch(request,env,ctx,owner,account){
  const url=new URL(request.url)
  try{
-  if(url.pathname.startsWith('/api/'))return await api(request,env,ctx,url,owner)
+  if(url.pathname.startsWith('/api/'))return await api(request,env,ctx,url,owner,account)
   const path=url.pathname.slice(1)
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})

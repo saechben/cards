@@ -24,13 +24,13 @@ On a Mac, open `Connect-OpenAI.command` and enter an API key in the hidden Termi
 
 Realtime uses low eagerness and a silent wait tool for pauses. The client never advances based on the number of spoken turns. Both interviews use the same conversational guidance. Live audio uses the API directly and requires microphone permission.
 
-The Cloudflare Worker uses its own secret. Deploying code does not configure a public route. See [deployment](../docs/deployment.md). Use `DEARLY_CREATIVE_MODEL` for a different compatible model only after comparing real results. An explicitly configured Anthropic provider uses `DEARLY_MODEL` and text only.
+The Cloudflare Worker uses its own secret. With Wrangler authenticated, run `npm run check:cloud` for a read-only model listing, then `npm run dev:cloud` to use the private studio from loopback. This uses a remote service binding. It requires a working connection to Cloudflare and is disabled in public mode. Generation and interviews use the real API budget. Checkout remains simulated. Deploying code does not configure a public route. See [deployment](../docs/deployment.md). Use `DEARLY_CREATIVE_MODEL` for a different compatible model only after comparing real results. An explicitly configured Anthropic provider uses `DEARLY_MODEL` and text only.
 
 ## Privacy and limits
 
 - The model sees the sender’s messages and photo dimensions. If the sender opts in, OpenAI also receives JPEG previews up to 320 pixels on the longest side. The original files stay local during generation. The dedicated hidden note and gift stay outside model requests. Anything typed into the conversation goes to the configured provider.
 - Live voice uses OpenAI’s Marin voice and semantic turn detection. The Worker permits three connection attempts per draft. Realtime audio and input transcription are separately metered by OpenAI. Spoken edits have a 90-second limit. Dearly does not store user audio. Spoken edits require review before sending.
 - A draft gets one successful creation and up to three successful changes. A question, failed response or one structural retry does not consume an extra change. Separate limits cap provider calls at 20 text interview calls, ten design attempts and ten recorded clip transcriptions per draft, with a combined daily limit of 50 calls including voice connection attempts per owner shared with the legacy API.
-- Checkout uploads the approved snapshot and photos to the private store. Hosted access is restricted to the owner during the pilot. Share the downloaded HTML for offline reading.
+- Checkout uploads the approved snapshot and photos to the private store. During the private pilot, hosted access is restricted to the owner. In customer mode paid links are bearer links. Anyone with the URL can view the card until it expires or is revoked. Downloads remain readable offline.
 
 Run `npm run check` to test with mock provider responses and bundle the Worker. The earlier assist API remains for compatibility and the separate Python pilot has its own tests. Neither drives the new creator.

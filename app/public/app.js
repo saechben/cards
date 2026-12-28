@@ -168,7 +168,7 @@ function kinetic(){
  })
 }
 function route(){
- if(/^#(create|order|card)(\/|$)/.test(location.hash)){
+ if(/^#(create|order|card|privacy|terms)(\/|$)/.test(location.hash)){
   mode='creator';films=false;videos.forEach(mediaState);return
  }
  if(['#words','#photo','#letter'].includes(location.hash))history.replaceState(null,'','#story')

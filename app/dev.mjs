@@ -1,5 +1,5 @@
 import http from 'node:http'
-import {readFile} from 'node:fs/promises'
+import {readFile,readdir} from 'node:fs/promises'
 import path from 'node:path'
 import {existsSync} from 'node:fs'
 import {parseEnv} from 'node:util'
@@ -13,7 +13,11 @@ export function services(){
  return {
   DB:{prepare(sql){const stmt=db.prepare(sql);return {bind(...args){return {first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)}}}}},
   BUCKET:{put:async(k,v)=>data.set(k,v),get:async k=>data.has(k)?{body:data.get(k)}:null,delete:async k=>data.delete(k)},
-  setup:async()=>db.exec(await readFile('drizzle/0000_creator.sql','utf8'))
+  setup:async()=>{
+   for(const name of (await readdir('drizzle')).filter(name=>name.endsWith('.sql')).sort()){
+    db.exec(await readFile('drizzle/'+name,'utf8'))
+   }
+  }
  }
 }
 if(process.argv[1]?.endsWith('/dev.mjs')){
@@ -26,6 +30,11 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
  }
  await refreshWriter()
  if(live&&!env.OPENAI_API_KEY)throw Error('Live design requires OPENAI_API_KEY in this shell or .dev.vars.')
+ const cloud=process.argv.includes('--cloud')?await (await import('./scripts/preview.mjs')).cloudStudio():null
+ if(cloud){
+  console.log('Private Cloudflare studio connected. AI calls use the project API budget.')
+  process.once('SIGINT',async()=>{await cloud.close();process.exit(0)})
+ }
  const samples=path.resolve(process.env.DEARLY_SAMPLE_DIR||'../../dearly-samples')
  env.SAMPLES={async get(key){
   if(key!==sampleVersion+'/gallery/stories.json')return null
@@ -49,7 +58,19 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
      parts.push(chunk)
     }
     const request=new Request(url,{method:req.method,headers:req.headers,body:parts.length?Buffer.concat(parts):undefined})
-    const response=await worker.fetch(request,env,{waitUntil:p=>p.catch(console.error)},'local-demo')
+    let response
+    if(cloud&&['/api/studio','/api/realtime','/api/voice'].includes(url.pathname)){
+     if(req.method!=='POST'||req.headers.origin!==origin){res.writeHead(403);res.end();return}
+     // Deliberately forward only the validated studio request. No cookies,
+     // local configuration or provider authentication travel from the browser.
+     const remote=await cloud.studio.fetch('https://studio.invalid'+url.pathname+url.search,{
+      method:'POST',headers:{'Content-Type':req.headers['content-type']||''},body:Buffer.concat(parts)
+     })
+     if(!remote.headers.get('content-type')?.includes('application/json'))throw Error()
+     response=new Response(await remote.arrayBuffer(),{status:remote.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
+    }else if(cloud&&url.pathname==='/api/config'){
+     response=Response.json({...cloud.config,service:'demo'},{headers:{'Cache-Control':'no-store'}})
+    }else response=await worker.fetch(request,env,{waitUntil:p=>p.catch(console.error)},'local-demo')
     res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return
    }
    const sample=url.pathname.slice(1),type=sampleType(sample)

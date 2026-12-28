@@ -1,0 +1,69 @@
+#account:empty{display:none}
+#account:not(:empty){margin-left:auto;margin-right:clamp(12px,2vw,32px)}
+.accountButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;font:700 14px DM,sans-serif;white-space:nowrap}
+.accountButton:hover{color:var(--red)}
+.makerBar:has(.stepNav):has(.accountButton) .stepNav{margin-inline:auto}
+.makerBar:has(.stepNav) .accountButton{margin-left:10px}
+#maker:has(.voiceRoom) .accountButton{display:none}
+.accountSheet{max-width:min(92%,480px);max-height:90svh;overscroll-behavior:contain;padding:clamp(24px,5vw,36px);box-shadow:0 12px 60px #2c181238}
+.accountSheet h2{font-size:clamp(42px,8vw,60px);padding-right:18px;text-wrap:balance}
+.accountSheet p{margin:18px 0 24px;font:16px/1.5 DM,sans-serif;max-width:none;text-wrap:pretty}
+.accountSheet .accountIdentity{margin:8px 0 20px;font-size:14px;overflow-wrap:anywhere}
+.accountSheet .accountAlert{color:var(--red);font-size:14px;margin:12px 0 0}
+.accountClose{position:absolute;top:8px;right:8px;width:44px;height:44px;font-size:28px}
+.accountSheet .pill{min-height:48px;height:auto;padding:12px 20px;font-size:15px;gap:12px}
+.accountOrders{border-block:1px solid var(--line);font-size:15px;line-height:1.55;color:#534d49;padding:18px 0;margin-bottom:24px}
+.accountOrders:has(.accountOrder){padding:0}
+.accountOrder{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0}
+.accountOrder+.accountOrder{border-top:1px solid var(--line)}
+.accountOrder strong{display:block;color:var(--ink);font-size:17px;line-height:1.25;overflow-wrap:anywhere;margin-bottom:3px}
+.accountOrder span span{font-size:13px}
+.accountOrder>span:last-child{font-size:22px;color:var(--red)}
+.accountFoot{display:flex;flex-wrap:wrap;gap:0 16px;margin:21px 0 -12px;font-size:14px;color:#62584f}
+.accountFoot :is(a,button){padding:12px 0}
+.accountFoot button{margin-left:auto}
+.accountFoot button:disabled{opacity:.6;cursor:progress}
+.accountOrder:hover strong,.accountClose:hover,.accountFoot :is(a,button):hover{color:var(--red)}
+@media(min-width:761px) and (max-width:1090px){
+ .bar:has(#account:not(:empty)) nav{position:static;transform:none;margin-inline:auto}
+ .bar #account:not(:empty){margin-left:0}
+}
+@media(max-width:850px){
+ .makerBar:has(.stepNav) .accountButton{margin-left:0}
+}
+@media(max-width:560px){
+ .accountButton span{display:none}
+ #account:not(:empty){margin-right:4px}
+ .accountButton svg{width:22px;height:22px}
+ .makerBar:has(.accountButton){gap:4px}
+}
+@media(max-width:380px){
+ .bar:has(#account:not(:empty)) .pill{padding-inline:10px}
+ .bar:has(#account:not(:empty)) .pill svg{display:none}
+ .bar:has(#account:not(:empty)) .logo,.makerBar:has(.accountButton) .logo{font-size:26px}
+ .makerBar:has(.accountButton) .exit{font-size:13px}
+ .accountFoot{gap:0 12px;font-size:13px}
+}
+@media(max-height:540px) and (orientation:landscape) and (max-width:760px){
+ .bar:has(#account:not(:empty)) nav{margin-inline:auto}
+ .bar #account:not(:empty){margin-left:0}
+ .bar .accountButton span{display:none}
+}
+
+#shopPrice{margin:18px 0 0;font:15px/1.5 DM,sans-serif;color:#655752}
+.siteFooter,.shopLinks{display:flex;justify-content:center;align-items:center;gap:12px 24px;flex-wrap:wrap;font:14px/1.5 DM,sans-serif;color:#665551}
+.siteFooter{border-top:1px solid var(--line);padding:24px 0 36px}
+.siteFooter :empty{display:none}
+:is(.siteFooter,.shopLinks,.shopPolicy,.shopAgree,.terms) a{text-decoration:underline;text-underline-offset:3px}
+.shopGate{max-width:640px;margin:9vh auto 0;text-align:center}
+.shopGate p{max-width:44ch;margin:20px auto 28px}
+.shopGate .shopDetails{font-size:15px;color:var(--gray);line-height:1.55}
+.shopPolicy{max-width:660px;margin:0 auto 70px;text-align:left}
+.shopPolicy h1{margin-top:24px}
+.shopPolicy h2{font-size:36px;margin:32px 0 12px}
+.shopPolicy :is(p,address){font:17px/1.55 DM,sans-serif;margin:12px 0;text-wrap:pretty}
+.shopPolicy address{white-space:pre-line}
+.shopPolicy .shopLinks{margin-top:30px;justify-content:flex-start}
+.shopAgree{display:flex;font-size:14px;align-items:flex-start;text-align:left;gap:9px;line-height:1.45;margin:10px 0 15px}
+.shopAgree input{accent-color:var(--red);width:18px;height:18px;flex-shrink:0;margin:1px 0 0}
+.orderInfo{font-size:13px;overflow-wrap:anywhere;color:var(--gray)}

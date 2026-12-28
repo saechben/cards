@@ -1,6 +1,8 @@
+import {initAccount,accountControls,loginURL} from './account.js?v=17'
+import {agreement,gate,shopHome,policy} from './shop.js?v=17'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
-import {dictation} from './voice.js?v=16'
+import {dictation} from './voice.js?v=17'
 import {mountKeepsake,standalone} from './card.js?v=16'
 ;(()=>{
 const $=q=>document.querySelector(q),host=$('#maker')
@@ -57,13 +59,19 @@ function restore(saved){
 async function request(action,value,signal){
  let res
  try{
-  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value),signal}:{cache:'no-store'})
+  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store'})
  }catch{
   const local=['127.0.0.1','localhost'].includes(location.hostname)
   throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dearly server and try again. Your draft is still here.':'Connection lost. Check your network and try again. Your draft is still here.'),{status:503})
  }
  let info
  try{info=await res.json()}catch{throw Error('The service isn’t available. Please try again.')}
+ if(res.status===401&&config?.public){
+  if(saveTimer)save()
+  stopVoice()
+  const n=$('#mkStatus')
+  if(n){n.hidden=false;n.innerHTML='Please <a class="link" href="'+loginURL()+'">sign in again</a> to continue.'}
+ }
  if(!res.ok)throw Object.assign(Error(info.error||'Please try again.'),{status:res.status})
  return info
 }
@@ -77,7 +85,7 @@ const readDraft=key=>new Promise((resolve,reject)=>{
 async function storage(){
  try{
   db=await new Promise((resolve,reject)=>{
-   const conn=indexedDB.open('dearly-studio',1)
+   const conn=indexedDB.open('dearly-studio'+(config.public?':'+config.account.scope:''),1)
    conn.onupgradeneeded=()=>conn.result.createObjectStore('local')
    conn.onerror=()=>reject(conn.error)
    conn.onsuccess=()=>resolve(conn.result)
@@ -98,7 +106,15 @@ async function storage(){
   }
  }catch{db=null}
 }
-const opened=storage()
+let opened
+async function configure(){
+ const next=await request('config')
+ if(config?.public&&config.account?.scope!==next.account?.scope){location.reload();return}
+ config=next
+ initAccount(config)
+ shopHome(config)
+}
+const configured=configure().catch(()=>{})
 let saveTimer
 function save(){
  clearTimeout(saveTimer);saveTimer=undefined
@@ -148,10 +164,10 @@ function move(step){
 function header(active){
  const steps=flow(),current=steps.indexOf(active)
  return '<div class="makerBar"><a class="logo" href="#story" aria-label="Dearly home"><svg><use href="#heart"/></svg>Dearly</a>'+
- (current>=0?'<nav class="stepNav" aria-label="Create a card">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">Save &amp; exit<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+'</div>'
+ (current>=0?'<nav class="stepNav" aria-label="Create a card">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">Save &amp; exit<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':accountControls())+'</div>'
 }
 function lastOrder(){
- if(config.service==='demo'&&!data.order)return ''
+ if(config.public||config.service==='demo'&&!data.order)return ''
  try{const id=localStorage.getItem('dearly-order');return /^[0-9a-f-]{36}$/.test(id)?id:''}catch{return ''}
 }
 const arrow='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12h19m-8-8 8 8-8 8"/></svg>'
@@ -237,15 +253,17 @@ function layoutPreview(){
 }
 function preview(){
  if(data.layoutOnly)return layoutPreview()
- const test=config.service==='demo'
+ const test=config.service==='demo',available=config.service==='test'||config.service==='live'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
  intro('One last <em>look.</em>','Open the envelope and turn the card over.')+
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,'Restore full photo '+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+data.remaining+' '+(data.remaining===1?'change':'changes')+' left</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">Connect the writer to request changes.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
  '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
- btn('checkout',test?'Try demo checkout':config.service==='test'?'Continue to Stripe':'Checkout unavailable','pill',config.service==='disabled')+
- '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Checkout uploads your card and photos. The 30-day link is private to you. You can share the HTML download.</small>'+
+ (config.public&&available?agreement(config):'')+
+ btn('checkout',test?'Try demo checkout':!available?'Checkout unavailable':config.service==='test'?'Test Stripe checkout':'Pay CHF '+config.price/100+' with Stripe','pill',config.service==='disabled'||config.public)+
+ (config.public?(config.service==='test'?'<small>Test payment only. No real charge.</small>':''):
+ '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Your 30-day link is private to this preview. You can share the HTML download.</small>')+
  btn('reset','Start a new card','quiet')+'</section></div>'
 }
 function draw(scroll=true,openAt){
@@ -287,12 +305,13 @@ function approvedCard(){
 async function checkout(){
  if(data.layoutOnly)throw Error('Write the card before checkout.')
  if(!valid())throw Error('Your draft is incomplete. Start a new card to continue.')
+ if(config.public&&!$('#acceptTerms')?.checked)throw Error('Please review the terms first.')
  if(!data.order)data.order=newId()
  save()
  let result
- try{result=await request('checkout',{id:data.order,expected:config.service,card:approvedCard()})}
+ try{result=await request('checkout',{id:data.order,expected:config.service,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
  catch(e){if([409,410].includes(e.status)){data.order='';save()}throw e}
- try{localStorage.setItem('dearly-order',data.order)}catch{}
+ if(!config.public)try{localStorage.setItem('dearly-order',data.order)}catch{}
  if(result.url){location.assign(result.url);return}
  location.hash='order/'+result.id
 }
@@ -304,16 +323,27 @@ function asPage(content){
 let delivery,link
 async function order(id){
  const status=await request('order',{id})
- if(status.state==='pending')return asPage(intro('Checking <em>payment.</em>','No confirmed payment yet. You can check again without paying twice.')+btn('refresh','Check again')+' '+btn('resume','Back to preview','link'))
+ if(location.hash!=='#order/'+id)return
+ if(status.state==='pending'){
+  const resume=status.url?'<a class="pill" href="'+h(status.url)+'">Resume checkout</a>':''
+  asPage(intro('Payment <em>pending.</em>',status.url?'This checkout is still open. If you already paid, check the status before trying again.':'Waiting for Stripe to confirm your payment. You can safely check again.')+
+   resume+' '+btn('refresh','Check status','link')+(data.order===id?' '+btn('resume','Back to preview','link'):''))
+  if(!status.url){
+   const seq=epoch
+   setTimeout(()=>{if(seq===epoch&&location.hash==='#order/'+id)locked(()=>order(id))},5000)
+  }
+  return
+ }
  const card=await request('open',{token:status.token})
  if(location.hash!=='#order/'+id)return
  delivery=card
  link=location.origin+'/#card/'+status.token
  document.title='Dearly · Your card'
  asPage('<div class="proof"><div>'+intro('Yours to <em>share.</em>')+
- '<p>'+(status.state==='demo'?'Demo complete. No payment was taken.':'Stripe test payment confirmed. No real charge.')+'</p>'+
- '<div class="demoNotice">This link works for the site owner until '+new Date(status.expires).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+'. To send it to someone else during the private pilot, share the downloaded HTML file.</div>'+
- '<label class="mkField">Private card link<input readonly id="cardLink" value="'+h(link)+'"></label>'+
+ '<p>'+(status.state==='demo'?'Demo complete. No payment was taken.':status.service==='live'?'Payment received. Your card is ready.':'Stripe test payment confirmed. No real charge.')+'</p>'+
+ '<div class="demoNotice">'+(config.public?'Anyone with this link can open the card without signing in until ':'This preview link works for the owner until ')+new Date(status.expires).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+'. Download a copy to keep it.</div>'+
+ '<small class="orderInfo">Order '+h(id)+'</small>'+
+ '<label class="mkField">Card link<input readonly id="cardLink" value="'+h(link)+'"></label>'+
  '<div class="proofActions">'+btn('copy','Copy link')+'<a class="link" href="'+h(link)+'" target="_blank" rel="noopener">Open card</a></div>'+
  btn('download','Download interactive card','minor download')+'<small>One HTML file with the pictures included. Open it in a browser, even offline.</small>'+
  '<div class="proofActions">'+btn('another','Make another','link')+btn('delete','Delete hosted card','quiet')+'</div></div><div id="mock"></div></div>')
@@ -338,7 +368,7 @@ async function route(){
  stopVoice();interviewActive=false
  const seq=++epoch
  const [root,arg]=location.hash.slice(1).split('/')
- if(!['create','order','card'].includes(root)){host.hidden=true;host.replaceChildren();document.body.classList.remove('creating');return}
+ if(!['create','order','card','terms','privacy'].includes(root)){host.hidden=true;host.replaceChildren();document.body.classList.remove('creating');return}
  document.body.classList.add('creating');host.hidden=false
  try{
   if(root==='card'){
@@ -348,11 +378,22 @@ async function route(){
    if(seq===epoch)mountKeepsake($('.recipientBook'),card)
    scrollTo(0,0);return
   }
+  await configured
+  if(!config||(!config.ai&&arg==='chat'))await configure()
+  if(seq!==epoch)return
+  if(root==='terms'||root==='privacy'){
+   document.title='Dearly · '+(root==='terms'?'Terms of sale':'Privacy')
+   return asPage(policy(root,config))
+  }
+  if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
+   document.title='Dearly · Sign in'
+   return asPage(root==='order'?intro('Your <em>order.</em>','Sign in with the account you used at checkout.')+'<a class="pill" href="'+loginURL()+'">Continue with Google</a>':gate(config))
+  }
+  opened??=storage()
   await opened
   if(root==='create')await sampleCatalog
-  if(root==='order')return await order(arg)
-  if(!config||(!config.ai&&arg==='chat'))config=await request('config')
   if(seq!==epoch)return
+  if(root==='order')return await order(arg)
   if(!arg||arg==='new'){
    await switchCard()
    if(seq!==epoch)return
@@ -373,6 +414,11 @@ async function locked(fn){
  try{await fn()}catch(err){
   if(epoch===start){
    if(data.step==='photos')draw(false)
+   if(err.status===401&&config.public){
+    const status=$('#mkStatus')
+    if(status){status.hidden=false;status.innerHTML='Please <a class="link" href="'+loginURL()+'">sign in again</a> to continue.'}
+    return
+   }
    note(err.message==='Failed to fetch'?'Connection lost. Please check the server and try again.':err.message);$('#mkStatus')?.scrollIntoView({block:'nearest'})
   }
  }finally{busy=false;host.removeAttribute('aria-busy')}
@@ -446,7 +492,7 @@ function talk(){
  const field=$('.composer textarea'),button=$('.record'),info=$('#voiceInfo')
  const idle=info.textContent
  const active=document.querySelector('[data-act=send]')
- voice=dictation({service:config.speech,draft:data.id,
+ voice=dictation({service:config.speech,draft:data.id,scope:config.account?.scope,
   onState:status=>{
    recording=!!status
    info.textContent=status||idle
@@ -659,7 +705,7 @@ else if(a==='checkout')await checkout()
  else if(a==='resume')move('preview')
  else if(a==='delete'){
   if(!confirm('Delete this hosted card and stop the link working? Downloads will still open.'))return
-  await request('delete',{id:location.hash.split('/')[1]});try{if(lastOrder()===location.hash.split('/')[1])localStorage.removeItem('dearly-order')}catch{};data.order='';save();location.hash='story'
+  await request('delete',{id:location.hash.split('/')[1]});try{if(lastOrder()===location.hash.split('/')[1])localStorage.removeItem('dearly-order')}catch{};if(data.order===location.hash.split('/')[1]){data.order='';save()}location.hash=config.public?'account':'story'
  }else if(a==='another'||a==='reset'){
   location.hash='create/new'
  }
@@ -690,6 +736,7 @@ host.addEventListener('keydown',e=>{
  }
 })
 host.addEventListener('change',e=>{
+ if(e.target.id==='acceptTerms')$('[data-act=checkout]').disabled=!e.target.checked||config.service==='disabled'
  if(e.target.id==='photoConsent'){data.sharePreviews=e.target.checked;save()}
  if(e.target.id==='mkFiles')locked(()=>addPhotos(e.target.files))
 })
@@ -699,8 +746,11 @@ document.addEventListener('visibilitychange',()=>{
   stopVoice();phase('idle','Paused · Tap to speak')
  }
 })
-host.addEventListener('dragover',e=>{if(data.step==='photos')e.preventDefault()})
-host.addEventListener('drop',e=>{if(data.step==='photos'){e.preventDefault();locked(()=>addPhotos(e.dataTransfer.files))}})
+host.addEventListener('dragover',e=>{if($('#mkFiles'))e.preventDefault()})
+host.addEventListener('drop',e=>{if($('#mkFiles')){e.preventDefault();locked(()=>addPhotos(e.dataTransfer.files))}})
+// Avoid restoring a different sender's cached draft after an account switch.
+window.addEventListener('pageshow',event=>{if(event.persisted&&config?.public)location.reload()})
+window.addEventListener('storage',event=>{if(event.key==='dearly-auth'&&config?.public)location.reload()})
 window.addEventListener('hashchange',route)
 route()
 })()

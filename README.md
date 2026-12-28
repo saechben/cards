@@ -1,6 +1,6 @@
 # Dearly
 
-Choose photos, tell the story by text or voice and open the resulting postcard. Ask for up to three changes before checkout. The Cloudflare build is a private pilot.
+Choose photos, tell the story by text or voice and open the resulting postcard. Ask for up to three changes before checkout. The default deployment is private. The [launch checklist](docs/deployment.md#customer-launch) covers Google sign-in, Stripe Checkout, customer order history and recipient links.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm run check
 npm run dev
 ```
 
-Open [the local app](http://127.0.0.1:8350). Local orders live in memory. Interviews require an API connection. Without one you can still preview the layout and recover saved drafts. See the studio instructions for live generation. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
+Open [the local app](http://127.0.0.1:8350). Local orders live in memory. An authenticated Cloudflare developer can use `npm run dev:cloud` instead of `npm run dev` to connect the local studio to the private Worker without downloading its key. Interviews require an API connection. Without one you can still preview the layout and recover saved drafts. See the studio instructions for live generation. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
 
 ## Project map
 

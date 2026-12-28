@@ -1,4 +1,4 @@
-# Private Cloudflare pilot
+# Cloudflare deployment
 
 | Resource | Purpose | Updated by |
 | --- | --- | --- |
@@ -42,8 +42,45 @@ Pull requests run the app tests, dry run and Python pilot tests. A successful pu
 
 Use a dedicated deployment token. Keep Wrangler login credentials on the operator's device. The separate sample upload uses operator access to R2. Never supply model or payment keys to the frontend.
 
-## Access and launch limits
+## Private preview
 
 The default configuration disables workers.dev and preview URLs. The Worker verifies the Cloudflare Access assertion before serving any asset or API response. Missing identity configuration fails closed. To enable an owner preview, configure a Cloudflare Access self-hosted application for the intended hostname with an owner-only allow policy. Set Worker secrets `ACCESS_TEAM` (the full team origin without a trailing slash), `ACCESS_AUD` (application audience) and `OWNER_EMAIL`. Attach the matching route and verify signed-in and anonymous access separately.
 
-The loopback-only dev server bypasses Access and uses an in-memory database. Never expose it via a public tunnel. Until a separate public recipient route and Stripe webhook are deliberately enabled, links are restricted to the owner and live payments should stay off. Hosted AI also requires a provider credential. Deployment does not migrate any prior drafts or orders.
+The loopback-only dev server uses an in-memory database for demo orders. Never expose it via a public tunnel. Deployment does not migrate browser drafts or local demo orders. In private mode, an authenticated developer can run `npm run check:cloud` and `npm run dev:cloud` in `app/`. The StudioPreview service binding can use the configured writer, voice and studio routes. It cannot access order history, checkout or downloads. The model check only asks for the available model list. A pass does not verify billing, quotas or generation quality. A restricted API key can lack model-list permission even when generation works.
+
+## Customer launch
+
+### Choose the site and identity
+
+1. Confirm the name, seller, publishable business address, support inbox, total CHF price, refund process, sales territories and customer terms. Review the privacy and terms drafts, processor arrangements, tax treatment and rights to the gallery content before publishing. The displayed CHF 10 is the full one-time price. Hosted access lasts 30 days. A downloaded copy is independent of the hosted link.
+2. Use a dedicated hostname in an active Cloudflare zone that you control. Check for conflicts with existing DNS records. Keep the private R2 buckets off public domains. An owner-only Cloudflare Access application must not cover the public site, Google callback, recipient or Stripe routes.
+3. Create a Google OAuth web client. Authorize the exact URI `https://<host>/auth/callback`. Configure the consent screen, support contact, privacy and terms pages, and initially restrict access to your testers. Sign-in uses verified Google identity. Customers never need a model API key. Server sessions expire after seven days. The browser keeps account-scoped drafts until deleted. Completed orders are accessible on other devices through My cards.
+4. Configure Stripe in a sandbox first. Add the signed snapshot webhook `https://<host>/api/stripe-hook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` and `charge.refunded`. Complete the Stripe business profile, customer support and receipt branding. Verify the business address Stripe displays. Keep test and live endpoint secrets separate.
+
+### Provision server settings
+
+Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put NAME --name dearly-cards` interactively. Do not put keys in variables, source files, command arguments, Actions logs or chat. Use the existing OpenAI project key if already configured. Never put a customer email, seller address or payment key in this public repository.
+
+| Setting | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Server project for chat, realtime audio, transcription and card generation |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client |
+| `STRIPE_MODE` | Start with `test` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
+| `SELLER_NAME`, `SELLER_ADDRESS`, `SUPPORT_EMAIL` | Only enter approved public details. All three are rendered publicly when set together. The support address can also appear on Stripe Checkout. |
+| `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
+
+Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Keep the OAuth audience restricted until launch.
+
+### Verify with test users
+
+- Check Google sign-in, sign-out, declined sign-in, lost sessions and switching accounts on one device. Verify customer B cannot view customer A's drafts or order list.
+- Create a synthetic card by text and voice. Try pausing mid-thought, declining photo analysis, restoring a crop and applying three edits. Confirm that preview and approved content agree.
+- Run a Stripe test checkout, cancel and retry, then complete a payment. Confirm receipt settings and webhook deliveries in Stripe. Close the browser before a second payment returns and recover the paid order on another device. Replaying a successful event must preserve one delivery link.
+- Open a paid link in a signed-out browser and test the HTML download offline. Test manual deletion, full refund, expiry and failed payment. Confirm guest delivery never exposes draft or interview fields.
+- Verify that the gallery is complete and the correct seller contact is displayed. Use the provider dashboards for errors, billing alerts, disputes, webhook retries and usage. Application quotas limit requests, not actual money spent. The initial limits are 50 AI attempts per customer per UTC day, with separate public daily limits of 100 compositions, 30 voice sessions, 100 transcriptions and 500 text turns. Reassess after observing costs.
+- The scheduled job runs every 15 minutes. Check D1 and R2 cleanup for expired cards, sessions and checkout data. Record financial information separately in the payment system. Card history expires and is not an accounting ledger.
+
+### Activate or pause sales
+
+After operator approval, set Stripe live credentials and the matching live webhook while sales remain disabled. Set `STRIPE_MODE=live`, verify the final terms, support and payment configuration, and enable `ENABLE_SALES=yes` last. Test orders are separate from live orders. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately. For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.

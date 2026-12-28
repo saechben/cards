@@ -1,0 +1,150 @@
+// Home and the studio share a single account dialog. Keep account data out of
+// the button markup and only load purchases when the sender opens the dialog.
+let config,activeDialog,bound=false
+const person='<path d="M4 20a8 7 0 0 1 16 0M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/>'
+const envelope='<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'
+const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
+
+export function loginURL(){
+ const route=location.hash
+ // A recipient's secret card URL must never be included in an OAuth request.
+ const target=/^#(create\/(new|photos|chat|preview)|order\/[a-f0-9-]{36}|gallery|films)$/.test(route)?route:'#account'
+ return '/auth/login?returnTo='+encodeURIComponent('/'+target)
+}
+export function accountControls(){
+ if(!config?.public)return ''
+ const label=config.account?'My cards':'Sign in'
+ return '<button type="button" class="accountButton" aria-haspopup="dialog" aria-label="'+label+'" title="'+label+'">'+
+  icon(config.account?envelope:person)+'<span>'+label+'</span></button>'
+}
+export function initAccount(next){
+ config=next
+ const home=document.getElementById('account')
+ if(home)home.innerHTML=accountControls()
+ if(!bound){
+  bound=true
+  document.addEventListener('click',e=>{
+   if(config?.public&&e.target.closest('.accountButton'))showAccount()
+  })
+  window.addEventListener('hashchange',()=>{
+   activeDialog?.close()
+   handleReturn()
+  })
+ }
+ handleReturn()
+}
+function handleReturn(){
+ if(!config?.public||!['#login-error','#account'].includes(location.hash))return
+ const failed=location.hash==='#login-error'
+ history.replaceState(null,'','/#story')
+ showAccount(failed)
+}
+function showAccount(failed=false){
+ if(activeDialog?.open)return
+ const dialog=document.createElement('dialog')
+ activeDialog=dialog
+ dialog.className='accountSheet'
+ dialog.setAttribute('aria-labelledby','accountHeading')
+ const owner=config.account
+ dialog.innerHTML='<button class="accountClose" type="button" aria-label="Close dialog" autofocus>×</button>'+
+  (owner?
+   '<h2 id="accountHeading">My <em>cards.</em></h2><p class="accountIdentity"></p>'+
+   '<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>'+
+   '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
+   '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dearly.</em>')+'</h2>'+
+   '<p>'+(failed?'Sign-in didn’t finish. Try your Google account again or return to Dearly.':
+    'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
+   '<a class="accountLogin pill">Continue with Google <svg aria-hidden="true"><use href="#arrow"/></svg></a>')+
+  '<p class="accountAlert" role="alert" hidden></p>'+
+  '<div class="accountFoot"><a href="#privacy">Privacy</a><a href="#terms">Terms</a>'+
+  (owner?'<button type="button">Sign out</button>':'')+'</div>'
+ const foot=dialog.querySelector('.accountFoot')
+ if(/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(config.supportEmail)){
+  const support=document.createElement('a')
+  support.href='mailto:'+config.supportEmail
+  support.textContent='Get help'
+  foot.prepend(support)
+ }
+ if(owner){
+  dialog.querySelector('.accountIdentity').textContent=owner.email||owner.name
+  foot.querySelector('button').onclick=()=>signOut(dialog)
+ }else dialog.querySelector('.accountLogin').href=loginURL()
+ dialog.querySelector('.accountClose').onclick=()=>dialog.close()
+ dialog.onclick=event=>{
+  if(event.target.closest('a[href^="#"]'))dialog.close()
+  if(event.target!==dialog)return
+  const box=dialog.getBoundingClientRect()
+  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)dialog.close()
+ }
+ dialog.onclose=()=>{
+  if(activeDialog===dialog)activeDialog=null
+  dialog.remove()
+ }
+ document.body.append(dialog)
+ dialog.showModal()
+ if(owner)loadOrders(dialog)
+}
+const post=path=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dearly-Account':config.account?.scope||''},body:'{}',cache:'no-store',redirect:'error'})
+async function signOut(dialog){
+ const button=dialog.querySelector('.accountFoot button')
+ const alert=dialog.querySelector('.accountAlert')
+ button.disabled=true;alert.hidden=true
+ try{
+  const response=await post('/auth/logout')
+  if(!response.ok||!(await response.json()).ok)throw Error()
+  // Assigning a hash alone would keep the previous sender's UI alive.
+  try{localStorage.setItem('dearly-auth',String(Date.now()))}catch{}
+  history.replaceState(null,'','/#story')
+  location.reload()
+ }catch{
+  alert.textContent='We couldn’t sign you out. Please check your connection and try again.'
+  alert.hidden=false;button.disabled=false
+ }
+}
+const date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'})
+function orderRow(order){
+ const paid=order.state==='paid'
+ const link=document.createElement('a')
+ link.className='accountOrder'
+ link.href='#order/'+order.id
+ const copy=document.createElement('span')
+ const title=document.createElement('strong')
+ title.textContent=order.title||'Digital card'
+ const details=document.createElement('span')
+ details.textContent=(order.service==='test'?'Test order · ':'')+(paid?'Link expires ':'Payment pending · ')+date.format(paid?order.expires:order.created)
+ if(paid)details.title=new Date(order.expires).toLocaleString()
+ copy.append(title,details)
+ const arrow=document.createElement('span')
+ arrow.setAttribute('aria-hidden','true')
+ arrow.textContent='→'
+ link.append(copy,arrow)
+ return link
+}
+async function loadOrders(dialog){
+ const list=dialog.querySelector('.accountOrders')
+ list.textContent='Looking for your cards…'
+ try{
+  const response=await post('/api/orders')
+  if(!dialog.open)return
+  if(response.status===401){
+   list.textContent='Your session has ended. '
+   const login=document.createElement('a')
+   login.className='link';login.href=loginURL();login.textContent='Sign in again'
+   list.append(login);return
+  }
+  if(!response.ok)throw Error()
+  const {orders}=await response.json()
+  const rows=orders.filter(order=>['pending','paid'].includes(order.state)&&/^[a-f0-9-]{36}$/.test(order.id))
+  if(!rows.length){
+   list.textContent='Your orders will appear here. You can reopen a card or download it while its link is active.'
+   return
+  }
+  list.replaceChildren(...rows.map(orderRow))
+ }catch{
+  list.textContent='We couldn’t load your cards. '
+  const retry=document.createElement('button')
+  retry.type='button';retry.className='link';retry.textContent='Try again'
+  retry.onclick=()=>loadOrders(dialog)
+  list.append(retry)
+ }
+}

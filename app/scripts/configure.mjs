@@ -4,11 +4,21 @@ const id=process.env.CLOUDFLARE_D1_ID
 if(!id&&!process.argv.includes('--local'))throw Error('Set CLOUDFLARE_D1_ID to the UUID of the Dearly database.')
 if(id&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))throw Error('Invalid D1 database id')
 const config={
- name:'dearly-cards',main:'worker/cloudflare.js',compatibility_date:'2026-03-01',
+ name:'dearly-cards',main:'worker/main.js',compatibility_date:'2026-03-01',
  workers_dev:false,preview_urls:false,
+ triggers:{crons:['*/15 * * * *']},
  assets:{directory:'./public',binding:'ASSETS',run_worker_first:true},
  d1_databases:[{binding:'DB',database_name:database,database_id:id||'00000000-0000-0000-0000-000000000000',migrations_dir:'drizzle'}],
  r2_buckets:[{binding:'SAMPLES',bucket_name:sampleBucket},{binding:'BUCKET',bucket_name:customerBucket}]
+}
+// The deployment stays private unless an operator explicitly selects a
+// hostname. Preserve existing non-secret Worker variables across deploys.
+config.keep_vars=true
+const domain=process.env.DEARLY_HOSTNAME
+if(domain&&!process.argv.includes('--local')){
+ if(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain))throw Error('Invalid DEARLY_HOSTNAME')
+ config.routes=[{pattern:domain,custom_domain:true}]
+ config.vars={APP_ORIGIN:'https://'+domain,DEARLY_MODE:'public'}
 }
 if(process.argv.includes('--without-storage'))delete config.r2_buckets
 await writeFile('wrangler.json',JSON.stringify(config,null,2)+'\n')
