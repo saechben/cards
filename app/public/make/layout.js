@@ -14,7 +14,12 @@ export function paperLayout(html) {
     if(!['var','min','max','clamp','calc','rgb','rgba','linear-gradient','radial-gradient','rotate','translate','translateX','translateY','repeat','minmax'].includes(fn))fail()
    }
    if(key==='display'&&!['block','grid','flex','inline-block'].includes(value))fail()
-   out.push([key,value])
+   // The writer sometimes joins the bundled family and its fallback with a space.
+   const font=key==='font-family'&&/^(Instrument|DM|Hand)(?:[ ,]+(?:serif|sans|sans-serif|cursive|handwriting))?$/i.exec(value)
+   if(font){
+    const family=font[1].toLowerCase()
+    out.push([key,family==='instrument'?'Instrument, serif':family==='dm'?'DM, sans-serif':'Hand, cursive'])
+   }else out.push([key,value])
   }
   return out
  }

@@ -39,8 +39,12 @@ export function mountKeepsake(host,card,start=0){
     b.onclick=()=>{
      b.replaceChildren(text);b.setAttribute('aria-expanded','true')
      if(!still()){
+      for(const path of sheet.querySelectorAll('path')){
+       path.setAttribute('pathLength','1')
+       path.animate([{strokeDasharray:'1',strokeDashoffset:1},{strokeDasharray:'1',strokeDashoffset:0}],{duration:880,easing:'ease-in-out'})
+      }
       const from={lift:'translateY(12px)',ink:'scale(.98)',reverse:'perspective(700px) rotateY(-80deg)'}
-      text.animate([{opacity:0,transform:from[p.effect]},{opacity:1,transform:'none'}],{duration:420,easing:'ease-out'})
+      text.animate([{opacity:0,transform:from[p.effect]},{opacity:1,transform:'none'}],{duration:420,delay:sheet.querySelector('path')?660:0,fill:'backwards',easing:'ease-out'})
      }
      b.onclick=null
     }

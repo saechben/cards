@@ -88,3 +88,9 @@ test('standalone export packages both parser and reader without external script 
  assert.match(code,/function mountKeepsake/)
  assert.doesNotThrow(()=>new Script(code))
 })
+test('live font labels resolve to the bundled families in the preview and export',()=>{
+ for(const [name,expected] of [['Instrument serif','Instrument, serif'],['DM sans','DM, sans-serif'],['Hand handwriting','Hand, cursive']]){
+  const layout=paperLayout('<div style="font-family:'+name+'">{{text}}</div>')
+  assert.deepEqual(layout.nodes[0].style,[['font-family',expected]])
+ }
+})
