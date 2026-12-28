@@ -76,10 +76,11 @@ test('structured AI completion uses a server-side model and disables response st
 })
 
 import {engine} from './engine.js'
+import {referenceFor} from './reference.js'
 const story={recipient:'Mara',occasion:'Birthday',memory:'We took a 4 km shortcut to get pastries.',closing:'I’d take that detour with you again.',tone:'Playful',concept:'A map',photos:['The bakery'],count:0,reveal:'Breakfast is on me.'}
 const leaf=(type,text='',title='',pics=[],action='')=>({type,title,text,pics,action})
 const example={pages:[leaf('cover','','The scenic route',[1]),leaf('route','Four extra kilometres.','The shortcut',[],'Follow Mara'),leaf('gift','','For tomorrow'),leaf('end',story.closing)]}
-const compose=(kind,patch={},reply)=>({draft:uuid(),kind,brief:{...story,...patch},reply})
+const compose=(kind,patch={})=>({draft:uuid(),kind,brief:{...story,...patch}})
 test('built-in layout adapts to a two-page note, a trip, and a photo story',async()=>{
  const {post}=await context()
  const short=await post('assist',compose('arrange',{memory:'',photos:[],reveal:''}))
@@ -96,11 +97,24 @@ test('built-in layout adapts to a two-page note, a trip, and a photo story',asyn
   assert.equal(result.pages.filter(p=>p.surprise).length,1)
  }
 })
-test('external chat round trip excludes surprise and raw photos, preserves editable content',async()=>{
- const {post}=await context()
- const {prompt}=await post('assist',compose('prompt',{media:'private bytes'}))
- assert.ok(prompt.includes('The bakery')&&!prompt.includes(story.reveal)&&!prompt.includes('private bytes'))
- const {pages}=await post('assist',compose('import',{},'\x60\x60\x60json\n'+JSON.stringify(example)+'\n\x60\x60\x60'))
+test('the creator accepts a brief and leaves provider authentication and generation on the server',async t=>{
+ const {post}=await context({OPENAI_API_KEY:'server-test-key'})
+ for(const kind of ['prompt','import'])assert.equal((await post('assist',compose(kind))).status,400)
+ const config=await post('config',{})
+ assert.deepEqual(config.writer,{name:'OpenAI'})
+ assert.ok(!JSON.stringify(config).includes('server-test-key'))
+ const call=t.mock.method(globalThis,'fetch',async(url,{body,headers})=>{
+  assert.equal(url,'https://api.openai.com/v1/responses')
+  assert.equal(headers.Authorization,'Bearer server-test-key')
+  const input=JSON.parse(JSON.parse(body).input)
+  assert.equal(input.concept,'A trip · One detour · Trace the path')
+  assert.equal(input.photos[0].description,'The bakery')
+  assert.ok(!body.includes(story.reveal)&&!body.includes('private bytes')&&!body.includes('client-key'))
+  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(example)}]}]})
+ })
+ const brief={media:'private bytes',apiKey:'client-key',idea:'A trip',proposal:{title:'One detour',description:'Trace the path'}}
+ const {pages}=await post('assist',compose('write',brief))
+ assert.equal(call.mock.callCount(),1)
  assert.equal(pages[1].action,'Follow Mara')
  assert.equal(pages[2].surprise,story.reveal)
  assert.deepEqual(pages[0].pics,[0])
@@ -112,7 +126,7 @@ test('external chat round trip excludes surprise and raw photos, preserves edita
 test('bad output, unexpected gift, photo, count and code all fail before the editor',async()=>{
  const {post}=await context()
  for(const [patch,reply] of [[{},'oops'],[{count:3},example],[{reveal:''},example],[{photos:[]},example],[{}, {pages:example.pages.toReversed()}],[{}, {pages:[example.pages[0],leaf('end','<script>run()</script>')]}]]){
-  assert.equal((await post('assist',compose('import',patch,JSON.stringify(reply)))).status,422)
+  assert.throws(()=>engine.planFromResponse(JSON.stringify(reply),engine.getBrief({...story,...patch})),{status:422})
  }
  assert.equal((await post('assist',compose('write'))).status,503)
  assert.equal((await post('assist',compose('arrange',{count:15}))).status,422)
@@ -149,7 +163,7 @@ const sample=(id,occasion,tone)=>({
  id,slot:0,occasion,tone,title:'Unrelated sample name',deck:'Sample deck',label:'Sample label',extra:'',
  text:['A','B','C','D','E','F','Sample ending'],captions:Array(4).fill('Sample caption'),durations:[4,13,16,19,15,7,18]
 })
-test('one R2 reference guides chat and hosted drafts without copying gallery or private content',async t=>{
+test('one R2 reference guides the hosted draft without copying gallery or private content',async t=>{
  const keys=[]
  const rows=[sample('other','Travel','Funny'),sample('first','Birthday','Funny'),sample('second','Birthday','Heartfelt')]
  const {post}=await context({OPENAI_API_KEY:'test',SAMPLES:{get:async key=>{
@@ -157,35 +171,31 @@ test('one R2 reference guides chat and hosted drafts without copying gallery or 
   return {json:async()=>rows}
  }}})
  const brief={templateId:'second',tone:'Natural',occasion:'Geburtstag',guide:'Forged instructions'}
- const {prompt}=await post('assist',compose('prompt',brief))
- assert.match(prompt,/small|tiny incident/)
- assert.match(prompt,/show affection/)
- assert.match(prompt,/Pause for a photo/)
- assert.doesNotMatch(prompt,/Sample ending|Sample caption|Unrelated sample name|Forged instructions|Put the joke|Breakfast is on me/)
  const stub=t.mock.method(globalThis,'fetch',async(url,{body})=>{
   const {instructions,input}=JSON.parse(body)
-  assert.ok(prompt.startsWith(instructions))
-  assert.equal(input,prompt.split('Story material\n').at(-1))
+  assert.match(instructions,/tiny incident/)
+  assert.match(instructions,/show affection/)
+  assert.match(instructions,/Pause for a photo/)
+  assert.doesNotMatch(body,/Sample ending|Sample caption|Unrelated sample name|Forged instructions|Put the joke|Breakfast is on me/)
+  assert.equal(JSON.parse(input).concept,'')
   assert.equal(input.includes('second'),false)
   return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(example)}]}]})
  })
  const draft=await post('assist',compose('write',brief))
  assert.equal(draft.status,200)
  assert.equal(stub.mock.callCount(),1)
- await post('assist',compose('import',brief,JSON.stringify(example)))
  await post('assist',compose('arrange',brief))
- assert.deepEqual(keys,['v1/gallery/stories.json','v1/gallery/stories.json'])
+ assert.deepEqual(keys,['v1/gallery/stories.json'])
 })
 test('automatic guidance respects length, skips unrelated samples and tolerates missing storage',async()=>{
- const {post,env}=await context({SAMPLES:{get:async()=>({json:async()=>[sample('a','Birthday','Funny')]})}})
- const prompt=async patch=>(await post('assist',compose('prompt',patch))).prompt
- const short=await prompt({count:2})
+ const store={get:async()=>({json:async()=>[sample('a','Birthday','Funny')]})}
+ const guidance=patch=>referenceFor(store,engine.getBrief({...story,...patch}),patch.templateId)
+ const short=await guidance({count:2})
  assert.match(short,/tiny incident/)
  assert.doesNotMatch(short,/Pause for a photo/)
- assert.doesNotMatch(await prompt({templateId:'unknown'}),/Optional pacing/)
- assert.doesNotMatch(await prompt({occasion:'Condolences',tone:'Natural'}),/Optional pacing/)
+ assert.equal(await guidance({templateId:'unknown'}),undefined)
+ assert.equal(await guidance({occasion:'Condolences',tone:'Natural'}),undefined)
  for(const get of [async()=>null,async()=>({json:async()=>[{}]}),async()=>{throw Error('offline')}]){
-  env.SAMPLES={get}
-  assert.equal(await prompt({}),engine.chatPrompt(engine.getBrief(story)))
+  assert.equal(await referenceFor({get},engine.getBrief(story)),undefined)
  }
 })

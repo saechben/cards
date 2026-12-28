@@ -43,24 +43,18 @@ async function reserve(env,owner,draft,kind,limit){
  return record.calls
 }
 const schema=keys=>({type:'object',additionalProperties:false,required:keys,properties:Object.fromEntries(keys.map(k=>[k,{type:'string'}]))})
-async function assist(env,owner,{draft,kind,brief,reply}){
- check(isId(draft)&&['proposal','write','question','prompt','import','arrange'].includes(kind)&&brief&&JSON.stringify(brief).length<=9500)
+async function assist(env,owner,{draft,kind,brief}){
+ check(isId(draft)&&['proposal','write','question','arrange'].includes(kind)&&brief&&JSON.stringify(brief).length<=9500)
  const isPlan=!['proposal','question'].includes(kind)
  const b=isPlan?engine.getBrief(brief):null
- const reference=()=>referenceFor(env.SAMPLES,b,brief.templateId)
- if(kind==='prompt')return json({prompt:engine.chatPrompt(b,await reference())})
- if(kind==='import'){
-  check(str(reply,24000),'The reply is too long.')
-  return json({pages:engine.planFromResponse(reply,b),source:'chat'})
- }
  if(kind==='arrange')return json({pages:engine.arrange(b),source:'local'})
  const active=engine.provider(env)
- if(!active&&isPlan)check(false,'The writer is disconnected. Try your own chat or the built-in layout.',503)
+ if(!active&&isPlan)check(false,'AI writing is unavailable. You can still create a card with your own words.',503)
  const count=await reserve(env,owner,draft,kind,kind==='proposal'?3:kind==='write'?4:12)
  if(!active)return json({count,demo:true})
  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
  if(kind==='write'){
-  const {raw,usage}=await engine.generate(env,b,await reference())
+  const {raw,usage}=await engine.generate(env,b,await referenceFor(env.SAMPLES,b,brief.templateId))
   return json({count,pages:engine.planFromResponse(raw,b),source:active.name,usage})
  }
  const proposal=kind==='proposal'
@@ -140,7 +134,10 @@ async function cleanup(env){
 }
 async function api(request,env,ctx,url,owner){
  const action=url.pathname.slice(5)
- if(action==='config')return json({ai:!!engine.provider(env),writer:engine.provider(env),service:service(env),price,currency})
+ if(action==='config'){
+  const writer=engine.provider(env)
+  return json({ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
+ }
  check(request.method==='POST','Use POST',405)
  if(!env.BUCKET&&action!=='assist')check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)

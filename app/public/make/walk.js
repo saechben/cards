@@ -89,7 +89,7 @@ function lastOrder(){
 function start(){
  return '<div class="starting">'+intro('Make it <em>theirs.</em>','Choose a starting point and how you’d like to write.')+
  '<div class="pairPick"><h2>Where do you want to start?</h2>'+choice('path','blank','Create from scratch','Bring an idea or let us suggest one.')+choice('path','stack','Select a template','Browse finished cards and make one yours.')+'</div>'+
- '<div class="pairPick"><h2>Who’s doing the writing?</h2>'+choice('method','ai','AI assisted','Plan with ChatGPT or Claude, then edit the draft.')+choice('method','manual','Manual','Write each page and place your photos.')+'</div>'+
+ '<div class="pairPick"><h2>Who’s doing the writing?</h2>'+choice('method','ai',config.ai?'AI assisted':'Guided','Answer a few questions. '+(config.ai?'We’ll draft the card for you.':'We’ll arrange your words into pages.'))+choice('method','manual','Manual','Write each page and place your photos.')+'</div>'+
  nextbar('Choose photos',!data.path||!data.method)+
  (lastOrder()?'<p><a class="link" href="#order/'+lastOrder()+'">View your last order</a></p>':'')+
  (data.pages.length||data.photos.length||data.name||data.brief?btn('reset','Discard this draft','quiet'):'')+'</div>'
@@ -149,25 +149,20 @@ function answerReady(){
 }
 function compose(){
  const tone=data.tone||'Natural'
- const writer=config.writer
  const summary=['Occasion','Story','Surprise','Ending'].map((name,i)=>'<div><button class="link" data-act="answer:'+i+'">'+name+'</button><p>'+h(data.answers[i]||'Skipped')+'</p></div>').join('')
  const same=data.pages.length&&data.written===JSON.stringify(brief())
  return '<div class="composeGrid"><div>'+intro('A card for <em>'+h(data.name)+'.</em>')+
- '<p>Choose the length and tone. You can edit every page before sending.</p>'+
- lengthChoice()+'<label class="mkField">Tone for AI writing<select data-field="tone">'+['Natural','Playful','Tender','Understated','Poetic'].map(t=>option(t,t,tone)).join('')+'</select></label>'+
- '<div class="writerChoice">'+(writer?'<b>Write with '+h(writer.name)+'</b><small>Your story and photo descriptions go to '+h(writer.name)+'. The original photos and hidden message stay out of the prompt.</small>':
- '<b>Built-in layout</b><small>Keep your own words or use your ChatGPT or Claude account below for help writing.</small>')+
- '<div class="composeButtons">'+btn(writer?'generate':'arrange',writer?'Generate my card':'Build from my words')+(writer?btn('arrange','Use my words','link'):'')+'</div></div>'+
- '<details class="ownChat"'+(writer?'':' open')+'><summary>Write with your own ChatGPT or Claude account</summary><p>Copy the prompt, paste it into your chat, then bring the full reply back here. The prompt includes your story and photo descriptions. Photos and the separate surprise stay out.</p>'+
- '<div class="composeButtons">'+btn('prompt','Copy writing prompt','minor')+'<a class="link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a><a class="link" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude ↗</a></div><textarea id="copyPrompt" aria-label="Writing prompt" rows="4" readonly hidden></textarea>'+
- '<label class="mkField">Reply from your chat<textarea id="reply" rows="4" maxlength="24000" placeholder="Paste the full JSON reply"></textarea></label>'+btn('import','Build from reply')+'</details>'+
+ '<p>You can edit every page before sending.</p>'+
+ lengthChoice()+(config.ai?'<label class="mkField">Tone<select data-field="tone">'+['Natural','Playful','Tender','Understated','Poetic'].map(t=>option(t,t,tone)).join('')+'</select></label>':'')+
+ '<div class="writerChoice"><small>'+(config.ai?'We share your story and photo descriptions with '+h(config.writer.name)+' to draft the card. Photos and the separate surprise stay out of the AI request.':'We’ll arrange your words and photos without rewriting your message.')+'</small>'+
+ '<div class="composeButtons">'+btn(config.ai?'generate':'arrange','Create my card')+(config.ai?btn('arrange','Keep my wording','link'):'')+'</div></div>'+
  '<div class="footNav">'+btn('back','Back','link')+(data.pages.length?btn('resumeEdit',same?'Keep existing card':'Return to editor','link'):'')+'</div></div>'+
  '<div class="storySlip"><h2>Your story</h2>'+summary+'<div><button class="link" data-act="step:photos">Photos</button><p>'+data.photos.length+' selected</p></div></div></div>'
 }
 function makePage(type,title='',text='',surprise='',pics=[]){return {type,title,text,surprise,pics}}
 function layout(){
  const n=template()?.slot??-1
- const proposal=data.proposals[Number(data.design.replace('option',''))-1]
+ const proposal=!template()&&data.proposals[Number(data.design.replace('option',''))-1]
  const v=n>=0?presets[n]:proposal?[proposal.title,proposal.first,proposal.gift,proposal.album,proposal.end]:['','','','','']
  const slots=data.photos.map((_,i)=>i)
  const cover=makePage('cover',v[0],'','',slots.splice(0,1)),end=makePage('end',v[4])
@@ -186,7 +181,7 @@ function layout(){
 function buildLayout(){
  if(data.built===data.design&&data.pages.length&&data.initialCount===(data.count||0))return true
  if(data.pages.length&&!confirm('Replace the existing pages with this layout? Your photos will stay.'))return false
- data.pages=layout();data.selected=0;data.built=data.design;data.initialCount=data.count||0;data.order='';data.written='';data.usage=null
+ data.pages=layout();data.selected=0;data.built=data.design;data.initialCount=data.count||0;data.order='';data.written=''
  return true
 }
 function navigatorBar(i,inner){
@@ -207,7 +202,7 @@ function editor(){
  (['route','gift'].includes(p.type)?input('p.action','Button text (optional)',p.action||'',48,p.type==='route'?'Take the scenic route':'Unwrap your surprise'):'')+
  (['gift','end'].includes(p.type)?input('p.surprise',p.type==='gift'?'Behind the wrapping':'Hidden note (optional)',p.surprise,190,'A little surprise…'):'')+
  '<div class="assignLabel">Photos on this page · '+p.pics.length+' / 4</div><div class="assign">'+data.photos.map((src,j)=>'<button aria-pressed="'+p.pics.includes(j)+'" data-act="place:'+j+'" aria-label="Photo '+(j+1)+'"><img alt="" src="'+src+'"></button>').join('')+btn('step:photos','Add photos','link')+'</div>'+
- '<div class="extraTools">'+palettes()+(data.usage?'<small>'+h(data.usage.model)+' · '+data.usage.input+' in / '+data.usage.output+' out (tokens)</small>':'')+'</div>'+
+ '<div class="extraTools">'+palettes()+'</div>'+
  '<div class="editButtons">'+btn('back','Back','link')+(i<data.pages.length-1?btn('edit:'+(i+1),'Next page','minor'):'')+btn('forward','Preview')+'</div></div><div class="liveMock"><div id="mock"></div></div></div>'
 }
 function preview(){
@@ -259,33 +254,21 @@ const choices=[
  {title:'A letter to keep',description:'Open a surprise first, then tell the story behind it in a letter.',style:'pine',first:'Why I chose this',gift:'For you',album:'Through the years',end:'With love'}
 ]
 function brief(){
- const proposal=data.proposals[Number(data.design.replace('option',''))-1]
- const concept=template()?'':[data.brief,proposal?.title,proposal?.description].filter(Boolean).join(' · ')
+ const proposal=!template()&&data.proposals[Number(data.design.replace('option',''))-1]
  const [occasion='',memory='',reveal='',closing='']=data.answers.map(x=>x?.trim()||'')
  return {recipient:data.name.trim(),occasion,memory,reveal,closing,count:data.count||0,tone:data.tone||'Natural',
-  templateId:template()?.id,concept:concept.slice(0,900),photos:data.photos.map((_,i)=>data.captions?.[i]||'')}
+  templateId:template()?.id,idea:template()?'':data.brief,proposal:proposal?{title:proposal.title,description:proposal.description}:undefined,photos:data.photos.map((_,i)=>data.captions?.[i]||'')}
 }
 async function composeAction(kind){
  const b=brief(),stamp=JSON.stringify(b),seq=epoch
- if(kind==='prompt'){
-  const {prompt}=await ask('prompt',b)
-  if(seq!==epoch)return
-  const area=$('#copyPrompt')
-  area.hidden=false;area.value=prompt
-  try{await navigator.clipboard.writeText(prompt);note('Prompt copied. Paste it into ChatGPT or Claude.')}
-  catch{area.select();note('Copy the selected prompt, then paste it into ChatGPT or Claude.')}
-  return
- }
- const reply=kind==='import'?$('#reply').value.trim():undefined
- if(kind==='import'&&!reply)throw Error('Paste a reply first.')
  if(data.pages.length&&!confirm('Replace the current pages and edits with a new card?'))return
  save()
  note(kind==='write'?'Writing your card…':'Arranging your pages…')
- const result=await request('assist',{draft:data.id,kind,brief:b,reply})
+ const result=await ask(kind,b)
  if(seq!==epoch||JSON.stringify(brief())!==stamp)return
  data.pages=result.pages;data.written=stamp;data.built=data.design;data.selected=0;data.order=''
- data.source=result.source;data.usage=result.usage;data.initialCount=b.count
- toast=data.pages.length+' pages · '+(result.source==='local'?'Your own words':result.source==='chat'?'From your chat':'Written by '+result.source)+'. '+
+ data.initialCount=b.count
+ toast=data.pages.length+' pages · '+(result.source==='local'?'Your own words':'Draft ready')+'. '+
   (valid()?'Check the details and edit anything.':'Fill the empty pages or remove them before previewing.')
  move('write')
 }
@@ -301,6 +284,7 @@ async function propose(){
  const original=choices[r.count-1],choice=r.result||{...original}
  if(!r.result&&data.brief.trim())choice.description='For “'+data.brief.trim().slice(0,58)+'” · '+choice.description
  for(const key of ['title','first','gift','album','end'])choice[key]=String(choice[key]).slice(0,70)
+ choice.description=String(choice.description??'').slice(0,900)
  if(!stock.includes(choice.style))choice.style='rose'
  data.used=r.count;data.proposals.push(choice)
  data.design='option'+data.proposals.length;data.style=choice.style;data.order=''
@@ -429,7 +413,7 @@ async function act(action){
  const [a,k,v]=action.split(':'),i=Number(k),idx=data.selected
  if(a==='answer'){data.q=i;draw();save()}
  else if(a==='resumeEdit')move('write')
- else if(['arrange','generate','import','prompt'].includes(a))await composeAction(a==='generate'?'write':a)
+ else if(['arrange','generate'].includes(a))await composeAction(a==='generate'?'write':a)
  else if(a==='pick'){
   if(k==='path'&&data.path!==v)data.design=v==='blank'?'option0':''
   data[k]=v;changed();draw(false)
@@ -504,8 +488,7 @@ host.addEventListener('input',e=>{
   paint()
   if(f==='p.title')$('#pageJump').selectedOptions[0].textContent=(data.selected+1)+' / '+data.pages.length+'   '+pageTypes[data.pages[data.selected].type]+(val?' · '+val.slice(0,27):'')
  }
- if(data.step==='interview'&&data.q===4){const area=$('#copyPrompt');if(area)area.hidden=true;return}
- if(data.step==='interview')host.querySelector('[data-act=forward]').disabled=!answerReady()
+ if(data.step==='interview'&&data.q!==4)host.querySelector('[data-act=forward]').disabled=!answerReady()
 })
 host.addEventListener('change',e=>{
  const {id,value}=e.target

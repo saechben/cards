@@ -23,11 +23,17 @@ function provider(env){
 }
 function getBrief(b){
  const field=(value,max)=>{requirePlan(typeof value==='string'&&value.length<=max,'Check the length of your answers.');return value.trim()}
- const {count,photos}=b
+ const {count,photos,proposal,templateId}=b
+ requirePlan(templateId===undefined||typeof templateId==='string'&&/^[a-z0-9-]{1,48}$/.test(templateId),'Choose a valid template.')
+ // Preserve existing briefs from the comparison tool and older clients.
+ const concept=templateId?'':[
+  field(b.idea??b.concept??'',900),
+  ...(proposal?[field(proposal.title,70),field(proposal.description,900)]:[])
+ ].filter(Boolean).join(' · ').slice(0,900)
  requirePlan(Number.isInteger(count)&&(count===0||count>=2&&count<=14),'Choose 2 to 14 pages or automatic length.')
  requirePlan(Array.isArray(photos)&&photos.length<=12,'Choose at most 12 photos.')
  const brief={recipient:field(b.recipient,55),occasion:field(b.occasion,320),memory:field(b.memory,2200),
-  closing:field(b.closing,520),reveal:field(b.reveal,190),concept:field(b.concept,900),tone:field(b.tone,40),
+  closing:field(b.closing,520),reveal:field(b.reveal,190),concept,tone:field(b.tone,40),
   photos:photos.map((s,i)=>({number:i+1,description:field(s,90)})),count}
  requirePlan(brief.recipient&&brief.occasion&&(brief.memory||brief.closing),'Give a name, occasion and a memory or closing line.')
  return brief
@@ -36,16 +42,12 @@ function material({reveal,count,...facts}){return {...facts,hasReveal:!!reveal,p
 function instructionsFor(guide){
  return guide?instruction+'\nOptional pacing from a sample card. Keep the requested tone and length. Skip any idea the sender’s material does not support. '+guide:instruction
 }
-function chatPrompt(b,guide){
- return instructionsFor(guide)+'\nReturn precisely this shape. Repeat page objects as needed. Use empty strings or [] for unused fields.\n'+
-  '{"pages":[{"type":"cover","title":"…","text":"","action":"","pics":[]},{"type":"end","title":"","text":"…","action":"","pics":[]}]}\nStory material\n'+JSON.stringify(material(b))
-}
 function planFromResponse(raw,b){
  let obj
- try{obj=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{requirePlan(false,'Paste only the complete JSON reply. Your draft is unchanged.')}
+ try{obj=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{requirePlan(false,'The writer returned an incomplete draft. Your previous draft is unchanged.')}
  const pages=obj?.pages
  requirePlan(Array.isArray(pages)&&pages.length>=2&&pages.length<=14,'A card needs 2 to 14 pages.')
- requirePlan(!b.count||pages.length===b.count,'Expected '+b.count+' pages including the cover and ending. Change the length or revise the reply.')
+ requirePlan(!b.count||pages.length===b.count,'Expected '+b.count+' pages including the cover and ending. Your previous draft is unchanged.')
  let gifts=0
  const used=new Set()
  const result=pages.map((p,i)=>{
@@ -118,7 +120,7 @@ function arrange(b){
 }
 async function complete(env,instructions,input,schema,maxTokens){
  const active=provider(env)
- requirePlan(active,'Connect a model or use your own chat.',503)
+ requirePlan(active,'AI writing is unavailable.',503)
  const claude=active.name==='Anthropic'
  const payload=claude?{
   model:active.model,system:instructions,messages:[{role:'user',content:JSON.stringify(input)}],
@@ -133,7 +135,7 @@ async function complete(env,instructions,input,schema,maxTokens){
   response=await fetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
    method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)})
  }catch{requirePlan(false,'The writer did not respond. Your draft is saved.',502)}
- requirePlan(response.ok,'The writer is unavailable. Try your own chat or the built-in layout.',502)
+ requirePlan(response.ok,'AI writing is unavailable. You can still create a card with your own words.',502)
  const result=await response.json()
  const raw=claude?result.content?.find(x=>x.type==='text')?.text:result.output?.flatMap(o=>o.content||[]).find(p=>p.type==='output_text')?.text
  requirePlan(raw&&result.status!=='incomplete'&&result.stop_reason!=='max_tokens','The writer could not finish. Try a shorter card.',502)
@@ -143,4 +145,4 @@ async function complete(env,instructions,input,schema,maxTokens){
 function generate(env,b,guide){
  return complete(env,instructionsFor(guide),material(b),planSchema,Math.min(5200,1400+270*(b.count||14)))
 }
-export const engine={generate,provider,complete,getBrief,material,chatPrompt,planFromResponse,arrange,planSchema,instruction,pageKinds}
+export const engine={generate,provider,complete,getBrief,material,planFromResponse,arrange,planSchema,instruction,pageKinds}

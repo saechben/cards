@@ -4,9 +4,11 @@ The deployed creator calls the Worker at `POST /api/assist` after the interview.
 
 ## How to try it
 
-Select AI assisted and finish the interview. Review the story, choose automatic length or 2–14 total pages and pick a tone. The built-in option arranges the sender’s own words without calling a model. If the chosen count exceeds the material, remaining pages need manual editing before checkout.
+Select AI assisted and finish the interview. Review the story, choose automatic length or 2–14 total pages and pick a tone when hosted writing is available. The built-in option arranges the sender’s own words without calling a model. If the chosen count exceeds the material, remaining pages need manual editing before checkout.
 
-Without a hosted API key, expand **Use ChatGPT or Claude**. Copy the generated instructions to an existing chat and paste the complete JSON reply into the creator. This shares the copied prompt with the chosen provider. The app supplies photo numbers and optional descriptions. Raw photos, the signature and the separate reveal field stay out of the model request. The server sees the text while assembling the card.
+Without a provider key, the creator offers Guided and Manual modes. Guided arranges the sender’s own words. With hosted generation, customers stay in Dearly throughout. No personal AI account, provider key or pasted model response is required.
+
+The browser provides interview answers, photo descriptions and selections. The Worker builds the brief, resolves sample guidance, calls the provider and validates the draft. The server sees the separate reveal text but excludes it from the request to the model. Raw photos and the signature also stay out of that request.
 
 ## Hosted generation
 
@@ -29,8 +31,8 @@ Score factual errors and invented promises first. Then record whether a specific
 
 ## Sample guidance
 
-At the writing step, both the copyable prompt and hosted writer use the same validated interview and optional guidance from the private sample catalog. The Worker reads one small JSON object from the sample bucket. A chosen template takes precedence. Otherwise a simple English or German occasion match with tone as a tie-breaker selects a reference. An unambiguous tone match can also guide pacing. The sender's requested length and tone take priority.
+At the writing step, the hosted writer uses the same validated interview and optional guidance from the private sample catalog. The Worker reads one small JSON object from the sample bucket. A chosen template takes precedence. Otherwise a simple English or German occasion match with tone as a tie-breaker selects a reference. An unambiguous tone match can also guide pacing. The sender's requested length and tone take priority.
 
-Only predefined writing cues derived from the match and the sample's pacing enter the prompt. Gallery text, titles, images, films and customer orders stay out. If the catalog is unavailable or invalid, generation continues using the interview alone. Importing a response and arranging pages locally need no reference or model request.
+Only predefined writing cues derived from the match and the sample's pacing enter the prompt. Gallery text, titles, images, films and customer orders stay out. If the catalog is unavailable or invalid, generation continues using the interview alone. Arranging the sender’s words needs no reference or model request.
 
-For a pilot without an API key, choose **Write with your own ChatGPT or Claude account**, copy the prompt, open your chat and paste the full response back into the editor. The links open a blank destination with no story in the URL. The hosted option uses a server-side provider key and makes one model request per draft. Any separate concept proposals have their own cost.
+The OpenAI provider uses the Responses API from the Worker. Set OPENAI_API_KEY as a Worker secret for the intended API project. The Cloudflare deployment credential stays in GitHub Actions and serves a separate purpose. One draft takes one model request. Separate concept proposals have their own cost.

@@ -18,7 +18,7 @@ Open [the local app](http://127.0.0.1:8350). Local orders live in memory. The ed
 ## Project map
 
 - [Web app](app/public/) and [Worker](app/worker/) run together on Cloudflare. The Worker handles interviews, generation, checkout and card retrieval.
-- [Card engine](app/ENGINE.md) covers the built-in layout, ChatGPT or Claude import, hosted model options and evaluation.
+- [Card engine](app/ENGINE.md) covers the built-in layout, the guided interview, hosted model options and evaluation.
 - [Storage and deployment](docs/deployment.md) covers the separate gallery and customer stores, database migrations, CI and access controls.
 - [Python pilot](backend/README.md) is the independent manual review service. Its [API](docs/api.md) is separate from the Worker.
 - [Original product requirements](docs/requirements.md) describe the first pilot.

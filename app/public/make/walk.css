@@ -173,10 +173,6 @@
 .composeButtons,.pageJump,.arrangeTools{display:flex;align-items:center;gap:12px}
 .composeButtons,.arrangeTools{flex-wrap:wrap}
 .composeButtons{margin-top:18px}
-.ownChat{border-top:1px solid var(--stroke);margin-top:20px;padding-top:18px}
-.ownChat summary{cursor:pointer;font-weight:bold;color:var(--red)}
-.ownChat p{font-size:15px;margin-block:12px}
-#copyPrompt{width:100%;margin-top:10px;font:14px DM;padding:12px}
 .mkField select,.pageJump select{background:#fffefb;border:1px solid #d5cdbe;border-radius:9px;color:var(--inkblue);padding:11px 12px;font:16px DM;width:100%;margin-top:8px}
 .pageJump{margin:23px 0 6px}
 .pageJump select{min-width:0;margin:0;font-weight:bold}
