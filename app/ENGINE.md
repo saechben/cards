@@ -2,6 +2,8 @@
 
 The deployed creator calls the Worker at `POST /api/assist` after the interview. The separate Python pilot remains a manual review workflow. A single generation request returns an editable card plan. The reader builds the interactive preview, recipient page and standalone HTML from the same data. The model never supplies executable code.
 
+Read the [card guidelines](../docs/card-guidelines.md) before designing or reviewing a card. They describe the creative goal and go beyond what the current schema can check.
+
 ## How to try it
 
 Select AI assisted and finish the interview. Review the story, choose automatic length or 2–14 total pages and pick a tone when hosted writing is available. The built-in option arranges the sender’s own words without calling a model. If the chosen count exceeds the material, remaining pages need manual editing before checkout.

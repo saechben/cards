@@ -18,6 +18,7 @@ Open [the local app](http://127.0.0.1:8350). Local orders live in memory. The ed
 ## Project map
 
 - [Web app](app/public/) and [Worker](app/worker/) run together on Cloudflare. The Worker handles interviews, generation, checkout and card retrieval.
+- [Card guidelines](docs/card-guidelines.md) set out the creative direction and review checklist for cards.
 - [Card engine](app/ENGINE.md) covers the built-in layout, the guided interview, hosted model options and evaluation.
 - [Storage and deployment](docs/deployment.md) covers the separate gallery and customer stores, database migrations, CI and access controls.
 - [Python pilot](backend/README.md) is the independent manual review service. Its [API](docs/api.md) is separate from the Worker.
