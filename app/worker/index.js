@@ -1,3 +1,4 @@
+import {prepareStudio,designStudio} from './studio.js'
 import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
@@ -30,10 +31,12 @@ function validate(c){
  check(Array.isArray(c.photos)&&c.photos.length<=12&&c.photos.every(x=>str(x,1600000)&&x.startsWith('data:image/jpeg;base64,')&&!/[^a-zA-Z0-9+/=]/.test(x.slice(23))))
  check(Array.isArray(c.pages)&&c.pages.length>=2&&c.pages.length<=14)
  check(c.language===undefined||typeof c.language==='string'&&/^[a-z]{2}$/.test(c.language))
+ check(c.signOnLetter===undefined||typeof c.signOnLetter==='boolean')
  check(c.stationery===undefined||c.stationery==='postcard-v1')
  check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))
  for(const [i,p] of c.pages.entries()){
   check(p&&str(p.title,90)&&str(p.text,520)&&str(p.surprise,190)&&engine.pageKinds.includes(p.type)&&str(p.action??'',48))
+  check(p.captions===undefined||Array.isArray(p.captions)&&p.captions.length===p.pics?.length&&p.captions.every(c=>str(c,60)))
   check(p.egg===undefined||str(p.egg,190))
   if(p.html!==undefined)creative.validateSheet(p,i,c.pages.length,true)
   check(Array.isArray(p.pics)&&p.pics.length<=4&&p.pics.every(i=>Number.isInteger(i)&&i>=0&&i<c.photos.length))
@@ -47,6 +50,52 @@ async function reserve(env,owner,draft,kind,limit){
  owner,draft,kind,Date.now(),limit).first()
  check(record,errorLimit,429)
  return record.calls
+}
+async function studio(env,owner,body){
+ const {draft}=body
+ check(isId(draft))
+ const input=prepareStudio(body)
+ const kind=input.current?'changes':'first'
+ const limit=input.current?3:1
+ // Count successful changes separately from paid provider attempts. Reserve
+ // before calling so concurrent submissions cannot spend the same last change.
+ const count=await reserve(env,owner,draft,kind,limit)
+ try{
+  const result=await designStudio(env,input,async()=>{
+   await reserve(env,owner,draft,'studioCalls',10)
+   await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+  })
+  if(result.question){
+   await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
+   return json(result)
+  }
+  return json({...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'})
+ }catch(error){
+  await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
+  throw error
+ }
+}
+async function transcribe(request,env,owner,url){
+ check(owner&&engine.provider(env)?.name==='OpenAI','Voice recording is unavailable here.',503)
+ const draft=url.searchParams.get('draft')
+ check(isId(draft))
+ const mime=request.headers.get('content-type')?.split(';')[0]
+ check(['audio/webm','audio/ogg','audio/mp4'].includes(mime),'Unsupported audio format.',415)
+ const max=3*1024*1024
+ check(Number(request.headers.get('content-length'))<=max,'Try a shorter voice note.',413)
+ const blob=await request.blob()
+ check(blob.size>0&&blob.size<=max,'Try a shorter voice note.',413)
+ await reserve(env,owner,draft,'voice',10)
+ await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+ const form=new FormData()
+ form.set('model','gpt-transcribe');form.set('file',blob,'voice.'+mime.slice(6))
+ const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{
+  method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(45000)
+ })
+ check(response.ok,'Couldn’t transcribe that. You can try again or type.',502)
+ const {text}=await response.json()
+ check(str(text,2200)&&text.trim(),'Try a shorter or clearer recording.',422)
+ return json({text})
 }
 const schema=keys=>({type:'object',additionalProperties:false,required:keys,properties:Object.fromEntries(keys.map(k=>[k,{type:'string'}]))})
 async function assist(env,owner,{draft,kind,brief,revision}){
@@ -158,10 +207,12 @@ async function api(request,env,ctx,url,owner){
   return json({ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
  }
  check(request.method==='POST','Use POST',405)
- if(!env.BUCKET&&action!=='assist')check(false,'Card storage is unavailable.',503)
+ if(!env.BUCKET&&!['assist','studio','voice'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
- check(request.headers.get('content-type')?.startsWith('application/json')&&(!request.headers.has('origin')||request.headers.get('origin')===url.origin),'Invalid origin',403)
- const body=parse(await read(request,action==='checkout'?12500000:action==='assist'?48000:12000))
+ check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
+ if(action==='voice')return transcribe(request,env,owner,url)
+ check(request.headers.get('content-type')?.startsWith('application/json'),'Invalid request',403)
+ const body=parse(await read(request,action==='checkout'?12500000:action==='studio'?1500000:action==='assist'?48000:12000))
  if(action==='open'){
   check(isId(body.token),'This link is invalid.',404)
   const order=await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','demo') AND expires>?",body.token,Date.now()).first()
@@ -171,6 +222,7 @@ async function api(request,env,ctx,url,owner){
   return new Response(item.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
  }
  check(owner,'Sign in to create a card.',401)
+ if(action==='studio')return studio(env,owner,body)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){
   ctx.waitUntil(cleanup(env))

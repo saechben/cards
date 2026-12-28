@@ -33,7 +33,7 @@ function validateSheet(p,i,total,editing=false){
  ensure(sheet.properties.turn.enum.includes(p.turn)&&sheet.properties.effect.enum.includes(p.effect),at+'Unknown movement.')
  ensure(p.effect==='none'?!p.action.trim():!first&&!last&&p.text.trim()&&(editing||p.action.trim()),at+'Only reveal interior text with a labelled action.')
  ensure(Array.isArray(p.pics)&&p.pics.length<=4,at+'Check photo count.')
- ensure(first?p.title.trim():last?p.text.trim():p.text.trim()||p.pics.length,at+'Missing content.')
+ ensure(first?p.title.trim():p.text.trim()||p.pics.length,at+'Missing content.')
  let slots
  try{({slots}=paperLayout(p.html))}catch(e){ensure(false,at+e.message)}
  ensure(editing||p.html.length<=5200,at+'Shorten layout.')

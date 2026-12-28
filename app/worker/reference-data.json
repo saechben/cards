@@ -1,0 +1,61 @@
+{
+  "notes": 1,
+  "stories": 10,
+  "printsPerAlbum": {
+    "short": 3,
+    "median": 3,
+    "long": 3
+  },
+  "characters": {
+    "description": {
+      "short": 20,
+      "median": 36,
+      "long": 45
+    },
+    "hello": {
+      "short": 10,
+      "median": 13,
+      "long": 23
+    },
+    "letter": {
+      "short": 158,
+      "median": 192,
+      "long": 206
+    },
+    "sign": {
+      "short": 18,
+      "median": 29,
+      "long": 37
+    },
+    "title": {
+      "short": 12,
+      "median": 17,
+      "long": 26
+    },
+    "story": {
+      "short": 109,
+      "median": 121,
+      "long": 139
+    },
+    "finale": {
+      "short": 110,
+      "median": 124,
+      "long": 137
+    },
+    "secret": {
+      "short": 71,
+      "median": 88,
+      "long": 102
+    },
+    "ticket": {
+      "short": 12,
+      "median": 19,
+      "long": 22
+    }
+  },
+  "caption": {
+    "short": 16,
+    "median": 20,
+    "long": 26
+  }
+}

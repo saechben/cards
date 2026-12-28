@@ -163,14 +163,12 @@
 @media(prefers-reduced-motion:no-preference){
  .postal:not(.still) .envelope:not(.opening){transition:transform .28s}
  .postal:not(.still) .envelope:not(.opening):hover{transform:translateY(-1.3%) rotate(-1deg)}
- .envelope.opening{animation:mailOut 1.18s ease-in-out both;pointer-events:none}
+ .envelope.opening{pointer-events:none}
  .opening .wax{animation:breakSeal .22s ease-out both}
  .opening .mailFlap{animation:liftFlap .58s .12s ease-in-out both}
- .opening .insert{animation:drawPrint .64s .54s ease-in-out both}
+
  @keyframes breakSeal{to{opacity:0;scale:1.13}}
  @keyframes liftFlap{49%{transform:rotateX(90deg);filter:brightness(.77)}50%{opacity:1}to{transform:rotateX(166deg);opacity:0}}
- @keyframes drawPrint{to{transform:translateY(-69%) rotate(2deg)}}
- @keyframes mailOut{35%{transform:translateY(12%) rotate(-1deg)}74%{opacity:1}to{transform:translateY(49%);opacity:0}}
 }
 /* Keep the writing desk out of the editor and checkout chrome. */
 body:has(>main>.postal),body:has(.recipientBook>.postal){
@@ -184,3 +182,73 @@ body:has(>main>.postal){display:grid;align-items:center}
 body>main:has(>.postal){width:100%}
 body>main>.postal .leafControls,.recipientBook>.postal .leafControls{color:var(--paper)}
 body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--paper);color:var(--dark)}
+/* Move the two real paper faces. The stage must not leave a cream rectangle
+   behind a card when it turns edge-on. */
+.postal .paperLeaf.inTransit{overflow:visible;background:none;box-shadow:none;pointer-events:none;perspective:300cqw}
+.postal .inTransit .paperFace{position:absolute;inset:50% 0 auto;translate:0 -50%;backface-visibility:hidden;transform-origin:center;box-shadow:var(--shadow)}
+.postal .opening .insert{overflow:hidden;container-type:inline-size}
+.postal .opening .insert .paperFace{width:100%;height:100%}
+.postal .opening .mailFlap{animation-fill-mode:both}
+.postal .opening .pocket{z-index:2}
+.postal .opening .mailFlap,.postal .opening .wax{z-index:3}
+.postal .opening .insert{animation:drawPrint 1.45s ease-in-out both}
+.postal .envelope.opening{animation:mailOut 1.45s ease-in-out both}
+@keyframes drawPrint{
+ 0%,35%{transform:translateY(0)}
+ 78%{transform:translateY(-101%) rotate(2deg)}
+ 100%{transform:translateY(-109%) rotate(2deg) scale(1.07)}
+}
+@keyframes mailOut{
+ 0%{transform:rotate(-2deg)}
+ 35%{transform:translateY(13%) rotate(-2deg)}
+ 78%{transform:translateY(62%) rotate(-2deg)}
+ 100%{transform:translateY(89%) rotate(-2deg)}
+}
+.postal .opening .pocket,.postal .opening .lining{animation:mailFade 1.45s ease both}
+@keyframes mailFade{75%{opacity:1}100%{opacity:0}}
+.postal .envelope.opening{background:none;box-shadow:none}
+.postal .opening .insert{box-shadow:var(--shadow)}
+.postal .memorySheet{text-align:center}
+.postal .memorySheet>.setTitle{font:italic 9cqw/1.05 Instrument,serif;text-wrap:balance;margin-bottom:3cqw}
+.postal .memorySheet>.setText{font:4.7cqw/1.28 DM,sans-serif}
+.postal .printGroup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5cqw;margin:7cqw auto 0;align-items:center}
+.postal .printGroup.group1{grid-template-columns:1fr;width:78%}
+.postal .printGroup .printPhoto{transform:rotate(-5deg);padding:1.55cqw}
+.postal .printGroup .printPhoto:nth-child(even){transform:rotate(5deg)}
+.postal .printGroup.group3 .printPhoto:last-child{grid-column:span 2;width:47%;justify-self:center;transform:rotate(-3deg)}
+.postal .printGroup .printPhoto img{aspect-ratio:1;object-fit:cover}
+.postal .printGroup.group1 img{aspect-ratio:auto;max-height:68cqw;object-fit:contain}
+.postal .printCaption{display:block;font:4.5cqw/1.04 Hand,cursive;margin-block:1cqw}
+.postStage{display:grid;align-items:center;min-height:124cqw;width:100%;overflow-anchor:none}
+.postStage .paperLeaf{width:100%;min-width:0}
+.postStage .paperFace{min-width:0}
+.postal .opening .insert .printPhoto{display:block;width:100%}
+.postal .opening .insert .printPhoto img{display:block}
+.postal .cover .composition .setTitle{line-height:1.04}
+.postal .paperFace.cover:has(.setTitle){text-wrap:balance}
+.postal .postalAddress:has(button) .imprint:focus-visible{outline:2px solid currentColor}
+@container (min-width:480px){
+ .postal .postStage,.postal .paperFace{min-height:66.667cqw}
+ .postal .paperFace:has(.postalAddress){
+  display:grid;grid-template-columns:58fr 42fr;align-content:center;
+  column-gap:4cqw;row-gap:2cqw;padding:6cqw
+ }
+ .postal .postalAddress{grid-column:2;grid-row:1/5;flex-direction:column-reverse;justify-content:center;align-items:end;border:0;border-left:1px solid #92704570;align-self:stretch;padding:0 0 0 4cqw}
+ .postal .imprint{width:28cqw}
+ .postal .addressee{flex:0 0 auto;width:100%;font-size:5cqw}
+ .postal .paperFace:has(.postalAddress)>:not(.postalAddress){grid-column:1}
+ .postal .paperFace:has(.postalAddress) .setTitle{font-size:4.7cqw}
+ .postal .composition,.postal .postscript{font-size:3.75cqw}
+ .postal .sender{font-size:4.4cqw}
+ .postal .memorySheet>.setTitle{font-size:7cqw;margin-bottom:1cqw}
+ .postal .memorySheet>.setText{font-size:2.9cqw}
+ .postal .printGroup{display:flex;align-items:center;justify-content:center;margin-top:4cqw;gap:3cqw}
+ .postal .printGroup .printPhoto,.postal .printGroup.group3 .printPhoto:last-child{width:30%;padding:1cqw}
+ .postal .printGroup:is(.group1,.group2) .printPhoto{width:40%}
+ .postal .printGroup.group1 img{max-height:34cqw}
+ .postal .printCaption{font-size:2.8cqw}
+}
+@media(min-width:851px){
+ body>main:has(>.postal){max-width:min(100%,880px,109svh)}
+ body>main>.postal{width:100%}
+}

@@ -1,6 +1,6 @@
 # Dearly
 
-Make a digital card from photos and a story. Start with a template or a blank card, write it yourself or use a guided interview, then preview and export it. The production goal is a single link anyone can open. The Cloudflare build is a private pilot.
+Choose photos, tell the story by text or voice and open the resulting postcard. Ask for up to three changes before checkout. The Cloudflare build is a private pilot.
 
 ## Run locally
 
@@ -13,12 +13,12 @@ npm run check
 npm run dev
 ```
 
-Open [the local app](http://127.0.0.1:8350). Local orders live in memory. The editor works with your own material without a gallery download. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
+Open [the local app](http://127.0.0.1:8350). Local orders live in memory. The local preview uses the supplied words without AI. See the studio instructions for live generation. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
 
 ## Project map
 
 - [Web app](app/public/) and [Worker](app/worker/) run together on Cloudflare. The Worker handles interviews, generation, checkout and card retrieval.
-- [Card guidelines](docs/card-guidelines.md) set out the creative direction and review checklist for cards.
+- [Reference measurements](app/worker/reference-data.json) describe the two supplied card formats without their private contents.
 - [Card engine](app/ENGINE.md) covers the built-in layout, the guided interview, hosted model options and evaluation.
 - [Storage and deployment](docs/deployment.md) covers the separate gallery and customer stores, database migrations, CI and access controls.
 - [Python pilot](backend/README.md) is the independent manual review service. Its [API](docs/api.md) is separate from the Worker.

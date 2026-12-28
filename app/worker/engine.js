@@ -118,7 +118,7 @@ function arrange(b){
  pages.push(page('end','',closing,photos.splice(0,4),gift?'':b.reveal))
  return pages
 }
-async function complete(env,instructions,input,schema,maxTokens,creative=false){
+async function complete(env,instructions,input,schema,maxTokens,creative=false,previews=[]){
  const active=provider(env)
  requirePlan(active,'AI writing is unavailable.',503)
  const claude=active.name==='Anthropic'
@@ -132,6 +132,10 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false){
  if(creative&&!claude){
   payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.3-astra'
   payload.reasoning={effort:'high'}
+  if(previews.length)payload.input=[{role:'user',content:[
+   {type:'input_text',text:JSON.stringify(input)},
+   ...previews.map(image_url=>({type:'input_image',image_url,detail:'low'}))
+  ]}]
  }
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  let response

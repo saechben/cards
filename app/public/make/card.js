@@ -1,6 +1,6 @@
 import {paperLayout} from './layout.js'
 // Runs in the sender preview, the recipient page and the standalone HTML download.
-export function mountKeepsake(host,card,start=0,editing=false){
+export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false){
  const el=(tag,cls,text)=>{const a=document.createElement(tag);a.className=cls;if(text)a.textContent=text;return a}
  const root=el('div','keepsake '+(['rose','sun','pine','sea'].includes(card.theme)?card.theme:'rose'))
  const postal=card.stationery==='postcard-v1'
@@ -8,7 +8,10 @@ export function mountKeepsake(host,card,start=0,editing=false){
  const leaf=el('div','paperLeaf'),controls=el('div','leafControls')
  leaf.setAttribute('aria-live','polite')
  const prev=el('button','rewind','Back'),where=el('span','position'),next=el('button','advance')
- controls.append(prev,where,next);root.append(leaf,controls);host.replaceChildren(root)
+ controls.append(prev,where,next)
+ const stage=postal?el('div','postStage'):leaf
+ if(postal)stage.append(leaf)
+ root.append(stage,controls);host.replaceChildren(root)
  if(card.motion==='still')root.classList.add('still')
  const de=card.language==='de'
  if(card.language)root.lang=card.language
@@ -36,7 +39,7 @@ export function mountKeepsake(host,card,start=0,editing=false){
   }
  }
  function seal(){
-  i=0;opened=false
+  i=0;opened=false;root.dataset.page=1
   const label=t('Open envelope','Umschlag öffnen')
   const mail=el('button','envelope'),flap=el('span','mailFlap')
   const to=t('For ','Für ')+card.name
@@ -52,6 +55,17 @@ export function mountKeepsake(host,card,start=0,editing=false){
   const mail=leaf.firstElementChild
   const restore=root.contains(document.activeElement)
   if(!still()&&mail.animate){
+   // Pull the actual cover out of the envelope. Keep its controls inert until it settles.
+   render()
+   const insert=mail.querySelector('.insert')
+   insert.inert=true
+   const preview=leaf.firstElementChild
+   for(const b of preview.querySelectorAll('button')){
+    const print=el('span',b.className);print.append(...b.childNodes);b.replaceWith(print)
+   }
+   insert.append(preview)
+   leaf.replaceChildren(mail)
+   prev.hidden=true;where.hidden=true;next.textContent=t('Opening…','Öffnet…')
    mail.disabled=next.disabled=true
    mail.classList.add('opening')
    await Promise.allSettled(mail.getAnimations({subtree:true}).map(a=>a.finished))
@@ -61,7 +75,7 @@ export function mountKeepsake(host,card,start=0,editing=false){
   root.classList.remove('sealed')
   prev.hidden=false;where.hidden=false
   render()
-  if(!still())leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:340,easing:'ease-out'})
+  if(!still())leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:280,easing:'ease-out'})
   if(restore)next.focus({preventScroll:true})
  }
  function printPhoto(v,j){
@@ -100,7 +114,11 @@ export function mountKeepsake(host,card,start=0,editing=false){
     }
     return b
    }
-   if(node.slot)return printPhoto(p.pics[Number(node.slot)-1],Number(node.slot)-1)
+   if(node.slot){
+    const j=Number(node.slot)-1,print=printPhoto(p.pics[j],j)
+    if(p.captions?.[j])print.append(el('span','printCaption',p.captions[j]))
+    return print
+   }
    if(node.path){
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
     const line=document.createElementNS(svg.namespaceURI,'path')
@@ -113,17 +131,64 @@ export function mountKeepsake(host,card,start=0,editing=false){
    return div
   }
   sheet.append(...nodes.map(draw));face.append(sheet)
+  if(p.captions){
+   const album=el('div','printGroup group'+p.pics.length)
+   album.append(...sheet.querySelectorAll('.printPhoto'))
+   sheet.append(album);sheet.classList.add('memorySheet')
+  }
+ }
+ // Rotate the front and back about one diagonal, keeping their centres
+ // together even while a landscape cover becomes a tall handwritten note.
+ function postalTurn(old,face,kind,back,first){
+  const front=back?face:old,reverse=back?old:face
+  // render() detached the outgoing face. Measure only after it has a width again.
+  leaf.prepend(old)
+  const w=leaf.clientWidth,from=old.offsetHeight,to=face.offsetHeight
+  const duration=first?890:655
+  const timing={duration,fill:'both',easing:'cubic-bezier(.44,.02,.25,1)'}
+  const turn={...timing,direction:back?'reverse':'normal'}
+  const shade='0 8px 18px #24140b50'
+  old.inert=true;old.setAttribute('aria-hidden','true')
+  leaf.classList.add('inTransit')
+  old.classList.add('leaving')
+  const anim=[leaf.animate([{height:from+'px'},{height:to+'px'}],timing)]
+  const move=(side,frames)=>anim.push(side.animate(frames,turn))
+  if(kind==='flip'){
+   const tall=first&&reverse.offsetHeight>w
+   const frame=(index,side)=>{
+    const t=index/32,edge=Math.sin(Math.PI*t)
+    const degrees=180*(t-side)
+    const tilt=tall?edge*(-22):0
+    const scale=1-edge*(tall?.28:.06)
+    return {transform:'translateY('+(-edge*2)+'%) rotateZ('+tilt+'deg) rotateY('+degrees+'deg) scale('+scale+')',
+     filter:'brightness('+(1-.38*edge)+')',boxShadow:'0 '+(6+edge*14)+'px '+(10+edge*23)+'px #21120961'}
+   }
+   for(const [side,node] of [front,reverse].entries())move(node,Array.from({length:33},(_,j)=>frame(j,side)))
+  }else{
+   front.style.zIndex='2'
+   if(kind==='fold')front.style.transformOrigin='0 50%'
+   const out=kind==='fold'?'rotateY(-91deg)':kind==='fade'?'none':'translateX(-104%) rotate(-5deg)'
+   move(front,[{transform:'none',opacity:1,boxShadow:shade},
+    {opacity:kind==='fade'?.4:1,offset:.55,boxShadow:'0 19px 34px #24140b47'},
+    {transform:out,opacity:0,boxShadow:shade}])
+   move(reverse,[{transform:'scale(.945)',filter:'brightness(.76)'},{transform:'none',filter:'brightness(1)'}])
+  }
+  Promise.allSettled(anim.map(a=>a.finished)).then(()=>{
+   old.remove()
+   leaf.classList.remove('inTransit')
+   for(const a of anim)a.cancel()
+   face.style.zIndex='';face.style.transformOrigin=''
+  })
  }
  function transition(old,face,kind,back,first){
   if(still()||kind==='still')return
+  if(postal)return postalTurn(old,face,kind,back,first)
   // The receiving page stays underneath a rigid leaf rotating about its left edge.
   const timing={duration:first?760:460,easing:'cubic-bezier(.27,.1,.18,1)',direction:back?'reverse':'normal',fill:'both'}
   const top=back?face:old,under=back?old:face
   old.inert=true;old.setAttribute('aria-hidden','true');old.classList.add('leaving')
   leaf.prepend(old)
-  if(postal){
-   old.style.inset='50% 0 auto';old.style.translate='0 -50%'
-  }else old.style.height=face.offsetHeight+'px'
+  old.style.height=face.offsetHeight+'px'
   top.classList.add('turning')
   let frames
   if(kind==='fold'){
@@ -134,7 +199,6 @@ export function mountKeepsake(host,card,start=0,editing=false){
    })
    under.animate([{filter:'brightness(.76)'},{filter:'brightness(1)'}],timing)
   }else if(kind==='flip'){
-   if(postal)top.style.transformOrigin=under.style.transformOrigin='center'
    const rot=a=>({transform:'rotateY('+a+'deg)',backfaceVisibility:'hidden'})
    frames=[rot(0),rot(-180)]
    under.animate([rot(180),rot(0)],timing)
@@ -149,12 +213,13 @@ export function mountKeepsake(host,card,start=0,editing=false){
  }
  function render(previous){
   const p=card.pages[i]
+  root.dataset.page=i+1
   const face=el('div','paperFace '+p.type)
   if(postal&&i===1)address(face,p.egg)
   if(!postal&&p.type==='cover'&&p.title!==card.name)face.append(el('div','dedication',t('For ','Für ')+card.name))
   if(p.html)design(face,p)
   else {
-   face.prepend(el('div','postmark',p.type==='end'?'♥':'✦'))
+   if(!postal)face.prepend(el('div','postmark',p.type==='end'?'♥':'✦'))
    if(p.title)face.append(el('div','pageHeading',p.title))
    if(p.pics.length){
     const collage=el('div','collage count'+p.pics.length)
@@ -189,7 +254,7 @@ export function mountKeepsake(host,card,start=0,editing=false){
    b.onclick=()=>{opened=!opened;render();leaf.querySelector('.packageNote').focus()}
    face.append(b)
   }
-  if(card.sign&&(p.type==='end'||p.type==='cover'&&!p.html)){
+  if(card.sign&&(card.signOnLetter?i===1:p.type==='end'||p.type==='cover'&&!p.html)){
    const prefix=p.type==='cover'&&!/[,\n]|^from /i.test(card.sign)?t('From ','Von '):''
    face.append(el('div','sender',prefix+card.sign))
   }
@@ -200,8 +265,9 @@ export function mountKeepsake(host,card,start=0,editing=false){
   leaf.replaceChildren(face);leaf.scrollTop=0
   if(previous!==undefined&&old&&old.animate){
    const from=card.pages[Math.min(previous,i)]
-   const kind=card.motion&&card.motion!=='auto'?card.motion:from.turn||'fold'
-   transition(old,face,kind,previous>i,Math.min(previous,i)===0)
+   const first=Math.min(previous,i)===0
+   const kind=card.motion&&card.motion!=='auto'?card.motion:postal&&first?'flip':from.turn||(postal?'slide':'fold')
+   transition(old,face,kind,previous>i,first)
   }
   where.textContent=(i+1)+' / '+card.pages.length
   prev.disabled=i===0&&(!postal||editing)
@@ -215,8 +281,13 @@ export function mountKeepsake(host,card,start=0,editing=false){
   leaf.lastElementChild.style.transformOrigin=''
   i=n;opened=false;render(before===i||n===0&&before>1?undefined:before)
  }
- prev.onclick=()=>postal&&i===0?seal():change(Math.max(i-1,0))
+ prev.onclick=()=>{
+  if(leaf.classList.contains('inTransit'))return
+  if(postal&&i===0){seal();next.focus({preventScroll:true})}
+  else change(Math.max(i-1,0))
+ }
  next.onclick=()=>{
+  if(leaf.classList.contains('inTransit'))return
   if(root.classList.contains('sealed'))return unseal()
   const p=card.pages[i]
   if((p.type==='route'||p.surprise)&&!opened){opened=true;render()}
@@ -224,7 +295,7 @@ export function mountKeepsake(host,card,start=0,editing=false){
   else change((i+1)%card.pages.length)
  }
  root.onkeydown=e=>{if(editing||root.querySelector('dialog[open]'))return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft'&&!prev.hidden)prev.click()}
- if(postal&&!editing&&start===0)seal()
+ if(postal&&!editing&&!skipEnvelope&&start===0)seal()
  else render()
 }
 
