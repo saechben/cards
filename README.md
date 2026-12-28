@@ -1,13 +1,26 @@
-# Cards
+# Dearly
 
-A sender tells a story, reviews a digital card and sends one link. The recipient taps it and the card opens in their browser. No sign-in, installation or download.
+Make a digital card from photos and a story. Start with a template or a blank card, write it yourself or use a guided interview, then preview and export it. The production goal is a single link anyone can open. The Cloudflare build is a private pilot.
 
-## First slice
+## Run locally
 
-The Python API handles confirmed briefs, operator-reviewed HTML, sender revisions, approval, sharing, revocation and deletion. The recipient route is a minimal delivery shell. The visual card, voice interview and sender interface are separate work.
+Use Node 24. From the repository root, run the following commands.
 
-- [Product requirements and roadmap](docs/requirements.md)
-- [Frontend integration](docs/api.md)
-- [Backend and local demo](backend/README.md)
+```sh
+cd app
+npm ci
+npm run check
+npm run dev
+```
 
-Keep real briefs, HTML gifts, recordings, credentials and participant logs out of this public repository.
+Open [the local app](http://127.0.0.1:8350). Local orders live in memory. The editor works with your own material without a gallery download. For the gallery, set `DEARLY_SAMPLE_DIR` to a separate directory containing the versioned sample pack.
+
+## Project map
+
+- [Web app](app/public/) and [Worker](app/worker/) run together on Cloudflare. The Worker handles interviews, generation, checkout and card retrieval.
+- [Card engine](app/ENGINE.md) covers the built-in layout, ChatGPT or Claude import, hosted model options and evaluation.
+- [Storage and deployment](docs/deployment.md) covers the separate gallery and customer stores, database migrations, CI and access controls.
+- [Python pilot](backend/README.md) is the independent manual review service. Its [API](docs/api.md) is separate from the Worker.
+- [Original product requirements](docs/requirements.md) describe the first pilot.
+
+This repository is public. Keep sample packs, user photos, real cards, interview transcripts, credentials and participant logs outside the checkout.

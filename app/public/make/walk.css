@@ -1,0 +1,202 @@
+.creating>header,.creating>#top{display:none}
+#maker{--stroke:#ded6c9;--gray:#675f58;--inkblue:#203e5b;min-height:100svh}
+#maker[aria-busy]{cursor:progress}
+#maker[aria-busy]:after{content:'';position:fixed;top:0;left:0;height:3px;background:var(--red);animation:busyLine 1.4s infinite linear;width:34%;z-index:10}
+@keyframes busyLine{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+.makerBar,.footNav,.pairPick,.pick,.stepNav,.proposalBtns,.swatches,.chooseCover+div,.underPhotos,.editButtons,.proofActions,.extraTools,.bill,.idea,.filters,.leafTabs,.assign{display:flex;align-items:center}
+.makerBar,.footNav,.underPhotos,.extraTools,.bill,.chooseCover+div{justify-content:space-between}
+.makerBar{width:90%;max-width:1450px;margin:auto;min-height:92px;gap:12px}
+.makerBar .logo{font-size:34px}
+.exit,.stepNav{font-size:15px}
+.makerBar .exit{display:inline-flex;align-items:center;gap:7px;min-height:44px;color:var(--gray);font-weight:500;transition:color .18s}
+.exit svg{width:18px;height:18px}
+.makerBar .exit:hover,.makerBar .exit:focus-visible{color:var(--red)}
+.stepNav{position:static;transform:none;width:auto;gap:clamp(14px,2.1vw,36px);color:var(--gray);margin-right:5vw}
+.stepNav button{padding:10px 0;white-space:nowrap;position:relative}
+.stepNav button:disabled{opacity:.68}
+.stepNav button[aria-current]{color:var(--red);font-weight:bold;opacity:1}
+.stepNav button[aria-current]:after{content:'';position:absolute;bottom:2px;left:0;right:0;height:2px;border-radius:100%;background:var(--red);transform:rotate(-3deg)}
+.workshop{max-width:1100px;width:89%;margin:clamp(24px,6svh,85px) auto 60px}
+.workshop h1{font-size:clamp(56px,6.1vw,92px);line-height:1.04}
+.workshop p{margin:14px 0 32px;max-width:40em;font-size:clamp(16px,1.4vw,20px)}
+.workshop button:disabled{cursor:default;opacity:.5;transform:none}
+.workshop .pill,.minor{font-size:16px;padding:0 24px;min-height:48px;height:auto;font-weight:700;line-height:1.2}
+.workshop .pill{height:52px}
+.workshop .pill:disabled{background:#a64b44}
+.minor{border-radius:50px;color:var(--red);border:1px solid #c62b22}
+.minor:hover:not(:disabled){background:#ffede4}
+.starting,.workshop.photos,.conversation{max-width:840px;margin:auto}
+.starting>h1,.starting>p,.workshop.photos>h1,.workshop.photos>p,.workshop.design>h1,.workshop.design>p{text-align:center;margin-inline:auto}
+.pairPick{flex-wrap:wrap;gap:12px 18px;margin:26px 0}
+.pairPick h2{width:100%;font:bold 17px DM;letter-spacing:-.02em}
+.pick,.idea{border:1px solid #cfc6bc;background:#fffef9;border-radius:16px;padding:21px 20px;text-align:left;gap:16px;flex:1;align-self:stretch}
+.pick[aria-pressed=true],.idea[aria-pressed=true]{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red);background:#fff3e9}
+.pick:hover,.idea:hover{border-color:var(--red)}
+.pick svg{color:#402f2b;flex-shrink:0}
+.pick i{width:18px;height:18px;border:1px solid #a2968e;border-radius:50%;margin-left:auto;flex-shrink:0}
+.pick[aria-pressed=true] i{border:5px solid var(--red)}
+.pick b,.idea b,.drop b,.chooseCover b{display:block;font:normal 30px/1.12 Instrument,Georgia,serif;letter-spacing:-.025em}
+.workshop small,.pick small,.drop span,.proposalBtns span,.exit,.quiet,.demoLabel,.interviewTop,.assignLabel{font-size:14px;color:var(--gray);line-height:1.45}
+.workshop small{display:block;margin:6px 0 0}
+.footNav{border-top:1px solid var(--stroke);padding-top:22px;margin-top:30px}
+.quiet{margin-top:16px;text-decoration:underline;text-underline-offset:4px;padding-block:6px}
+.photosBox{position:relative}
+.drop{width:100%;border:1.5px dashed #b78c74;border-radius:16px;background:#fff4e8;padding:42px 10px;display:grid;place-items:center;gap:6px}
+.drop:hover{background:#ffefe0}
+.drop svg{width:74px;height:65px;transform:rotate(-8deg)}
+.drop b{font-size:36px;color:var(--red)}
+.contactSheet{display:grid;grid-template-columns:repeat(6,1fr);gap:20px;margin-top:20px}
+.contactSheet>div{position:relative;padding:6px 6px 14px;background:white;box-shadow:0 3px 12px #42230b29;transform:rotate(-3deg)}
+.contactSheet>div:nth-child(even){transform:rotate(3deg)}
+.contactSheet img,.assign img{display:block;aspect-ratio:1;width:100%;object-fit:cover}
+.cross{position:absolute;background:var(--ink);color:white;font-size:20px;width:27px;height:27px;top:-7px;right:-7px;border-radius:50%}
+.underPhotos{margin-top:20px;gap:20px}
+.filters{justify-content:center;flex-wrap:wrap;gap:8px 18px;margin-bottom:29px}
+.filters button,.leafTabs button{color:var(--gray);font:15px DM;padding:8px 3px;white-space:nowrap;border-bottom:2px solid transparent}
+.filters [aria-pressed=true],.leafTabs [aria-pressed=true]{border-color:var(--red);color:var(--red);font-weight:bold}
+.browsing{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.sampleChoice{display:flex;flex-direction:column;justify-content:space-between}
+.chooseCover{padding:12px;border-radius:14px;border:2px solid transparent;width:100%;text-align:left}
+.chooseCover[aria-pressed=true]{border-color:var(--red);background:#fff1e7}
+.chooseCover img{width:100%;max-height:31vh;object-fit:contain;filter:drop-shadow(0 6px 7px #42230b25);display:block;margin:0 auto 15px}
+.chooseCover+div{padding:10px 12px 0;gap:6px}
+.chooseCover+div .minor{font-size:14px;min-height:38px;padding:0 15px}
+.blankGrid,.editLayout,.proof{display:grid;grid-template-columns:1fr 1fr;gap:7%;align-items:center}
+.blankGrid{min-height:54svh}
+.ideaList{display:grid;gap:14px}
+.idea{width:100%;border-radius:12px}
+.idea i,.swatches button{background:var(--paint);display:grid;place-items:center}
+.idea i{width:43px;min-width:43px;height:57px;font-style:normal;font-size:20px;box-shadow:2px 3px 5px #2317052b;transform:rotate(-6deg);color:white}
+.rose{--paint:#eb8178}.sea{--paint:#5597bf}.sun{--paint:#e9ad41}.pine{--paint:#255846}
+.swatches{gap:15px;padding:10px 5px}
+.swatches button{width:25px;height:25px;border-radius:50%}
+.swatches button[aria-pressed=true]{outline:1.5px solid var(--ink);outline-offset:3px}
+.proposalBtns{gap:16px;margin:18px 0 12px}
+.mkField{display:block;font:bold 15px DM;margin:16px 0;min-width:0}
+.mkField input,.mkField textarea{font:400 17px/1.45 DM;color:var(--inkblue);padding:11px 14px;display:block;width:100%;margin-top:7px;background:#fffefb;border:1px solid #d5cdbe;border-radius:9px;resize:vertical}
+.mkField input:focus,.mkField textarea:focus{outline:2px solid #184f83;outline-offset:2px}
+.conversation{max-width:710px}
+.interviewTop{margin:20px 0 15px;font:29px Hand;color:var(--red)}
+.conversation h1{font-size:clamp(48px,5vw,72px);margin-bottom:36px}
+.demoLabel,.demoNotice{display:block;color:#734432}
+.workshop.write,.workshop.preview{margin-top:18px}
+.editLayout{grid-template-columns:49% 44%;align-items:start}
+.tools,.liveMock{min-width:0}
+.tools h1{font-size:clamp(50px,5vw,76px)}
+.inputs2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.inputs2 label{margin-bottom:0}
+.leafTabs{margin:16px 0;overflow:auto;gap:19px;border-bottom:1px solid var(--stroke)}
+.assign{flex-wrap:wrap;gap:10px;margin:8px 0 14px}
+.assign button:not(.link){position:relative;width:55px}
+.assign [aria-pressed=true]{outline:2px solid var(--red);outline-offset:2px}
+.assign [aria-pressed=true]:after{content:'✓';position:absolute;bottom:0;right:0;color:white;background:var(--red);width:20px;border-radius:100%}
+.extraTools{gap:16px;padding:12px 0 16px;border-top:1px solid var(--stroke)}
+.extraTools summary{cursor:pointer;font-size:15px}
+.extraTools details div{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px}
+.editButtons,.proofActions{gap:20px;margin-top:14px;flex-wrap:wrap}
+.editButtons .link{margin-right:auto}
+.liveMock{position:sticky;top:42px;padding:24px 12px}
+.liveMock #mock{max-width:min(100%,55svh);margin:auto;transform:rotate(2deg)}
+.liveMock .paperLeaf{max-height:77svh}
+.proof{grid-template-columns:46% 46%;gap:8%}
+.proof #mock{width:min(100%,56svh);margin:auto}
+.proof .paperLeaf{max-height:71svh}
+.bill{border-block:1px solid var(--stroke);padding:14px 0;font-size:18px}
+.proof p.fineprint{font-size:16px;line-height:1.5;margin:19px 0}
+.demoNotice{background:#fff0dd;padding:15px 19px;border-radius:9px;font-size:15px;line-height:1.5;margin:18px 0}
+.proofActions{margin:22px 0}
+.proofActions .quiet{margin:0}
+.recipientBook{width:min(90%,62svh,570px);margin:5svh auto}
+#mkStatus{padding:12px 17px;margin:14px 0 24px;background:#ffe8df;color:#823026;border-radius:9px}
+@media(min-width:761px) and (max-width:1000px){
+ .makerBar{width:95%}.stepNav{margin:0;gap:12px;font-size:14px}
+ .workshop{width:93%}.editButtons,.proofActions{gap:12px}
+ .workshop .pill,.minor{font-size:14px;padding-inline:16px}
+ .browsing{gap:10px}.chooseCover+div{padding-inline:0}.pick{padding:18px 13px}
+}
+@media(max-width:760px){
+ .makerBar{flex-wrap:wrap;gap:5px;padding-top:10px;min-height:60px}
+ .makerBar .logo{font-size:29px}.stepNav{order:3;gap:5px;margin:0;width:100%;justify-content:space-between;font-size:13px;overflow-x:auto}
+ .workshop,.workshop.write,.workshop.preview{width:90%;margin:26px auto 44px}
+ .workshop h1,.conversation h1,.tools h1{font-size:clamp(44px,11vw,64px)}
+ .workshop p{font-size:16px;margin:9px auto 18px}
+ .pairPick{margin:18px 0;gap:8px}
+ .pairPick h2{font-size:15px;margin-bottom:2px}
+ .pick{flex:1 0 100%;gap:13px;min-width:0;padding:13px 14px;border-radius:12px}
+ .pick b,.idea b,.chooseCover b{font-size:25px}
+ .pick svg{width:35px;height:37px}.workshop .pick small{font-size:13px;margin:2px 0 0}
+ .footNav{margin-top:22px;padding-top:16px;font-size:14px}
+ .workshop .pill,.minor{padding:0 18px;min-height:43px;height:46px;font-size:15px}
+ .underPhotos{flex-direction:column;gap:0}
+ .contactSheet{grid-template-columns:repeat(3,1fr)}
+ .browsing{grid-template-columns:1fr 1fr;gap:18px 8px}
+ .chooseCover{padding:7px}.chooseCover+div{font-size:13px;padding:4px 2px}
+ .chooseCover+div .minor{padding:0 10px;font-size:13px}
+ .filters{gap:2px 13px;margin-bottom:16px}.filters button,.leafTabs button{font-size:14px}
+ .blankGrid,.editLayout,.proof{display:flex;flex-direction:column;align-items:stretch;gap:22px}
+ .blankGrid{min-height:0}.idea{padding:14px}
+ .proposalBtns{gap:12px;flex-wrap:wrap}
+ .editButtons,.proofActions{gap:12px;font-size:14px}
+ .extraTools{padding:7px 0}
+ .leafTabs{gap:12px}
+ .liveMock{position:relative;top:auto}
+ .proof #mock{width:95%;order:-1}
+ .proof .paperLeaf{max-height:none}
+ .recipientBook{width:min(92%,460px)}
+ .receipt .proof #mock{order:2}
+ .workshop .mkField{font-size:14px}
+ .stepNav button{font-size:clamp(11px,3.15vw,14px)}
+}
+
+/* Let longer pages grow naturally, including on landscape screens. */
+.proof .paperLeaf,.liveMock .paperLeaf{max-height:none;overflow:hidden}
+@media(min-width:781px) and (max-height:790px){
+ .workshop.start{margin:12px auto 28px}
+ .start .pairPick{margin-top:16px}
+ .start .footNav{margin-top:18px;padding-top:14px}
+ .start .pick{padding-block:14px;min-height:96px}
+ .start .starting>p{margin:10px auto 15px}
+}
+.contactSheet input{font:14px DM;width:100%;margin:7px 0 0;padding:4px 2px;background:transparent;border:none;border-bottom:1px solid var(--stroke)}
+.contactSheet>div:focus-within{transform:none}
+.contactSheet>div{min-width:0}
+.composeGrid{display:grid;grid-template-columns:52% 39%;gap:9%;align-items:start}
+.composeGrid>div{min-width:0;overflow-wrap:anywhere}
+.composeGrid h1{margin-bottom:18px}
+.composeGrid p{margin:8px 0 18px;font-size:17px}
+.storySlip{margin-top:32px;background:#fff8e9;box-shadow:1px 5px 16px #56371b15;border:1px solid #eddfc5;padding:30px 32px;transform:rotate(1deg)}
+.storySlip h2{font:36px Hand;color:var(--red);margin-bottom:10px}
+.storySlip p{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-size:16px;white-space:pre-line}
+.storySlip>div{border-top:1px solid var(--stroke)}
+.storySlip .link{font-size:14px;padding-bottom:0}
+.writerChoice{margin-top:24px;padding-top:22px;border-top:1px solid var(--stroke)}
+.composeButtons,.pageJump,.arrangeTools{display:flex;align-items:center;gap:12px}
+.composeButtons,.arrangeTools{flex-wrap:wrap}
+.composeButtons{margin-top:18px}
+.ownChat{border-top:1px solid var(--stroke);margin-top:20px;padding-top:18px}
+.ownChat summary{cursor:pointer;font-weight:bold;color:var(--red)}
+.ownChat p{font-size:15px;margin-block:12px}
+#copyPrompt{width:100%;margin-top:10px;font:14px DM;padding:12px}
+.mkField select,.pageJump select{background:#fffefb;border:1px solid #d5cdbe;border-radius:9px;color:var(--inkblue);padding:11px 12px;font:16px DM;width:100%;margin-top:8px}
+.pageJump{margin:23px 0 6px}
+.pageJump select{min-width:0;margin:0;font-weight:bold}
+.pageJump .minor{font-size:20px;min-height:42px;width:42px;height:42px;padding:0;flex-shrink:0}
+.arrangeTools{font-size:14px;gap:14px}
+.arrangeTools button{font-weight:400;text-decoration:none}
+.arrangeTools button:hover{text-decoration:underline}
+.insertPage{position:relative;font-weight:bold;color:var(--red);padding:10px 0}
+.insertPage select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.insertPage:focus-within{outline:2px solid #3459a3}
+.insertPage:has([disabled]){opacity:.45}
+.lengthChoice{max-width:510px}
+.design .lengthChoice{margin:22px auto 0}
+.conversation textarea[data-field="answer1"]{min-height:175px}
+.liveMock .paperFace{animation:none}
+@media(max-width:760px){
+ .composeGrid{display:flex;flex-direction:column;gap:0}
+ .composeGrid>div{width:100%}
+ .storySlip{transform:none;padding:20px}
+ .arrangeTools{gap:12px;font-size:13px}
+ .contactSheet{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .contactSheet input{font-size:13px}
+}

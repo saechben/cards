@@ -16,3 +16,27 @@ dist/
 private/
 uploads/
 generated/
+
+# Use the private sample store for artwork, films and the gallery catalog.
+.wrangler/
+.dev.vars*
+.openai/
+samples/
+sample-store/
+**/gallery/stories.*
+**/gallery/*/
+*.webp
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.gif
+*.mp4
+*.mov
+*.webm
+*.m4a
+*.wav
+*.zip
+*.tar*
+*.pem
+/app/wrangler.json

@@ -1,0 +1,22 @@
+{
+  "name": "dearly",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "node --test",
+    "check": "npm test && node scripts/configure.mjs --local && wrangler deploy --dry-run",
+    "samples:check": "node scripts/samples.mjs check",
+    "samples:upload": "node scripts/samples.mjs upload",
+    "deploy": "node scripts/configure.mjs && wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
