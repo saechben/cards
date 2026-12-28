@@ -53,8 +53,8 @@ test('silence submits recorded audio once without SpeechRecognition and releases
  t.mock.timers.tick(500)
  assert.equal(voice.heard(),true)
  volume=0
- t.mock.timers.tick(1100);assert.equal(uploads,0)
- t.mock.timers.tick(1000)
+ t.mock.timers.tick(800);assert.equal(uploads,0)
+ t.mock.timers.tick(300)
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(uploads,1)
  assert.equal(answer,'For N')
@@ -69,4 +69,19 @@ test('switching to text while waiting for permission releases the late stream',a
  const pending=voice.start()
  voice.cancel();await pending
  assert.ok(released)
+})
+test('local questions play the prepared audio and cancelled playback does not open a microphone',t=>{
+ let audio,starts=0
+ install(t,'Audio',class{
+  constructor(src){audio=this;this.src=src}
+  play(){return Promise.resolve()}
+  pause(){}
+ })
+ speak('Who?',()=>starts++,'opening')
+ assert.equal(audio.src,'/local-voice/opening.wav')
+ audio.onended()
+ assert.equal(starts,1)
+ const stop=speak('Style?',()=>starts++,'style')
+ stop();audio.onended()
+ assert.equal(starts,1)
 })

@@ -1,3 +1,4 @@
+import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
 import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
@@ -211,15 +212,15 @@ async function api(request,env,ctx,url,owner){
  const action=url.pathname.slice(5)
  if(action==='config'){
   const writer=engine.provider(env)
-  return json({speech:env.localTranscribe?'local':writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
+  return json({realtime:writer?.name==='OpenAI',localVoice:env.localPrompts,speech:env.localTranscribe?'local':writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:service(env),price,currency})
  }
  check(request.method==='POST','Use POST',405)
- if(!env.BUCKET&&!['assist','studio','voice'].includes(action))check(false,'Card storage is unavailable.',503)
+ if(!env.BUCKET&&!['assist','studio','voice','realtime'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
  if(action==='voice')return transcribe(request,env,owner,url)
  check(request.headers.get('content-type')?.startsWith('application/json'),'Invalid request',403)
- const body=parse(await read(request,action==='checkout'?12500000:action==='studio'?1500000:action==='assist'?48000:12000))
+ const body=parse(await read(request,action==='checkout'?12500000:action==='studio'?1500000:action==='realtime'?48000:action==='assist'?48000:12000))
  if(action==='open'){
   check(isId(body.token),'This link is invalid.',404)
   const order=await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','demo') AND expires>?",body.token,Date.now()).first()
@@ -229,6 +230,13 @@ async function api(request,env,ctx,url,owner){
   return new Response(item.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
  }
  check(owner,'Sign in to create a card.',401)
+ if(action==='realtime'){
+  check(engine.provider(env)?.name==='OpenAI','Live voice needs an OpenAI API connection.',503)
+  check(isId(body.draft)&&str(body.offer,40000)&&body.offer.startsWith('v=0')&&body.offer.includes('m=audio'),'Invalid voice offer')
+  await reserve(env,owner,body.draft,'realtime',3)
+  await reserve(env,owner,new Date().toISOString().slice(0,10),'daily',50)
+  return json(await connectVoice(env,body.offer,await digest(owner)))
+ }
  if(action==='studio')return studio(env,owner,body)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){

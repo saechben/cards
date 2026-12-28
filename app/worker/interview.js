@@ -10,9 +10,11 @@ export function localInterview(input){
  const first=content(answers[0]),all=answers.map(content).join(' ')
  const de=/\b(für|ist|meine[nr]?|zum|geburtstag|danke|ich|wir|und|hallo|bitte|liebe|blau|grün)\b/i.test(all)
  const ask=(en,german)=>({question:de?german:en})
- const name=first.replace(/^(?:(?:it['’]s|this is|the card is|die karte ist) )?(?:(?:for|to|für|an) )?(?:my |meine[nr]? )?/i,'').split(/[,.:!?\n]|\s+(?:for|on|who|zum|zur|weil|and|und|turns|is|it['’]s)\s+|['’]s\b/i)[0].trim()
- const recipient=name.length&&name.length<=42&&name.split(/\s+/).length<=5?name:de?'dich':'you'
- const styleAnswer=answers.find((_,i)=>i>0&&/should it look|colour or style|visually|Wie soll|Welche Farbe/i.test(messages[i*2]))
+ // Speech recognition sometimes substitutes another noun for "card".
+ // In "the ... is for my mom", the recipient always follows "is for".
+ const name=first.replace(/^(?:(?:it['’]s|this is|(?:the|this|my) .{1,32}? is|die karte ist) )?(?:(?:for|to|für|an) )?(?:my |meine[nr]? )?/i,'').split(/[,.:!?\n]|\s+(?:for|on|who|zum|zur|weil|and|und|turns|is|it['’]s)\s+|['’]s\b/i)[0].trim()
+ const recipient=name.length&&name.length<=42&&name.split(/\s+/).length<=5?name[0].toUpperCase()+name.slice(1):de?'dich':'you'
+ const styleAnswer=answers.find((_,i)=>i>0&&/should it look|simple design|style do you have|colour or style|visually|Wie soll|Welche Farbe/i.test(messages[i*2]))
  const style=content(styleAnswer||'')||all
  const theme=[['sea',/\b(blue|navy|sea|blau|meer|ocean)\b/i],['pine',/\b(green|pine|forest|grün|wald)\b/i],['sun',/\b(yellow|gold|sun|gelb|sonne|warm)\b/i],['rose',/\b(rose|pink|red|rosa|rot)\b/i]].find(([,re])=>re.test(style))?.[0]
  const lettering=/\b(modern|sans|minimal|clean|schlicht)\b/i.test(style)?'sans':/\b(serif|elegant|classic|klassisch)\b/i.test(style)?'serif':'hand'
@@ -27,7 +29,7 @@ export function localInterview(input){
   return photos.length?ask('How should it look? You can name a colour, a mood or a photo for the cover.','Wie soll die Karte aussehen? Eine Farbe, eine Stimmung oder ein Foto für die Vorderseite reicht.'):
    ask('What colour or style would suit them?','Welche Farbe oder Schrift würde zu dieser Person passen?')
  }
- const note=content(answers.find((a,i)=>i>0&&/love to say|möchtest du/i.test(messages[i*2]))||'')||story||(!/^(?:for |to |für |an )/i.test(first)||first.length>55?first:'')
+ const note=content(answers.find((a,i)=>i>0&&/love to say|möchtest du/i.test(messages[i*2]))||'')||story||(!/^(?:for |to |für |an |.*? is for |it['’]s for |die karte ist für )/i.test(first)||first.length>55?first:'')
  const greeting=de?'Für ':'For '
  const photo=Number(/(?:photo|image|bild|foto)\s*(?:number |nr\.? )?(\d+)/i.exec(style)?.[1])
  const coverPhoto=/no (?:cover )?photo|text.only|ohne foto|nur text/i.test(all)?0:photo>0&&photo<=photos.length?photo:photos.length?1:0

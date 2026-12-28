@@ -168,3 +168,11 @@ test('completion signals disable another provider question and malformed turns a
   assert.equal(JSON.parse(calls[0].input).canAsk,false)
  }
 })
+test('a misheard noun before "is for" does not become the addressee',async t=>{
+ const {send}=await harness(t)
+ const messages=['Who are we making this card for?', 'The coat is for my sister.']
+ assert.match((await send({interview:true,messages})).question,/to Sister\?/)
+ const result=await send({interview:true,messages,finish:true})
+ assert.equal(result.name,'Sister')
+ assert.doesNotMatch(result.pages[1].text,/coat/)
+})

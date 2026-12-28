@@ -1,5 +1,6 @@
-import {dictation,speak} from './voice.js?v=13'
-import {mountKeepsake,standalone} from './card.js?v=13'
+import {liveInterview} from './realtime.js?v=14'
+import {dictation,speak} from './voice.js?v=14'
+import {mountKeepsake,standalone} from './card.js?v=14'
 ;(()=>{
 const $=q=>document.querySelector(q),host=$('#maker')
 const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -34,11 +35,23 @@ function restore(saved){
  if(saved.messages?.length===2&&!saved.turns){
   draft.turns=[opening,saved.messages[0]];draft.question=saved.messages[1]
  }
+ // Refresh an older offline follow-up that addressed the subject of
+ // "the ... is for" instead of the recipient. Keep the actual reply intact.
+ if(draft.turns.length===2&&/^what would you love to say to the .{1,32}\?/i.test(draft.question)
+    &&/^the .{1,32} is for /i.test(draft.turns[1])){
+  draft.question='What would you love to say to them? Maybe there’s a moment you still smile about.'
+ }
  delete draft.messages
  return draft
 }
-async function request(action,value){
- const res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}:{cache:'no-store'})
+async function request(action,value,signal){
+ let res
+ try{
+  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value),signal}:{cache:'no-store'})
+ }catch{
+  const local=['127.0.0.1','localhost'].includes(location.hostname)
+  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dearly server and try again. Your draft is still here.':'Connection lost. Check your network and try again. Your draft is still here.'),{status:503})
+ }
  let info
  try{info=await res.json()}catch{throw Error('The service isn’t available. Please try again.')}
  if(!res.ok)throw Object.assign(Error(info.error||'Please try again.'),{status:res.status})
@@ -117,7 +130,17 @@ function photos(){
 const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
 const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
 const opening='Who’s the card for, and what’s the occasion?'
-const ask=()=>data.question||opening
+function localClip(){
+ if(!config?.localVoice||data.channel!=='talk')return
+ const q=data.question
+ if(!q||q===opening)return 'opening'
+ if(/love to say/i.test(q))return 'memory'
+ if(/möchtest du/i.test(q))return 'erinnerung'
+ if(/should it look|colour or style/i.test(q))return data.photos.length?'cover':'style'
+ if(/wie soll|welche farbe/i.test(q))return data.photos.length?'foto':'stil'
+}
+const ask=()=>config?.localVoice?.[localClip()]||data.question||opening
+const voiceNotice=()=>config.realtime?'Live AI voice · Audio streams to OpenAI.':speakingNotice()+' Answers send after a pause.'
 const speakingNotice=()=>config.speech==='hosted'?'OpenAI transcribes your voice.':config.speech==='local'?'Voice is transcribed locally.':'Voice uses your browser’s speech service.'
 const photoConsent=()=>data.photos.length&&config.writer?.name==='OpenAI'?'<label class="photoConsent"><input type="checkbox" id="photoConsent" '+(data.sharePreviews?'checked':'')+'> Let Astra see small photo previews for this card</label>':''
 function composer(){
@@ -131,9 +154,9 @@ function interviewEntry(){
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="Review photos">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
  '<h1>How shall we <em>chat?</em></h1><p>I’ll ask about the person, the story and how the card should look.</p>'+
- '<div class="methods" role="group" aria-label="Interview mode">'+mode('talk',wave,'Talk','Answer out loud')+mode('write',pen,'Write','Chat by text')+'</div>'+
+ '<div class="methods" role="group" aria-label="Interview mode">'+mode('talk',wave,'Talk',config.realtime?'Live conversation':'Answer out loud')+mode('write',pen,'Write','Chat by text')+'</div>'+
  btn('begin',(data.turns.length?'Resume interview':'Start interview')+arrow,'pill begin')+
- '<small class="notice">'+(data.channel==='talk'?speakingNotice()+' Answers send after a pause. ':'')+
+ '<small class="notice">'+(data.channel==='talk'?voiceNotice()+' ':'')+
  (config.ai?'Your answers go to '+h(config.writer.name)+'.':'Local preview · Astra is offline.')+'</small>'+photoConsent()+
  '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>Add a hidden note or gift</summary>'+
  '<label>Under the stamp<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="A little P.S."></label>'+
@@ -149,12 +172,12 @@ function conversation(){
  '<button class="aura" aria-label="Speak" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
  '<div id="phase" role="status">Tap to speak</div><h1>'+h(ask())+'</h1>'+
  '<p id="heard">'+h(data.prompt)+'</p>'+
- '<div id="voiceHint">Pause or tap the orb to send. Say “that’s all” to finish.</div>'+interviewBar(true)+'</section>'
+ '<div id="voiceHint">'+(config.realtime?'You can interrupt or say “that’s all” to finish.':'Pause or tap the orb to send. Say “that’s all” to finish.')+'</div>'+interviewBar(true)+'</section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
  return '<section class="thread"><div class="dialogue" role="log" aria-label="Your interview">'+[...data.turns,ask()].map(bubble).join('')+'</div>'+
  '<div class="messageLine"><textarea rows="1" maxlength="'+(config.ai?2200:450)+'" data-field="prompt" aria-label="Your reply" placeholder="Write a reply…">'+h(data.prompt)+'</textarea>'+
  '<button aria-label="Send reply" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
- interviewBar(false)+'<small class="chatTip">'+speakingNotice()+' Voice answers send after a pause.</small></section>'
+ interviewBar(false)+'<small class="chatTip">'+voiceNotice()+'</small></section>'
 }
 function preview(){
  const test=config.service==='demo'
@@ -284,12 +307,13 @@ async function locked(fn){
  try{await fn()}catch(err){
   if(epoch===start){
    if(data.step==='photos')draw(false)
-   note(err.message);$('#mkStatus')?.scrollIntoView({block:'nearest'})
+   note(err.message==='Failed to fetch'?'Connection lost. Please check the server and try again.':err.message);$('#mkStatus')?.scrollIntoView({block:'nearest'})
   }
  }finally{busy=false;host.removeAttribute('aria-busy')}
 }
-let voice,recording=false,interviewActive=false,cancelPrompt,ending=false,pending=false
+let live,voice,writeAfterVoice=false,recording=false,interviewActive=false,cancelPrompt,ending=false,pending=false
 function stopVoice(){
+ live?.close();live=null;writeAfterVoice=false
  cancelPrompt?.();cancelPrompt=null
  voice?.cancel();voice=null;recording=false;ending=false
 }
@@ -300,8 +324,35 @@ function phase(state,label){
  $('#phase').textContent=label
  const orb=$('.aura')
  orb.style.setProperty('--level',0)
+ if(live){
+  orb.disabled=state!=='speaking'
+  orb.setAttribute('aria-label',state==='speaking'?'Interrupt the speaker':label)
+  return
+ }
  orb.disabled=['waiting','thinking'].includes(state)
  orb.setAttribute('aria-label',({speaking:'Skip question and listen',listening:'Send answer',idle:'Tap to speak'})[state]||label)
+}
+function startLive(){
+ note('')
+ const original=data.prompt.trim(),prior=data.turns.length
+ live=liveInterview({draft:data.id,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
+  onQuestion:q=>{
+   data.question=q;$('.voiceRoom h1').textContent=q;$('#heard').textContent='';save()
+  },
+  onTurns:turns=>{
+   if(original)turns[prior+1]=[original,turns[prior+1]].join(' ')
+   data.turns=turns;data.prompt='';$('#heard').textContent=turns.at(-1);save()
+  },
+  onFinish:()=>{
+   live=null
+   if(writeAfterVoice&&data.turns.length<10){writeAfterVoice=false;data.channel='write';save();draw(false);startQuestion();return}
+   locked(endInterview)
+  },
+  onError:message=>{
+   live=null;writeAfterVoice=false;data.channel='write';save();draw(false);note(message)
+  }
+ })
+ live.start()
 }
 function startQuestion(){
  if(data.channel!=='talk'){
@@ -309,8 +360,9 @@ function startQuestion(){
   return
  }
  if(document.hidden)return
+ if(config.realtime)return startLive()
  phase('speaking','Speaking…')
- cancelPrompt=speak(ask(),()=>{cancelPrompt=null;listen()})
+ cancelPrompt=speak(ask(),()=>{cancelPrompt=null;listen()},localClip())
 }
 function listen(){
  if(!$('.voiceRoom')||document.hidden)return
@@ -340,6 +392,7 @@ function listen(){
  voice.start()
 }
 function endInterview(){
+ if(live){live.finish();return}
  if(voice&&(voice.heard()||voice.processing())){
   ending=true;voice.stop();return
  }
@@ -432,7 +485,15 @@ async function send(finish=false){
   }
   result=await request('studio',payload)
  }catch(error){
-  if(seq===epoch&&!edit){data.channel='write';draw(false)}
+  if(seq===epoch&&!edit){
+   data.channel='write'
+   // A completed realtime session may already have reached the five-answer
+   // limit. Put the final answer back into the composer so retry still fits.
+   if(!message&&data.turns.length>=10){
+    const [q,a]=data.turns.splice(-2);data.question=q;data.prompt=a
+   }
+   save();draw(false)
+  }
   throw error
  }finally{
   pending=false
@@ -486,12 +547,19 @@ async function act(action){
  if(a==='choose'){
   data.channel=k;save();draw(false);$('[data-act="choose:'+k+'"]').focus({preventScroll:true});return
  }
- if(a==='begin'){interviewActive=true;draw();startQuestion();return}
+ if(a==='begin'){
+  interviewActive=true;draw()
+  if(data.turns.length>=10)return send(true)
+  startQuestion();return
+ }
  if(a==='switch'){
+  if(live){writeAfterVoice=true;live.finish();return}
   data.channel=data.channel==='talk'?'write':'talk';save();draw(false);startQuestion();return
  }
  if(a==='finish')return endInterview()
  if(a==='orb'){
+  if(live)return live.interrupt()
+  if(config.realtime)return startLive()
   if(voice)return voice.stop()
   cancelPrompt?.();cancelPrompt=null;listen();return
  }
@@ -558,7 +626,7 @@ host.addEventListener('change',e=>{
 })
 addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden&&$('.voiceRoom')&&(voice||cancelPrompt)){
+ if(document.hidden&&$('.voiceRoom')&&(voice||cancelPrompt||live)){
   stopVoice();phase('idle','Paused · Tap to speak')
  }
 })

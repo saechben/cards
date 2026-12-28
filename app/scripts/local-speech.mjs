@@ -4,11 +4,13 @@ import {createInterface} from 'node:readline'
 
 // Only the loopback dev server imports this file. Keep model weights outside Git.
 export function localSpeech(){
- const python=process.env.DEARLY_WHISPER_PYTHON||'/opt/homebrew/opt/openai-whisper/libexec/bin/python'
- if(!existsSync(python)||!existsSync('.openai/base.pt'))return
+ const runtime='.openai/runtime/bin/python'
+ const fast=existsSync(runtime)&&['encoder.int8.onnx','decoder.int8.onnx','tokens.txt'].every(file=>existsSync('.openai/sherpa-onnx-whisper-base/base-'+file))
+ const python=fast?runtime:process.env.DEARLY_WHISPER_PYTHON||'/opt/homebrew/opt/openai-whisper/libexec/bin/python'
+ if(!existsSync(python)||(!fast&&!existsSync('.openai/base.pt')))return
  let worker,pending
  function boot(){
-  const p=spawn(python,['-u','scripts/local-speech.py'],{stdio:['pipe','pipe','inherit']})
+  const p=spawn(python,['-u','scripts/local-speech.py',...(fast?['--fast']:[])],{stdio:['pipe','pipe','inherit']})
   worker=p
   function fail(){
    if(worker!==p)return
@@ -26,6 +28,7 @@ export function localSpeech(){
    pending=null
   })
  }
+ if(fast)boot()
  return async(blob,language)=>{
   const audio=Buffer.from(await blob.arrayBuffer()).toString('base64')
   if(pending)throw Object.assign(Error('Please finish the previous recording first.'),{status:429})

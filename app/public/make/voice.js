@@ -34,7 +34,7 @@ export function dictation({service,draft,automatic=false,onText,onState,onError,
     last=Date.now();speech++
     if(speech>=4)heard=true
    }
-   if(heard&&Date.now()-last>1650&&recorder.state==='recording')stop()
+   if(heard&&Date.now()-last>950&&recorder.state==='recording')stop()
   },55)
  }
  async function start(){
@@ -64,7 +64,7 @@ export function dictation({service,draft,automatic=false,onText,onState,onError,
       const r=await res.json()
       if(!res.ok)return fail(r.error)
       finish(r.text)
-     }catch{fail('Couldn’t transcribe that. Tap to try again or switch to writing.')}
+     }catch{fail(service==='local'?'Can’t reach the local speech server. Restart the preview, then try again.':'Couldn’t transcribe that. Tap to try again or switch to writing.')}
     }
     stop=()=>{
      if(recorder.state==='recording'){
@@ -92,7 +92,20 @@ export function dictation({service,draft,automatic=false,onText,onState,onError,
 
 // Speak the question before opening the microphone. Keep the written question
 // available even when the OS has no matching voice or audio is blocked.
-export function speak(question,ready){
+export function speak(question,ready,clip){
+ if(clip){
+  const audio=new Audio('/local-voice/'+clip+'.wav')
+  let stopped=false,cancelFallback
+  const stop=()=>{stopped=true;audio.pause();cancelFallback?.()}
+  function fallback(){
+   if(stopped||cancelFallback)return
+   cancelFallback=speak(question,ready)
+  }
+  audio.onended=()=>{if(!stopped){stopped=true;ready()}}
+  audio.onerror=fallback
+  audio.play().catch(fallback)
+  return stop
+ }
  let ended=false,timer,utterance
  const synth=window.speechSynthesis
  function finish(){
