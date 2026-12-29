@@ -7,6 +7,32 @@ const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" st
 
 export const isWalkthrough=config=>config?.public===true&&config.service==='walkthrough'
 
+// Counts are advisory. A stale tab must never block a new draft or an edit.
+function validUsage(value){
+ return typeof value?.resetAt==='number'&&new Date(value.resetAt)>Date.now()&&
+  [value.cards,value.voice].every(item=>Number.isSafeInteger(item?.remaining)&&Number.isSafeInteger(item.limit)&&item.remaining>=0&&item.remaining<=item.limit)
+}
+export function accountUsage(){
+ if(config?.public&&config.account&&validUsage(config.usage))return config.usage
+}
+export function resetLabel(usage){
+ return 'Daily reset at '+new Date(usage.resetAt).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})+' local time.'
+}
+function usagePanel(){
+ const usage=accountUsage()
+ if(!usage)return ''
+ const row=(label,item)=>'<div><dt>'+label+'</dt><dd>'+item.remaining+' of '+item.limit+'</dd></div>'
+ return '<div><b>Remaining today</b><span>'+resetLabel(usage)+'</span></div><dl>'+
+  row('New AI card drafts',usage.cards)+row('Live voice sessions <span>(5 min each)</span>',usage.voice)+'</dl>'
+}
+export function updateUsage(next){
+ if(!config?.public||!config.account||!validUsage(next))return
+ config.usage=next
+ const panel=activeDialog?.querySelector('.accountUsage')
+ if(panel)panel.innerHTML=usagePanel()
+ return next
+}
+
 export function loginURL(){
  const route=location.hash
  // A recipient's secret card URL must never be included in an OAuth request.
@@ -57,6 +83,7 @@ function showAccount(failed=false){
  dialog.innerHTML='<button class="accountClose" type="button" aria-label="Close dialog" autofocus>×</button>'+
   (owner?
    '<h2 id="accountHeading">'+(privatePreview?'Private <em>preview.</em>':'My <em>cards.</em>')+'</h2><p class="accountIdentity"></p>'+
+   '<div class="accountUsage" aria-live="polite">'+usagePanel()+'</div>'+
    (privatePreview?'':'<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>')+
    '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
    '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+

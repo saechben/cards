@@ -1,0 +1,75 @@
+import {storefront} from './storefront.js'
+
+// The first limit is per verified account, the second is for the entire site.
+// Card slots count completed drafts. The other counters include failed calls
+// and provider retries because they can still be billable.
+const budgets={
+ cards:[2,8],composition:[12,40],conversation:[30,150],realtime:[2,8],transcription:[8,32]
+}
+const messages={
+ cards:'You’ve used today’s new cards. You can still edit an existing card.',
+ composition:'You’ve reached today’s writing limit. Your draft is saved.',
+ conversation:'You’ve reached today’s chat limit. You can finish with the answers you have.',
+ realtime:'You’ve used today’s voice interviews. You can still write your answers.',
+ transcription:'You’ve used today’s voice notes. Please type the change instead.'
+}
+const today=()=>new Date().toISOString().slice(0,10)
+const reset=date=>Date.parse(date+'T00:00:00Z')+86400000
+const sql=(env,query,...args)=>env.DB.prepare(query).bind(...args)
+const total='public-total'
+
+export async function reserve(env,owner,draft,kind,limit,message='You’ve reached the limit for this card.',resetAt){
+ const record=await sql(env,`INSERT INTO creator_budget (owner,draft,kind,calls,touched) VALUES(?,?,?,1,?)
+ ON CONFLICT(owner,draft,kind) DO UPDATE SET calls=calls+1,touched=excluded.touched WHERE calls<? RETURNING calls`,
+ owner,draft,kind,Date.now(),limit).first()
+ if(!record)throw Object.assign(Error(message),{status:429,resetAt})
+ return record.calls
+}
+export function release(env,owner,draft,kind){
+ return sql(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=? AND calls>0',
+  owner,draft,kind).run()
+}
+async function reserveDaily(env,owner,kind,date){
+ const [personal,global]=budgets[kind]
+ await reserve(env,owner,date,kind,personal,messages[kind],reset(date))
+ try{
+  await reserve(env,total,date,kind,global,'The studio has reached its daily limit. Your draft is saved.',reset(date))
+ }catch(error){
+  await release(env,owner,date,kind)
+  throw error
+ }
+}
+export async function chargeAI(env,owner,kind){
+ const date=today()
+ // Don’t start a paid interview for a card we already know cannot be written.
+ // The final reservation is still atomic even if two devices saw a free slot.
+ if(storefront(env)&&(kind==='conversation'||kind==='realtime')){
+  const row=await sql(env,`SELECT owner FROM creator_budget WHERE draft=? AND kind='cards'
+   AND ((owner=? AND calls>=?) OR (owner=? AND calls>=?)) LIMIT 1`,
+   date,owner,budgets.cards[0],total,budgets.cards[1]).first()
+  if(row)throw Object.assign(Error(row.owner===total?'The studio has reached its daily limit. Your draft is saved.':messages.cards),{status:429,resetAt:reset(date)})
+ }
+ await reserve(env,owner,date,'daily',50,'You’ve reached today’s studio limit. Your draft is saved.',reset(date))
+ if(storefront(env))await reserveDaily(env,owner,kind,date)
+}
+export async function reserveCard(env,owner){
+ const date=today()
+ await reserveDaily(env,owner,'cards',date)
+ return ()=>Promise.all([release(env,owner,date,'cards'),release(env,total,date,'cards')])
+}
+export async function requireOriginal(env,owner,draft){
+ const record=await sql(env,"SELECT 1 AS ok FROM creator_budget WHERE owner=? AND draft=? AND kind='composed' AND calls>0",owner,draft).first()
+ if(!record)throw Object.assign(Error('Open a card you made with this account before requesting changes.'),{status:409})
+}
+export async function usageLimits(env,owner){
+ if(!owner||!storefront(env))return undefined
+ const date=today()
+ const {results}=await sql(env,`SELECT kind,calls FROM creator_budget
+  WHERE owner=? AND draft=? AND kind IN ('cards','realtime')`,owner,date).all()
+ function balance(kind){
+  const limit=budgets[kind][0]
+  const used=results.find(row=>row.kind===kind)?.calls??0
+  return {limit,remaining:Math.max(0,limit-used)}
+ }
+ return {cards:balance('cards'),voice:balance('realtime'),resetAt:reset(date)}
+}

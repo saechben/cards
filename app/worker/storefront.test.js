@@ -18,6 +18,7 @@ const card={
 // request guards. Only Google provisioning and outgoing Stripe calls are mocked.
 async function setup(){
  const env=Object.assign(services(),{
+  VOICE_CUTOFF:{create:async()=>({id:'test'})},
   APP_ORIGIN:origin,DEARLY_MODE:'public',SAMPLES:{get:async()=>null},
   GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'fixture-google-secret',
   OPENAI_API_KEY:'fixture-openai-secret',STRIPE_MODE:'test',
@@ -290,7 +291,7 @@ test('invited creators can use voice and the writer before connecting Stripe',as
  const calls=[]
  t.mock.method(globalThis,'fetch',async(url,{body})=>{
   calls.push(url)
-  if(url.endsWith('/realtime/calls'))return new Response(offer)
+  if(url.endsWith('/realtime/calls'))return new Response(offer,{headers:{Location:'/v1/realtime/calls/rtc_u1_test'}})
   return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({name:'',sign:'',albums:[],question:'Who is it for?'})}]}]})
  })
  const voice=await post('realtime',{draft,offer},user)
@@ -300,4 +301,111 @@ test('invited creators can use voice and the writer before connecting Stripe',as
  assert.equal(studio.status,200)
  assert.equal((await studio.json()).question,'Who is it for?')
  assert.deepEqual(calls,['https://api.openai.com/v1/realtime/calls','https://api.openai.com/v1/responses'])
+})
+
+const sampleRecord={name:'N',sign:'T',question:'',language:'en',theme:'pine',title:'Picnic',hello:'Dear N,',letter:'I ate three.',albums:[],coverPhoto:0,finale:''}
+const responseFor=record=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(record)}]}]})
+const requestDraft=()=>({draft:uuid(),messages:['A picnic for N.'],ratios:[],finish:true})
+
+test('card allowance is shared across tabs and drafts, and edits stay available',async t=>{
+ const {env,post,signIn,config}=await setup()
+ env.DEARLY_MODE='walkthrough'
+ const a=await signIn('alice'),secondTab=await signIn('alice'),b=await signIn('bob')
+ const external=t.mock.method(globalThis,'fetch',async()=>responseFor(sampleRecord))
+ const drafts=[requestDraft(),requestDraft(),requestDraft()]
+ const replies=await Promise.all(drafts.map((d,i)=>post('studio',d,i===1?secondTab:a)))
+ assert.deepEqual(replies.map(r=>r.status).sort(),[200,200,429])
+ const blocked=replies.find(r=>r.status===429)
+ assert.ok(Number(blocked.headers.get('Retry-After'))>0)
+ assert.equal((await blocked.json()).usage.cards.remaining,0)
+ assert.equal(external.mock.callCount(),2)
+ const interview={...requestDraft(),finish:false,interview:true,messages:['Who is this for?','Emma']}
+ assert.equal((await post('studio',interview,a)).status,429)
+ assert.equal((await post('realtime',{draft:uuid(),offer:'v=0\r\nm=audio 9'},a)).status,429)
+ assert.equal(external.mock.callCount(),2)
+ const i=replies.findIndex(r=>r.status===200),current=await replies[i].json()
+ const revise={...drafts[i],messages:['Make it shorter'],current}
+ assert.equal((await post('studio',{...revise,draft:uuid()},a)).status,409)
+ assert.equal((await post('studio',revise,b)).status,409)
+ assert.equal(external.mock.callCount(),2)
+ for(const n of [2,1,0]){
+  const edited=await post('studio',revise,a)
+  assert.equal(edited.status,200)
+  const data=await edited.json()
+  assert.equal(data.remaining,n)
+  assert.equal(data.usageLimits.cards.remaining,0)
+ }
+ assert.equal((await post('studio',revise,a)).status,429)
+ assert.equal((await config(a.cookie)).usage.cards.remaining,0)
+ assert.equal((await config(b.cookie)).usage.cards.remaining,2)
+ assert.equal((await post('studio',requestDraft(),b)).status,200)
+ env.DEARLY_MODE='public'
+ assert.equal((await config()).usage,undefined)
+})
+
+test('failed writing releases a draft slot but still counts its provider attempt',async t=>{
+ const {env,post,signIn,config}=await setup()
+ const user=await signIn('lou'),draft=requestDraft()
+ let fail=true
+ t.mock.method(globalThis,'fetch',async()=>fail?new Response(null,{status:503}):responseFor(sampleRecord))
+ assert.equal((await post('studio',draft,user)).status,502)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,2)
+ fail=false
+ assert.equal((await post('studio',draft,user)).status,200)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,1)
+ const used=await sql(env,"SELECT calls FROM creator_budget WHERE owner=? AND kind='composition'",user['X-Dearly-Account']).first()
+ assert.equal(used.calls,2)
+})
+
+test('site-wide quota holds across accounts and resets at midnight UTC',async t=>{
+ const {env,post,signIn,config}=await setup()
+ const users=await Promise.all(['a','b','c','d','e'].map(signIn))
+ const external=t.mock.method(globalThis,'fetch',async()=>responseFor(sampleRecord))
+ for(const user of users.slice(0,4))for(let i=0;i<2;i++)assert.equal((await post('studio',requestDraft(),user)).status,200)
+ const last=users.at(-1),denied=await post('studio',requestDraft(),last)
+ assert.equal(denied.status,429)
+ assert.match((await denied.json()).error,/studio has reached/)
+ assert.equal(external.mock.callCount(),8)
+ assert.equal((await config(last.cookie)).usage.cards.remaining,2)
+ const summary=(await config(users[0].cookie)).usage
+ assert.equal(new Date(summary.resetAt).toISOString().slice(11),'00:00:00.000Z')
+ const date=new Date().toISOString().slice(0,10)
+ await sql(env,"UPDATE creator_budget SET draft='2000-01-01' WHERE draft=?",date).run()
+ assert.equal((await config(users[0].cookie)).usage.cards.remaining,2)
+ assert.equal((await post('studio',requestDraft(),users[0])).status,200)
+})
+
+test('the creator throttle, AI pause and text cap act before provider calls without blocking sign-in',async t=>{
+ const {env,post,signIn,config}=await setup()
+ const user=await signIn('lou')
+ const external=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected')})
+ env.CREATOR_LIMITER={limit:async({key})=>{assert.equal(key,user['X-Dearly-Account']);return {success:false}}}
+ for(const path of ['voice','studio','realtime']){
+  const denied=await post(path,{},user)
+  assert.equal(denied.status,429)
+  assert.ok(Number(denied.headers.get('Retry-After'))<=60)
+ }
+ assert.equal((await post('orders',{},user)).status,200)
+ delete env.CREATOR_LIMITER
+ assert.equal((await post('studio',{...requestDraft(),interview:true,messages:Array(14).fill('a'.repeat(2000))},user)).status,422)
+ env.PAUSE_AI='yes'
+ assert.equal((await post('studio',requestDraft(),user)).status,503)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,2)
+ assert.equal(external.mock.callCount(),0)
+})
+
+test('two voice sessions per account regardless of draft, text remains usable',async t=>{
+ const {post,signIn,config}=await setup()
+ const user=await signIn('lou')
+ const offer='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+ const external=t.mock.method(globalThis,'fetch',async url=>url.endsWith('calls')?
+  new Response(offer,{headers:{Location:'/v1/realtime/calls/rtc_voice_test'}}):responseFor(sampleRecord))
+ for(const n of [1,0]){
+  const reply=await post('realtime',{draft:uuid(),offer},user)
+  assert.equal((await reply.json()).usageLimits.voice.remaining,n)
+ }
+ assert.equal((await post('realtime',{draft:uuid(),offer},user)).status,429)
+ assert.equal((await config(user.cookie)).usage.voice.remaining,0)
+ assert.equal(external.mock.callCount(),2)
+ assert.equal((await post('studio',requestDraft(),user)).status,200)
 })

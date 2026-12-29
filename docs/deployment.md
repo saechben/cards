@@ -94,8 +94,26 @@ Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostn
 - Create a synthetic card by text and voice. Try pausing mid-thought, declining photo analysis, restoring a crop and applying three edits. Confirm that preview and approved content agree.
 - Run a Stripe test checkout, cancel and retry, then complete a payment. Confirm receipt settings and webhook deliveries in Stripe. Close the browser before a second payment returns and recover the paid order on another device. Replaying a successful event must preserve one delivery link.
 - Open a paid link in a signed-out browser and test the HTML download offline. Test manual deletion, full refund, expiry and failed payment. Confirm guest delivery never exposes draft or interview fields.
-- Verify that the gallery is complete and the correct seller contact is displayed. Use the provider dashboards for errors, billing alerts, disputes, webhook retries and usage. Application quotas limit requests, not actual money spent. The initial limits are 50 AI attempts per customer per UTC day, with separate public daily limits of 100 compositions, 30 voice sessions, 100 transcriptions and 500 text turns. Reassess after observing costs.
+- Verify that the gallery is complete and the correct seller contact is displayed. Use the provider dashboards for errors, billing alerts, disputes, webhook retries and usage.
 - The scheduled job runs every 15 minutes. Check D1 and R2 cleanup for expired cards, sessions and checkout data. Record financial information separately in the payment system. Card history expires and is not an accounting ledger.
+
+### AI cost and sign-in controls
+
+In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits use the verified Google identity across devices. The UI shows new card and voice allowances with the reset time in the browser’s local timezone.
+
+| Daily operation | Per account | Across all accounts |
+| --- | ---: | ---: |
+| New cards | 2 | 8 |
+| Writer attempts including edits and corrections | 12 | 40 |
+| Text interview turns | 30 | 150 |
+| Voice sessions | 2 | 8 |
+| Dictated notes | 8 | 32 |
+
+The combined account ceiling is 50 AI attempts per day. Each card allows three successful changes. A question, failure or layout preview releases its new card reservation. Provider attempts still count. A change requires a prior completed draft for the same account. Existing edits remain available when new card slots run out, subject to the writer attempt ceiling. The site also bounds interview and revision context to 24,000 serialized characters.
+
+Cloudflare rate limit bindings slow short bursts, with 15 sign-in or callback requests per minute per source IP and 12 AI requests per minute per account. Those counters are approximate and local to each Cloudflare location. D1 enforces the daily totals independently. For live audio the browser closes after five minutes. A separate Workflow uses the provider’s call ID to request hangup after 315 seconds, allowing for setup. Check the `dearmemori-voice-cutoff` workflow for failures. Its payload is limited to the call ID.
+
+Set the Worker secret `PAUSE_AI=yes` to stop new creator calls without disabling sign-out, customer order lookup or delivery. This does not cancel requests already underway. Set the project key’s spending limit and alerts separately. A request count is not a currency cap. Verify key permissions for Responses, Audio, Realtime and model listing, and rotate before expiry.
 
 ### Activate or pause sales
 

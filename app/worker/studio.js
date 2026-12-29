@@ -55,6 +55,8 @@ const plain=(s,n)=>typeof s==='string'&&s.length<=n&&!/<[^>]*>/.test(s)
 export function prepareStudio(body){
  const {messages,ratios,current,focus}=body
  const interview=body.interview===true&&!current
+ // Bound the text budget independently of the JPEG preview allowance.
+ requireInput(JSON.stringify([messages,body.context]).length<=24000,'Please shorten the interview before continuing.')
  requireInput(Array.isArray(messages)&&messages.length>=1&&messages.length<=(interview?120:3)&&(!interview||messages.length%2===0)&&messages.every(s=>plain(s,2200)&&s.trim()))
  requireInput(Array.isArray(ratios)&&ratios.length<=12&&ratios.every(n=>Number.isFinite(n)&&n>=0&&n<=100))
  const input={messages,interview,previewOnly:body.previewOnly===true,canAsk:!current&&!body.finish&&(interview||messages.length===1),photos:ratios.map((widthOverHeight,i)=>({number:i+1,widthOverHeight}))}

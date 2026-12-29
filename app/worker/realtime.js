@@ -1,8 +1,13 @@
 import {providerFetch} from './provider-fetch.js'
 import {conversationRules} from './interview.js'
+import {hangUpVoice,voiceCallId} from './voice-cutoff.js'
 // The server exchanges SDP only. Live audio flows directly between the browser
 // and OpenAI. The permanent credential is never sent to the browser.
 export async function connectVoice(env,sdp,safetyId){
+ const cutoff=env.VOICE_CUTOFF!==undefined||['public','walkthrough'].includes(env.DEARLY_MODE)
+ const failed=message=>Object.assign(Error(message),{status:502})
+ const unavailable='The voice connection couldn’t be established.'
+ if(cutoff&&typeof env.VOICE_CUTOFF?.create!=='function')throw failed(unavailable)
  const session={
   type:'realtime',model:'gpt-realtime-1.5',output_modalities:['audio'],
   audio:{
@@ -23,13 +28,23 @@ Speak like a relaxed friend. If interrupted, listen. Call wait_for_user without 
  }
  const body=new FormData()
  body.set('sdp',sdp);body.set('session',JSON.stringify(session))
- const failed=message=>Object.assign(Error(message),{status:502})
  const response=await providerFetch('https://api.openai.com/v1/realtime/calls',{
   method:'POST',body,signal:AbortSignal.timeout(15000),
   headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'OpenAI-Safety-Identifier':safetyId}
  }).catch(()=>{throw failed('Couldn’t reach OpenAI Voice. Try again or keep writing.')})
  if(!response.ok)throw failed(response.status===429?'OpenAI Voice has reached its usage limit. You can continue in writing.':'OpenAI couldn’t start a voice session. Try again or continue in writing.')
- const answer=await response.text()
- if(!answer.startsWith('v=0'))throw failed('The voice connection couldn’t be established.')
- return {answer}
+ const callId=cutoff?voiceCallId(response.headers.get('Location')):null
+ if(cutoff&&!callId)throw failed(unavailable)
+ try{
+  const answer=await response.text()
+  if(!answer.startsWith('v=0'))throw failed(unavailable)
+  if(callId){
+   const instance=await env.VOICE_CUTOFF.create({params:{callId}})
+   if(!instance?.id)throw failed(unavailable)
+  }
+  return {answer}
+ }catch{
+  if(callId)await hangUpVoice(env,callId).catch(()=>{})
+  throw failed(unavailable)
+ }
 }

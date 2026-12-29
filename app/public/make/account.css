@@ -9,6 +9,15 @@
 .accountSheet h2{font-size:clamp(42px,8vw,60px);padding-right:18px;text-wrap:balance}
 .accountSheet p{margin:18px 0 24px;font:16px/1.5 DM,sans-serif;max-width:none;text-wrap:pretty}
 .accountSheet .accountIdentity{margin:8px 0 20px;font-size:14px;overflow-wrap:anywhere}
+.accountUsage:empty{display:none}
+.accountUsage{margin:0 0 20px;font:14px/1.45 DM,sans-serif;text-align:left}
+.accountUsage div{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.accountUsage>div{flex-wrap:wrap;margin-bottom:8px}
+.accountUsage span{font-size:13px;color:var(--gray)}
+.accountUsage dl,.accountUsage dd{margin:0}
+.accountUsage dl div+div{margin-top:4px}
+.accountUsage dd{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+.workshop .draftNotice{margin:-12px auto 24px;color:#823026;text-wrap:balance}
 .accountSheet .accountAlert{color:var(--red);font-size:14px;margin:12px 0 0}
 .accountClose{position:absolute;top:8px;right:8px;width:44px;height:44px;font-size:28px}
 .accountLogin{display:inline-flex;align-items:center;min-height:44px;max-width:100%;border-radius:24px;vertical-align:middle}

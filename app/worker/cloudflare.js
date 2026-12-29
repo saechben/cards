@@ -26,6 +26,17 @@ function harden(response){
  return result
 }
 const unavailable=()=>Response.json({error:'Please try again in a moment.'},{status:503,headers:{'Cache-Control':'no-store'}})
+async function limitSignIn(request,env){
+ if(!env.AUTH_LIMITER||request.method!=='GET'||!storefront(env))return
+ const {origin,protocol,pathname}=new URL(request.url)
+ if(origin!==env.APP_ORIGIN||protocol!=='https:'||!['/auth/login','/auth/callback'].includes(pathname))return
+ // Both legs of sign-in share a pre-auth allowance. Ignore forwarded headers.
+ const key=request.headers.get('CF-Connecting-IP')||'unknown'
+ const {success}=await env.AUTH_LIMITER.limit({key})
+ if(!success)return new Response('Too many sign-in attempts. Try again in a minute.',{
+  status:429,headers:{'Retry-After':'60','Cache-Control':'private, no-store'}
+ })
+}
 async function route(request,env,ctx){
  if(!storefront(env)){
   const owner=await identify(request,env).catch(()=>null)
@@ -47,13 +58,14 @@ async function route(request,env,ctx){
 export default {
  async fetch(request,env,ctx){
   try{
+   const limited=await limitSignIn(request,env)
    if(env.DEARLY_MODE==='walkthrough'){
-    const response=harden(await walkthrough(request,env,ctx))
+    const response=harden(limited??await walkthrough(request,env,ctx))
     response.headers.set('Cache-Control','private, no-store')
     response.headers.set('X-Robots-Tag','noindex, nofollow')
     return response
    }
-   return harden(await route(request,env,ctx))
+   return harden(limited??await route(request,env,ctx))
   }catch{return unavailable()}
  },
  async scheduled(event,env,ctx){

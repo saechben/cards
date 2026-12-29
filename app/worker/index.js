@@ -1,3 +1,4 @@
+import {chargeAI,reserve,release,reserveCard,requireOriginal,usageLimits} from './budget.js'
 import {providerFetch} from './provider-fetch.js'
 import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
@@ -41,47 +42,39 @@ function validate(c){
  }
  check(c.pages[0].type==='cover'&&c.pages.at(-1).type==='end')
 }
-// Count paid attempts before provider calls across drafts and accounts. These
-// are request ceilings, separate from provider-side spending controls.
-async function chargeAI(env,owner,kind){
- const date=new Date().toISOString().slice(0,10)
- await reserve(env,owner,date,'daily',50)
- if(!storefront(env))return
- const [personal,total]=({realtime:[3,30],composition:[10,100],conversation:[35,500],transcription:[10,100]})[kind]
- await reserve(env,owner,date,kind,personal)
- await reserve(env,'public-total',date,kind,total)
-}
-const errorLimit='You’ve reached the limit for this card.'
-async function reserve(env,owner,draft,kind,limit){
- const record=await database(env,`INSERT INTO creator_budget (owner,draft,kind,calls,touched) VALUES(?,?,?,1,?)
- ON CONFLICT(owner,draft,kind) DO UPDATE SET calls=calls+1,touched=excluded.touched WHERE calls<? RETURNING calls`,
- owner,draft,kind,Date.now(),limit).first()
- check(record,errorLimit,429)
- return record.calls
+// A missing display counter must never discard an already-generated result.
+async function withLimits(env,owner,result){
+ return json({...result,usageLimits:await usageLimits(env,owner).catch(()=>undefined)})
 }
 async function studio(env,owner,body){
  const {draft}=body
  check(isId(draft))
  const input=prepareStudio(body)
+ const online=storefront(env)
+ if(online&&input.current)await requireOriginal(env,owner,draft)
  const kind=input.current?'changes':'first'
  const limit=input.current?3:1
  // Count successful changes separately from paid provider attempts. Reserve
  // before calling so concurrent submissions cannot spend the same last change.
  const count=await reserve(env,owner,draft,kind,limit)
+ let completed=false,refundCard
  try{
   const result=await designStudio(env,input,async kind=>{
    if(kind==='conversation')await reserve(env,owner,draft,'conversation',20)
-   else await reserve(env,owner,draft,'studioCalls',10)
+   else{
+    if(online&&!input.current&&!refundCard)refundCard=await reserveCard(env,owner)
+    await reserve(env,owner,draft,'studioCalls',10)
+   }
    await chargeAI(env,owner,kind==='conversation'?'conversation':'composition')
   })
   if(result.question||result.waiting||result.layoutOnly){
-   await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
    return json(result.layoutOnly?{...result,remaining:3,source:'local'}:result)
   }
-  return json({...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'})
- }catch(error){
-  await database(env,'UPDATE creator_budget SET calls=calls-1 WHERE owner=? AND draft=? AND kind=?',owner,draft,kind).run()
-  throw error
+  if(online&&!input.current)await reserve(env,owner,draft,'composed',1)
+  completed=true
+  return withLimits(env,owner,{...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'})
+ }finally{
+  if(!completed)await Promise.all([release(env,owner,draft,kind),refundCard?.()])
  }
 }
 async function transcribe(request,env,owner,url){
@@ -104,7 +97,7 @@ async function transcribe(request,env,owner,url){
  check(response.ok,'Couldn’t transcribe that. You can try again or type.',502)
  const {text}=await response.json()
  check(str(text,2200)&&text.trim(),'Try a shorter or clearer recording.',422)
- return json({text})
+ return withLimits(env,owner,{text})
 }
 const schema=keys=>({type:'object',additionalProperties:false,required:keys,properties:Object.fromEntries(keys.map(k=>[k,{type:'string'}]))})
 async function assist(env,owner,{draft,kind,brief,revision}){
@@ -148,7 +141,7 @@ async function api(request,env,ctx,url,owner,account){
  if(action==='config'){
   const writer=engine.provider(env)
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
-  return json({public:publicSite,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
+  return json({public:publicSite,usage:await usageLimits(env,owner),account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
@@ -161,6 +154,12 @@ async function api(request,env,ctx,url,owner,account){
    check(request.headers.get('X-Dearly-Account')===owner,'Your signed-in account changed. Please reload.',401)
   }
   check(action!=='assist','Unknown endpoint',404)
+  if(['voice','studio','realtime'].includes(action)){
+   check(env.PAUSE_AI!=='yes','The studio is taking a break. Your draft is saved.',503)
+   if(env.CREATOR_LIMITER&&!(await env.CREATOR_LIMITER.limit({key:owner})).success){
+    throw Object.assign(Error('Please wait a minute before trying again.'),{status:429,resetAt:Date.now()+60000})
+   }
+  }
   if(['voice','studio','realtime','checkout'].includes(action))check(mode!=='disabled','New cards are temporarily unavailable.',503)
  }
  if(action==='voice')return transcribe(request,env,owner,url)
@@ -183,7 +182,7 @@ async function api(request,env,ctx,url,owner,account){
   check(isId(body.draft)&&str(body.offer,40000)&&body.offer.startsWith('v=0')&&body.offer.includes('m=audio'),'Invalid voice offer')
   await reserve(env,owner,body.draft,'realtime',3)
   await chargeAI(env,owner,'realtime')
-  return json(await connectVoice(env,body.offer,await digest(owner)))
+  return withLimits(env,owner,await connectVoice(env,body.offer,await digest(owner)))
  }
  if(action==='studio')return studio(env,owner,body)
  if(action==='assist')return assist(env,owner,body)
@@ -211,5 +210,12 @@ export default {async fetch(request,env,ctx,owner,account){
   const path=url.pathname.slice(1)
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})
- }catch(e){return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)}
+ }catch(e){
+  if(e.status===429){
+   const response=json({error:e.message,usage:await usageLimits(env,owner).catch(()=>undefined)},429)
+   if(e.resetAt)response.headers.set('Retry-After',String(Math.max(1,Math.ceil((e.resetAt-Date.now())/1000))))
+   return response
+  }
+  return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)
+ }
 }}

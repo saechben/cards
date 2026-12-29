@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {services} from '../dev.mjs'
 import worker from './index.js'
+import {connectVoice} from './realtime.js'
+import {runVoiceCutoff} from './voice-cutoff.js'
 import {liveInterview} from '../public/make/realtime.js'
 
 test('only signed-in OpenAI drafts can negotiate audio, with limited sessions and no key in the response',async t=>{
@@ -39,6 +41,98 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
  assert.equal((await connect('owner')).status,429)
  assert.equal(calls,3)
 })
+const callId='rtc_u1_123456'
+const callsURL='https://api.openai.com/v1/realtime/calls'
+const location='/v1/realtime/calls/'+callId
+const answer='v=0\r\nm=audio'
+const envKey={OPENAI_API_KEY:'fake-key'}
+
+test('public and walkthrough voice require a durable cutoff before handing over SDP',async t=>{
+ const scheduled=[]
+ const binding={create:async request=>{scheduled.push(request);return {id:'scheduled'}}}
+ const provider=t.mock.method(globalThis,'fetch',async()=>new Response(answer,{headers:{Location:location}}))
+ for(const mode of ['public','walkthrough']){
+  await assert.rejects(connectVoice({...envKey,DEARLY_MODE:mode},'offer','owner'),{status:502})
+ }
+ assert.equal(provider.mock.callCount(),0)
+ for(const mode of ['public','walkthrough',undefined]){
+  const env={...envKey,DEARLY_MODE:mode,VOICE_CUTOFF:binding}
+  assert.deepEqual(await connectVoice(env,'private offer','private owner'),{answer})
+  assert.deepEqual(scheduled.pop(),{params:{callId}})
+ }
+})
+
+test('missing or unsafe voice locations never schedule or receive credentials',async t=>{
+ const scheduled=[]
+ const env={...envKey,VOICE_CUTOFF:{create:async p=>{scheduled.push(p);return {id:'invalid'}}}}
+ const urls=[]
+ let headers
+ t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return new Response(answer,{headers})})
+ for(const value of [null,callId,'https://evil.test'+location,'https://api.openai.com@evil.test'+location,
+  'http://api.openai.com'+location,location+'/../other',location+'%2Fmore',location+'?key=private',location+'#frag','/v1/realtime/calls/fake']){
+  headers=value?{Location:value}:{}
+  await assert.rejects(connectVoice(env,'offer','owner'),{status:502})
+ }
+ assert.deepEqual(scheduled,[])
+ assert.ok(urls.every(url=>url===callsURL))
+})
+
+test('failed scheduling or invalid SDP triggers immediate hangup and no response data escapes',async t=>{
+ const requests=[]
+ let sdp=answer
+ t.mock.method(globalThis,'fetch',async(url,params)=>{
+  requests.push({url,params})
+  if(url===callsURL)return new Response(sdp,{headers:{Location:'https://api.openai.com'+location}})
+  throw Error('private network error')
+ })
+ let attempts=0
+ const env={...envKey,VOICE_CUTOFF:{create:async()=>{if(++attempts===1)throw Error('private schedule error')}}}
+ for(const value of [answer,answer,'private malformed answer']){
+  sdp=value
+  await assert.rejects(connectVoice(env,'private offer','private owner'),{status:502,message:'The voice connection couldn’t be established.'})
+  const {url,params}=requests[1]
+  assert.equal(requests.length,2)
+  assert.equal(url,callsURL+'/'+callId+'/hangup')
+  assert.equal(params.method,'POST')
+  assert.equal(params.redirect,'manual')
+  assert.equal(params.body,undefined)
+  requests.length=0
+ }
+ assert.equal(attempts,2)
+})
+
+test('voice cutoff sleeps through setup and interview, then retries safely and treats ended calls as complete',async t=>{
+ const requests=[],steps=[]
+ let response
+ t.mock.method(globalThis,'fetch',async(url,params)=>{
+  requests.push({url,params})
+  if(response instanceof Error)throw response
+  return response
+ })
+ const step={
+  sleep:async(name,delay)=>steps.push(delay),
+  do:async(name,options,execute)=>{steps.push(options.retries);return execute()}
+ }
+ const run=id=>runVoiceCutoff(envKey,{payload:{callId:id}},step)
+ await assert.rejects(run('../other'),/Invalid voice cutoff payload/)
+ assert.equal(steps.length,0)
+ assert.equal(requests.length,0)
+ for(response of [new Response(null,{status:204}),new Response(null,{status:404}),new Response(null,{status:410}),
+  Response.json({error:{code:'call_already_ended'}},{status:409})]){
+  assert.equal(await run(callId),true)
+  assert.deepEqual(steps.splice(0),['315 seconds',{limit:3,delay:'2 seconds',backoff:'exponential'}])
+  const {url,params}=requests.pop()
+  assert.equal(url,callsURL+'/'+callId+'/hangup')
+  assert.equal(params.method,'POST')
+  assert.equal(params.redirect,'manual')
+  assert.deepEqual(params.headers,{Authorization:'Bearer fake-key'})
+ }
+ for(response of [new Response('private failure',{status:500}),new Error('private failure'),
+  Response.redirect('https://evil.test'),Response.json({error:{code:'other'}},{status:409})]){
+  await assert.rejects(run(callId),{message:'Could not end the voice call.'})
+ }
+})
+
 function setup(t,waiting=false){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){

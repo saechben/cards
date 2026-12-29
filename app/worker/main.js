@@ -1,4 +1,5 @@
 import {WorkerEntrypoint,WorkflowEntrypoint} from 'cloudflare:workers'
+import {runVoiceCutoff} from './voice-cutoff.js'
 import {checkGeneration,inspectModels} from './readiness.js'
 import {previewRequest} from './preview.js'
 export {default} from './cloudflare.js'
@@ -23,4 +24,8 @@ export class ModelCheck extends WorkflowEntrypoint {
    return {...report,httpStatus:status??0}
   })
  }
+}
+
+export class VoiceCutoff extends WorkflowEntrypoint {
+ async run(event,step){return runVoiceCutoff(this.env,event,step)}
 }

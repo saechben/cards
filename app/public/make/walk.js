@@ -1,4 +1,4 @@
-import {initAccount,accountControls,googleSignIn,isWalkthrough} from './account.js?v=20'
+import {initAccount,accountControls,googleSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=20'
 import {agreement,gate,shopHome,policy} from './shop.js?v=20'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
@@ -66,13 +66,23 @@ async function request(action,value,signal){
  }
  let info
  try{info=await res.json()}catch{throw Error('The service isn’t available. Please try again.')}
+ // A successful studio call may also return model token counts in info.usage.
+ const usage=updateUsage(res.status===429?info.usage:info.usageLimits)
  if(res.status===401&&config?.public){
   if(saveTimer)save()
   stopVoice()
   const n=$('#mkStatus')
   if(n){n.hidden=false;n.innerHTML='Your session has ended. '+googleSignIn()}
  }
- if(!res.ok)throw Object.assign(Error(info.error||'Please try again.'),{status:res.status})
+ if(!res.ok){
+  // A short rate limit can also return 429. Only show the daily reset for a daily cap.
+  const retry=res.headers?.get('Retry-After')
+  const daily=res.status===429&&usage&&(retry?
+   Math.abs(Date.now()+Number(retry)*1000-usage.resetAt)<10000:
+   action==='realtime'?usage.voice.remaining===0:action==='studio'&&!value?.current&&usage.cards.remaining===0)
+  const message=(info.error||'Please try again.')+(daily?' '+resetLabel(usage):'')
+  throw Object.assign(Error(message),{status:res.status})
+ }
  return info
 }
 const savedCards=new Map()
@@ -172,10 +182,17 @@ function lastOrder(){
 }
 const arrow='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12h19m-8-8 8 8-8 8"/></svg>'
 const mic='<svg width="19" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></svg>'
+function limitNotice(){
+ const usage=accountUsage()
+ let hint
+ if(usage?.cards.remaining===0)hint='No new AI card drafts left today. You can still use any remaining edits.'
+ else if(data.step==='chat'&&config.realtime&&usage?.voice.remaining===0)hint='No voice sessions left today. You can still chat by text.'
+ return hint?'<small class="draftNotice">'+hint+'<br>'+resetLabel(usage)+'</small>':''
+}
 function photos(){
  const has=data.photos.length,old=!!data.pages.length
  return '<section class="upload">'+intro('Start with <em>your photos.</em>','Pick up to 12 favourites. We’ll turn them into a card together.')+
- '<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
+ limitNotice()+'<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
  (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="Photo '+(i+1)+'"><button class="cross" aria-label="Remove photo '+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files','+ Add photos','morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">Choose photos '+arrow+'</span><span>or drop them here</span></button>')+
@@ -206,13 +223,16 @@ function interviewEntry(){
    btn('reconnect','Check connection'+arrow)+
    (data.photos.length||data.turns.length?btn('layout','Preview layout only','quiet'):'')+btn('step:photos','Back to photos','link')+'</section>'
  }
+ const usage=accountUsage(),left=usage?.voice.remaining
+ const talk=usage?left+' session'+(left===1?'':'s')+' left today':'Live conversation'
+ const notice=data.channel==='talk'?(usage?'Live AI voice · Up to 5 minutes · Audio streams to OpenAI.':'Live AI voice · Audio streams to OpenAI.'):'Your answers go to '+h(config.writer.name)+'.'
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="Review photos">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
  '<h1>How shall we <em>chat?</em></h1><p>Tell me about them. I’ll use your stories to write a card in your voice.</p>'+
- '<div class="methods" role="group" aria-label="Interview mode">'+(config.realtime?mode('talk',wave,'Talk','Live conversation'):'')+mode('write',pen,'Write','Chat by text')+'</div>'+
+ limitNotice()+'<div class="methods" role="group" aria-label="Interview mode">'+(config.realtime?mode('talk',wave,'Talk',talk):'')+mode('write',pen,'Write','Chat by text')+'</div>'+
  btn('begin',(data.turns.length?'Resume interview':'Start interview')+arrow,'pill begin')+
- '<small class="notice">'+(data.channel==='talk'?'Live AI voice · Audio streams to OpenAI.':'Your answers go to '+h(config.writer.name)+'.')+'</small>'+photoConsent()+
+ '<small class="notice">'+notice+'</small>'+photoConsent()+
  '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>Add a hidden note or gift</summary>'+
  '<label>Under the stamp<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="A little P.S."></label>'+
  '<label>Gift to unwrap<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="Dinner for two"></label><small>These two fields stay out of the conversation.</small></details></section>'
@@ -644,9 +664,9 @@ async function act(action){
  }
  if(a==='reconnect'){
   const seq=epoch
-  const next=await request('config')
+  await configure()
   if(seq!==epoch)return
-  config=next;draw(false)
+  draw(false)
   if(!config.ai)note(['localhost','127.0.0.1'].includes(location.hostname)?
    'Run Connect-OpenAI.command in the app folder, then check again.':
    'Astra is still offline. Try again when the writer is connected.')

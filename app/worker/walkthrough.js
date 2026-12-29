@@ -38,7 +38,10 @@ export async function walkthrough(request,env,ctx){
  if(request.method!=='GET'&&request.headers.get('Origin')!==origin)return reject(403)
  if(gateAssets.has(pathname)&&request.method==='GET')return env.ASSETS.fetch(request)
  const account=await accountFor(request,env)
- if(!account)return pathname==='/'&&request.method==='GET'?invitation():reject(401)
+ if(!account){
+  if(pathname.startsWith('/api/'))return Response.json({error:'Sign in to continue.'},{status:401})
+  return pathname==='/'&&request.method==='GET'?invitation():reject(401)
+ }
  if(pathname.startsWith('/api/')&&!allowedAPIs.has(pathname))return reject(404)
  return app.fetch(request,env,ctx,account.id,account)
 }
