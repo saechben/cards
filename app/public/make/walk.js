@@ -312,17 +312,17 @@ function interviewEntry(){
   '<div class="limitActions">'+btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
   btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</div></section>'
  const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
- const notice=data.channel==='talk'?(usage?t('Live AI voice · Up to 5 minutes · Audio streams to OpenAI.','KI-Gespräch · Bis zu 5 Minuten · Audio wird an OpenAI übertragen.'):t('Live AI voice · Audio streams to OpenAI.','KI-Gespräch · Audio wird an OpenAI übertragen.')):t('Your answers go to ','Deine Antworten gehen an ')+h(config.writer.name)+'.'
+ const voiceNotice=usage?t('Live AI voice · Up to 5 minutes · Audio streams to OpenAI.','KI-Gespräch · Bis zu 5 Minuten · Audio wird an OpenAI übertragen.'):t('Live AI voice · Audio streams to OpenAI.','KI-Gespräch · Audio wird an OpenAI übertragen.')
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="'+t('Review photos','Fotos ansehen')+'">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
  '<h1>'+t('How shall we <em>chat?</em>','Wie möchtest du <em>erzählen?</em>')+'</h1><p>'+t('Tell me about them. I’ll use your stories to write a card in your voice.','Erzähl mir, was euch verbindet. Daraus schreibe ich eine Karte, die nach dir klingt.')+'</p>'+
  limitNotice()+'<div class="methods" role="group" aria-label="'+t('Interview mode','Art des Interviews')+'">'+(config.realtime?mode('talk',wave,t('Talk','Sprechen'),talk):'')+mode('write',pen,t('Write','Schreiben'),t('Chat by text','Im Chat'))+'</div>'+
  btn('begin',(data.turns.length?t('Resume interview','Interview fortsetzen'):t('Start interview','Interview starten'))+arrow,'pill begin')+
- '<small class="notice">'+notice+'</small>'+
+ (data.channel==='talk'?'<small class="notice">'+voiceNotice+'</small>':'')+
  '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>'+t('Add a hidden note or gift','Geheime Nachricht oder Geschenk hinzufügen')+'</summary>'+
  '<label>'+t('Under the stamp','Unter der Briefmarke')+'<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="'+t('A little P.S.','Ein kleines PS')+'"></label>'+
- '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label><small>'+t('These two fields stay out of the conversation.','Diese beiden Felder bleiben außerhalb des Interviews.')+'</small></details></section>'
+ '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label></details></section>'
 }
 function interviewBar(talk){
  return '<div class="interviewBar">'+(config.realtime?btn('switch',talk?pen+t(' Switch to writing',' Zum Chat'):wave+t(' Switch to voice',' Zum Gespräch'),'switchMode'):'')+

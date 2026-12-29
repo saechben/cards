@@ -236,6 +236,17 @@ test('Interview in the Photos menu returns directly to the active chat with edit
  assert.deepEqual(state.requests,[])
 })
 
+test('only voice shows an interview notice and both modes retain the optional extras',async t=>{
+ const {host,click}=await workshop(t)
+ for(const channel of ['write','talk','write']){
+  await click('choose:'+channel)
+  assert.equal(host.innerHTML.includes('class="notice"'),channel==='talk')
+  assert.doesNotMatch(host.innerHTML,/Your answers go to|These two fields stay out/)
+  assert.match(host.innerHTML,/data-field="secret"/)
+  assert.match(host.innerHTML,/data-field="gift"/)
+ }
+})
+
 test('Photos to Interview before starting still offers voice or writing, even with no photos',async t=>{
  install(t,'stories',[{slot:2,id:'ferry'}])
  install(t,'sampleCatalog',Promise.resolve())
