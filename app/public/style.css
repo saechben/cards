@@ -20,7 +20,14 @@ header{position:fixed;inset:0 0 auto;z-index:5;background:var(--paper)}
 nav{position:absolute;left:50%;transform:translateX(-50%);gap:30px;font-size:15px}
 .languages{display:inline-flex;align-items:center;font-size:13px;font-weight:bold}
 .languages span{color:#b4a596}
-.languages a{min-width:32px;text-align:center}
+.languages :is(a,button){min-width:32px;min-height:40px;text-align:center}
+.languages :is(a,button):hover,.languages [aria-current]{color:var(--red)}
+.languages [aria-current]{cursor:default}
+@media(min-width:1091px){
+ .bar nav{position:static;transform:none;flex:1;justify-content:center;padding-left:clamp(16px,5vw,92px)}
+ .bar nav:before{content:'';flex:1}
+ .bar .languages{margin-left:auto;padding-inline:clamp(12px,1.4vw,25px)}
+}
 .languages a[aria-current]:after{display:none}
 nav a,.options button{padding:10px 0;white-space:nowrap;position:relative}
 nav a[aria-current],.options [aria-pressed=true]{color:var(--red);font-weight:bold}

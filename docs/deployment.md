@@ -138,3 +138,15 @@ Set the Worker secret `PAUSE_AI=yes` to stop new creator calls without disabling
 ### Activate or pause sales
 
 After operator approval, set Stripe live credentials and the matching live webhook while sales remain disabled. Set `STRIPE_MODE=live`, verify the final terms, support and payment configuration, and enable `ENABLE_SALES=yes` last. Test orders are separate from live orders. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately. For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.
+
+## Creator feedback
+
+At the end of preview, senders can answer “Would you send this card as it is?” and optionally leave a short comment. This works in the private walkthrough and in public mode. The same-origin endpoint requires a sender session, accepts only the rating, comment, interface language and a random retry key, and uses an independent rate limit. It does not call the writer. Feedback is separate from cards, billing, accounts and reusable designs.
+
+Review responses in the Cloudflare D1 console for `dearly-orders`. The app has no feedback read endpoint. This query shows the latest 50 responses.
+
+```sql
+SELECT datetime(created_at/1000, 'unixepoch') AS utc, language, rating, comment
+FROM creator_feedback
+ORDER BY created_at DESC LIMIT 50;
+```

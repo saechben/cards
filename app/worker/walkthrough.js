@@ -6,7 +6,7 @@ import {googleButton} from '../public/make/google-button.js'
 // No gallery data, account details, scripts or project configuration before sign-in.
 const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal.woff2',
  '/media/dm-sans-400-normal.woff2','/media/instrument-serif-400-italic.woff2'])
-const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/realtime','/api/voice','/api/diagnostic'])
+const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/realtime','/api/voice','/api/diagnostic','/api/feedback'])
 const translate=lang=>(english,german)=>lang==='de'?german:english
 function signIn(env,request){
  const lang=requestLanguage(request),t=translate(lang)

@@ -1,5 +1,5 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
-import {agreement,gate,shopHome,policy} from './shop.js?v=22'
+import {agreement,gate,shopHome,policy} from './shop.js?v=23'
 import {readReply,report,reportStartup} from './recovery.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
@@ -7,6 +7,7 @@ import {liveInterview} from './realtime.js?v=18'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=19'
 import {templatePicker,templateAt,loadTemplates} from './templates.js?v=1'
+import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
 const language=de?'de':'en'
@@ -197,10 +198,16 @@ function move(step){
  if(location.hash===url)draw()
  else location.hash=url
 }
+function languageSwitch(){
+ const button=(lang,name)=>'<button type="button" lang="'+lang+'" aria-label="'+name+'" '+
+  (language===lang?'aria-current="true" disabled':'data-act="language:'+lang+'"')+'>'+lang.toUpperCase()+'</button>'
+ return '<span class="languages" role="group" aria-label="'+t('Language','Sprache')+'">'+
+  button('en','English')+'<span aria-hidden="true">/</span>'+button('de','Deutsch')+'</span>'
+}
 function header(active){
  const steps=flow(),current=steps.indexOf(active)
  return '<div class="makerBar"><a class="logo" href="#story" aria-label="'+t('Dear Memori home','Dear Memori Startseite')+'"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
- (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':accountControls())+'</div>'
+ (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':languageSwitch()+accountControls())+'</div>'
 }
 function lastOrder(){
  if(config.public||config.service==='demo'&&!data.order)return ''
@@ -312,10 +319,10 @@ function preview(){
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,t('Restore full photo ','Ganzes Foto zeigen · ')+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
- checkoutPanel()+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
+ checkoutPanel()+feedbackPanel(data.feedbackSent)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
- if(isWalkthrough(config))return '<small class="terms">'+t('Private preview · Your draft is saved in this browser.','Private Vorschau · Dein Entwurf wird in diesem Browser gespeichert.')+'</small>'
+ if(isWalkthrough(config))return ''
  const test=config.service==='demo',available=config.service==='test'||config.service==='live'
  return '<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
@@ -725,6 +732,13 @@ async function sendDraft(finish,compose){
 }
 async function act(action){
  const [a,k]=action.split(':'),i=Number(k)
+ if(a==='language'&&['de','en'].includes(k)){
+  if(recording||interviewActive||writing)return
+  const seq=epoch
+  if(location.hash.startsWith('#create/')&&meaningful(data)&&!await save())return
+  if(seq===epoch)location.replace('?lang='+k+location.hash)
+  return
+ }
  if(a==='template'&&data.step==='photos'){
   data.template=templateAt(k)
   save()
@@ -855,7 +869,19 @@ function resizeReply(field){
  field.style.height='auto'
  field.style.height=field.scrollHeight+'px'
 }
+host.addEventListener('submit',async e=>{
+ const form=e.target
+ if(!form.matches('.cardFeedback'))return
+ e.preventDefault()
+ if(data.feedbackSent||data.layoutOnly||data.step!=='preview')return
+ const draft=data
+ if(await sendFeedback(form,request)&&data===draft){
+  draft.feedbackSent=true
+  await save()
+ }
+})
 host.addEventListener('input',e=>{
+ if(e.target.form?.matches('.cardFeedback'))delete e.target.form.dataset.retryId
  const field=e.target.dataset.field
  if(!['change','prompt','secret','gift'].includes(field))return
  if($('#mkStatus [data-act]'))note('')

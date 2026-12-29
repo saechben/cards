@@ -59,6 +59,7 @@ async function workshop(t,initial={}){
  // The gallery may still be loading when a sender starts an interview.
  install(t,'scrollTo',()=>{});install(t,'stories',[]);install(t,'sampleCatalog',new Promise(()=>{}))
  const location=new URL('https://preview.test/#create/'+(initial.pages?'preview':'chat'))
+ location.replace=path=>{state.redirect=path}
  install(t,'location',location)
  class Recorder{
   static isTypeSupported(){return true}
@@ -73,7 +74,7 @@ async function workshop(t,initial={}){
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
   state.requests.push(path)
-  if(path==='/api/studio')return state.respond(JSON.parse(options.body))
+  if(path==='/api/studio'||path==='/api/feedback')return state.respond(JSON.parse(options.body))
   throw Error('Unexpected request')
  })
  await import('../public/make/walk.js?test='+id)
@@ -265,4 +266,51 @@ test('editing a saved card automatically frames photos without the old checkbox'
  assert.equal(edit.sharePreviews,undefined)
  assert.ok(!JSON.stringify(edit).includes(original))
  assert.equal(saved().remaining,2)
+})
+
+test('language switch waits for draft storage, retains the card language and stays on the same step',async t=>{
+ const {state,host,click,type,saved}=await workshop(t,{...card,language:'en'})
+ assert.doesNotMatch(host.innerHTML,/Private preview ·/)
+ assert.match(host.innerHTML,/Would you send this card as it is/)
+ assert.match(host.innerHTML,/data-act="language:de"/)
+ type('change','Make it more playful')
+ state.rejectWrites=true
+ await click('language:de')
+ assert.equal(state.redirect,undefined)
+ state.rejectWrites=false
+ await click('language:de')
+ assert.equal(state.redirect,'?lang=de#create/preview')
+ assert.equal(saved().language,'en')
+ assert.deepEqual(saved().pages,card.pages)
+ assert.equal(saved().change,'Make it more playful')
+ assert.deepEqual(state.requests,[])
+})
+
+test('only explicit feedback is sent, and a retry keeps the comment and the same independent receipt',async t=>{
+ const {state,host,saved}=await workshop(t,{...card,secret:'hidden note',turns:['Who?','Someone']})
+ const fields={disabled:false},error={},attempts=[]
+ const form={dataset:{},matches:q=>q==='.cardFeedback',querySelector:q=>q==='fieldset'?fields:error,
+  elements:{rating:{value:'almost'},comment:{value:'  A little more colour  '}}}
+ const submit=()=>host.submit({target:form,preventDefault(){}})
+ state.respond=value=>{
+  attempts.push(value)
+  return attempts.length===1?new Response(null,{status:503}):Response.json({ok:true})
+ }
+ await submit()
+ assert.equal(fields.disabled,false)
+ assert.match(error.textContent,/try again/i)
+ assert.equal(form.elements.comment.value.trim(),'A little more colour')
+ assert.equal(saved().feedbackSent,undefined)
+ await submit()
+ await settle()
+ assert.equal(attempts.length,2)
+ const {id}=attempts[0]
+ assert.ok(id&&id!==saved().id)
+ assert.deepEqual(attempts[0],{id,rating:'almost',comment:'A little more colour',language:'en'})
+ assert.deepEqual(attempts[1],attempts[0])
+ assert.match(form.outerHTML,/Thanks for the feedback/)
+ assert.equal(saved().feedbackSent,true)
+ assert.equal(saved().remaining,3)
+ assert.doesNotMatch(JSON.stringify(saved()),/more colour/)
+ assert.deepEqual(state.requests,['/api/feedback','/api/feedback'])
 })

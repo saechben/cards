@@ -12,6 +12,7 @@ import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
 import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
+import {saveFeedback} from './feedback.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 const isId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)
@@ -160,7 +161,7 @@ async function api(request,env,ctx,url,owner,account){
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
- if(!env.BUCKET&&!['assist','studio','voice','realtime','diagnostic'].includes(action))check(false,'Card storage is unavailable.',503)
+ if(!env.BUCKET&&!['assist','studio','voice','realtime','diagnostic','feedback'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
  if(publicSite){
@@ -177,6 +178,18 @@ async function api(request,env,ctx,url,owner,account){
    }
   }
   if(['voice','studio','realtime','checkout'].includes(action))check(mode!=='disabled','New cards are temporarily unavailable.',503)
+ }
+ if(action==='feedback'){
+  check(owner,'Sign in to continue.',401)
+  check(request.headers.get('Origin')===url.origin,'Invalid origin',403)
+  check(request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()==='application/json','Use JSON',415)
+  if(publicSite)check(env.CREATOR_LIMITER,'Feedback is temporarily unavailable.',503)
+  if(env.CREATOR_LIMITER&&(await env.CREATOR_LIMITER.limit({key:'feedback:'+owner})).success!==true){
+   const response=json({error:'Please wait a minute before trying again.'},429)
+   response.headers.set('Retry-After','60')
+   return response
+  }
+  return json(await saveFeedback(env,parse(await read(request,4096))))
  }
  if(action==='voice'){track(request,'transcription');return transcribe(request,env,owner,url)}
  check(request.headers.get('content-type')?.startsWith('application/json'),'Invalid request',403)

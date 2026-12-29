@@ -47,3 +47,18 @@ test('German gallery translates controls and tags while preserving the original 
  assert.equal(info.children[1].textContent,story.title)
  assert.equal(actions.children[1].textContent,'Karte öffnen')
 })
+
+test('a language link overrides a remembered choice, then browser preferences and English fallback',()=>{
+ function chosen(languages,search='',cookie=''){
+  const document={documentElement:{},cookie}
+  runInNewContext(source('language.js'),{document,location:{search,protocol:'https:'},navigator:{languages},URLSearchParams})
+  return [document.documentElement.lang,document.cookie]
+ }
+ assert.equal(chosen(['fr-CH','de-CH','en'])[0],'de')
+ assert.equal(chosen(['en-GB','de-DE'])[0],'en')
+ assert.equal(chosen(['es-ES'])[0],'en')
+ assert.equal(chosen(['de'],'','dm-lang=en')[0],'en')
+ const [lang,cookie]=chosen(['de'],'?lang=en','dm-lang=de')
+ assert.equal(lang,'en')
+ assert.match(cookie,/^dm-lang=en;.*Secure$/)
+})

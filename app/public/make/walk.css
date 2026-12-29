@@ -7,6 +7,16 @@
 .makerBar .logo{font-size:34px}
 .exit,.stepNav{font-size:15px}
 .makerBar .exit{display:inline-flex;align-items:center;gap:7px;min-height:44px;color:var(--gray);font-weight:500;transition:color .18s}
+.makerBar:not(:has(.stepNav)) .languages{margin-left:auto}
+@media(min-width:851px) and (max-width:1000px){
+ .makerBar:has(.languages) .accountButton span{display:none}
+ .makerBar:has(.languages) .logo{font-size:29px}
+ .makerBar:has(.languages){gap:7px;width:94%}
+}
+@media(max-width:850px){
+ .makerBar:has(.languages) .stepNav{width:calc(100% - 88px);gap:8px}
+ .makerBar:has(.stepNav) .languages{order:4;margin-left:auto}
+}
 .exit svg{width:18px;height:18px}
 .makerBar .exit:hover,.makerBar .exit:focus-visible{color:var(--red)}
 .stepNav{position:static;transform:none;width:auto;gap:clamp(14px,2.1vw,36px);color:var(--gray);margin-right:5vw}
@@ -240,4 +250,26 @@ html[lang=de] .workshop h1{text-wrap:balance}
  html[lang=de] .endInterview{padding:0 12px}
  html[lang=de] .composeBar .pill{padding:0 14px;font-size:14px}
  html[lang=de] .composeBar{gap:5px}
+}
+
+/* An optional note to the creators, separate from the card and its edits. */
+.cardFeedback,.feedbackThanks{border-top:1px dashed var(--stroke);margin-top:20px;padding-top:18px}
+.cardFeedback fieldset,.cardFeedback legend{padding:0;margin:0;border:0;min-width:0}
+.cardFeedback legend,.feedbackThanks{font:700 16px/1.35 DM,sans-serif}
+.feedbackOptions,.feedbackThanks,.feedbackOptions span{display:flex;align-items:center;gap:8px}
+.feedbackOptions{margin-top:12px;flex-wrap:wrap}
+.feedbackOptions label{position:relative;cursor:pointer}
+.feedbackOptions input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.feedbackOptions span{font-size:14px;font-weight:600;min-height:42px;padding:0 15px;border:1px solid var(--stroke);border-radius:24px;transition:background .15s,border-color .15s}
+.feedbackOptions svg,.feedbackThanks svg{width:20px;height:20px}
+.feedbackOptions label:hover span,.feedbackOptions input:checked+span{color:var(--red);background:#ffede4;border-color:#cc7664}
+.feedbackOptions input:focus-visible+span{outline:2px solid #3459a3;outline-offset:3px}
+.cardFeedback:not(:has(input:checked)) .feedbackDetails,.cardFeedback small:empty{display:none}
+.cardFeedback .mkField{font-size:14px;margin-bottom:0}
+.cardFeedback .mkField textarea{font-size:16px;min-height:72px}
+.cardFeedback .minor{margin-top:12px;font-size:14px;min-height:42px;padding-inline:18px}
+.feedbackThanks svg,.cardFeedback [role=alert]{color:var(--red)}
+@media(max-width:420px),(min-width:851px) and (max-width:980px){
+ .feedbackOptions span{padding:0 10px;gap:5px}
+ .feedbackOptions{gap:6px}
 }

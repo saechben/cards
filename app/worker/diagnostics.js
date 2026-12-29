@@ -1,7 +1,7 @@
 // Only fixed labels and numeric measurements belong in application logs.
 // In particular, do not log a Request, URL, exception or provider response.
 const routes=new Set(['/', '/auth/preview','/auth/login','/auth/logout','/auth/callback',
- '/api/config','/api/templates','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
+ '/api/config','/api/templates','/api/feedback','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
  '/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
 const clientEvents=new Set(['runtime','promise','storage','photo','voice','dictation',
  'chat','generate','edit','reader','network','voice_startup'])

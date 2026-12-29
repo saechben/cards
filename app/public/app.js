@@ -205,6 +205,7 @@ function route(){
  }
  if(['#words','#photo','#letter'].includes(location.hash))history.replaceState(null,'','#story')
  const onShelf=location.hash==='#gallery'
+ for(const a of all('header .languages a'))a.href='?lang='+a.lang+(onShelf||location.hash==='#films'?location.hash:'')
  films=location.hash==='#films'
  mode=films?'films':'story'
  document.body.dataset.mode=mode
