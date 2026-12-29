@@ -18,7 +18,22 @@ test('private studio binding exposes only generation and model readiness, and is
   assert.equal(params.headers.Authorization,'Bearer fake')
   return Response.json({data:['gpt-6-luna','gpt-6.3-astra','gpt-realtime-1.5','unrelated'].map(id=>({id}))})
  })
- assert.deepEqual(await (await call('/ready')).json(),{configured:true,status:200,chat:true,writer:true,voice:true})
+ assert.deepEqual(await (await call('/ready')).json(),{configured:true,status:200,chat:true,writer:true,voice:true,transcription:false})
  env.DEARLY_MODE='public'
  assert.equal((await call('/api/studio','POST')).status,403)
+})
+
+test('the deployed model check never returns provider payloads or keys',async t=>{
+ const {inspectModels}=await import('./readiness.js')
+ assert.deepEqual(await inspectModels({}),{configured:false})
+ const env={OPENAI_API_KEY:'fake',DEARLY_MODEL:'test-chat',DEARLY_CREATIVE_MODEL:'test-writer'}
+ const responses=[
+  new Response('private provider details',{status:401}),
+  Response.json({data:['test-chat','test-writer','gpt-realtime-1.5','gpt-transcribe','private-model'].map(id=>({id}))}),
+  new Response('malformed provider response')
+ ]
+ t.mock.method(globalThis,'fetch',async()=>responses.shift())
+ assert.deepEqual(await inspectModels(env),{configured:true,status:401})
+ assert.deepEqual(await inspectModels(env),{configured:true,status:200,chat:true,writer:true,voice:true,transcription:true})
+ assert.deepEqual(await inspectModels(env),{configured:true,status:503})
 })

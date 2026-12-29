@@ -6,6 +6,7 @@ if(id&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))throw Error('I
 const config={
  name:'dearly-cards',main:'worker/main.js',compatibility_date:'2026-03-01',
  workers_dev:false,preview_urls:false,
+ workflows:[{name:'dearmemori-model-check',binding:'MODEL_CHECK',class_name:'ModelCheck'}],
  triggers:{crons:['*/15 * * * *']},
  assets:{directory:'./public',binding:'ASSETS',run_worker_first:true},
  d1_databases:[{binding:'DB',database_name:database,database_id:id||'00000000-0000-0000-0000-000000000000',migrations_dir:'drizzle'}],

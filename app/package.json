@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node dev.mjs",
     "dev:cloud": "node dev.mjs --cloud",
-    "check:cloud": "node scripts/preview.mjs",
+    "check:cloud": "node scripts/check-cloud.mjs",
     "test": "node --test",
     "check": "npm test && node scripts/configure.mjs --local && wrangler deploy --dry-run",
     "samples:check": "node scripts/samples.mjs check",
