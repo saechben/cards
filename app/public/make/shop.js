@@ -1,4 +1,4 @@
-import {googleSignIn,isWalkthrough} from './account.js?v=20'
+import {googleSignIn,isWalkthrough} from './account.js?v=21'
 
 const escapeText=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const amount=config=>'CHF '+(config.price/100).toFixed(2)
@@ -44,7 +44,8 @@ export function policy(page,config){
  '<h2>Payment and delivery</h2><p>Stripe handles payment. Once payment is confirmed, you can copy your link or download the interactive HTML from My cards. Links work for 30 days after payment unless deleted or refunded. Anyone with the link can see and copy the card. Save a download before the link expires.</p>'+
  usage+
  '<h2>Problems with an order</h2><p>If a payment went through but you can’t open your card, check My cards and contact support with the order number. We’ll investigate delivery or refund requests. Your statutory rights remain unaffected.</p>'
- const data='<h2>Signing in</h2><p>Google verifies your identity. We use your account identifier to '+(privatePreview?'manage preview access':'find your orders')+' and limit AI usage. Your name and email are kept in a server session for up to seven days. Signing out ends the current session. We use essential sign-in cookies.</p>'+
+ const data='<h2>Signing in</h2><p>'+(privatePreview?'The preview accepts a shared password or an invited Google account. A guest cookie identifies this browser for 30 days so you can reopen drafts after a session expires. Leaving the preview clears that cookie and disconnects those drafts. Google sign-in uses your name and email.':'Google verifies your identity. We use your account identifier to find your orders.')+' We use essential cookies and a server session lasting up to seven days to manage access and limit AI usage. Signing out ends the current session.</p>'+
+ (privatePreview?'<h2>When something goes wrong</h2><p>We use Cloudflare to log technical events such as the step that failed, response time, status and a support code. Our diagnostic reports exclude your password, interview, photos and card contents.</p>':'')+
  '<h2>Your photos and interview</h2><p>This browser saves your draft, including photos and interview notes. Sign out on shared devices. To remove a draft, start a new card and delete it under Saved cards on this device. Clearing site data also clears drafts.</p>'+
  '<p>For AI writing and editing, we send OpenAI the conversation and photo dimensions. Voice interviews stream audio to OpenAI. If you opt in, OpenAI also receives small photo previews to help with framing. Hidden note and gift fields stay out of these requests. Avoid sharing sensitive details. We don’t save voice recordings.</p>'+
  (privatePreview?'<h2>Your data</h2><p>Google, OpenAI and Cloudflare may process data outside Switzerland under their own privacy policies. Contact us for access, correction or deletion.</p>':

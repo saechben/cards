@@ -58,7 +58,23 @@ To check actual generation on a private deployment, manually run `npm run check:
 
 Use this before setting up Stripe. Provision the Google web client with the exact callback `https://<host>/auth/callback` and configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TESTER_EMAILS` and `OPENAI_API_KEY` as Worker secrets. Use a comma-separated list of invited Google email addresses. Set only the Actions variable `DEARLY_PREVIEW_HOSTNAME` to the approved bare hostname. Keep `DEARLY_HOSTNAME` unset. Deploy main after checking the zone and existing DNS records. The generated configuration chooses `DEARLY_MODE=walkthrough` and rejects simultaneous preview and public hosts.
 
-Anonymous visitors can see the sign-in page and its branding assets. Invitations are checked against verified Google accounts on every session lookup. Invited users may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, orders, sharing, recipient access and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+Anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, orders, sharing, recipient access and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+
+### Friends preview
+
+The password option requires HTTPS, the sign-in limiter, walkthrough mode and the Worker secret `PREVIEW_PASSWORD_HASH`. Use a high-entropy random password unique to this preview. The secret is its lowercase SHA-256 hex digest. A fast digest is appropriate only for a generated, high-entropy token. Keep the original in a password manager or a private, ignored file. Never put it in a URL, an Actions variable or the repository. From `app/`, a new password can be provisioned from a protected file with the following command.
+
+```sh
+node -e "const fs=require('node:fs'),crypto=require('node:crypto');process.stdout.write(crypto.createHash('sha256').update(fs.readFileSync('private/preview-password.txt','utf8').trim()).digest('hex'))" | npx wrangler secret put PREVIEW_PASSWORD_HASH
+```
+
+Changing the secret revokes active guest sessions. Removing it with `npx wrangler secret delete PREVIEW_PASSWORD_HASH` disables the form and leaves invited Google accounts available. Never reuse an earlier value. Anyone who receives the password can sign in. Browser-specific guest identities have independent drafts and limits. A 7-day session can be renewed with the password while a 30-day browser cookie preserves the draft identity. Explicit sign-out clears that identity. Opening another browser or clearing cookies starts a fresh guest allowance, so keep the aggregate caps active.
+
+### Finding failures
+
+In the Cloudflare dashboard open Workers & Pages → dearly-cards → Observability → Logs. Filter for the support code in `ref`, or search for `dearmemori` and narrow by `code`, `route`, `stage`, `status` and elapsed `ms`. A login denial returns a redirect and a `login_denied` event. A `provider_quota` event calls for checking key spend and credits. A `local_limit` is a studio allowance. Check the stage for voice, conversation or card composition failures. A `browser_error` reports a fixed category. Browser reports are best effort and may never arrive when offline.
+
+The generated Worker config enables custom logs, disables invocation logs and traces, and redacts query strings. Keep event labels fixed. Never log exception objects, request or response bodies, headers, account identifiers, URLs, draft text, images or voice data. Test login, an unauthenticated config request and a synthetic failure before inviting friends.
 
 Check anonymous access to the root, gallery, config and studio, then try an invited and uninvited account. To disconnect the preview, detach the custom domain in Cloudflare and remove the preview hostname variable. Remove stale route and mode settings in the Worker as well. To move to the public sandbox, remove the preview variable before configuring the public hostname. Confirm user authorization for public access first.
 
@@ -99,7 +115,7 @@ Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostn
 
 ### AI cost and sign-in controls
 
-In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits use the verified Google identity across devices. The UI shows new card and voice allowances with the reset time in the browser’s local timezone.
+In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits follow the verified Google identity across devices or the guest identity in one browser. The UI shows new card and voice allowances with the reset time in the browser’s local timezone.
 
 | Daily operation | Per account | Across all accounts |
 | --- | ---: | ---: |

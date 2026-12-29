@@ -11,13 +11,22 @@ const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referre
 const redirect=location=>new Response(null,{status:303,headers:{...headers,Location:location}})
 const fail=status=>Response.json({error:'Sign-in unavailable.'},{status,headers})
 
-export function authConfigured(env){
- if(!env.DB||!env.GOOGLE_CLIENT_ID?.trim()||!env.GOOGLE_CLIENT_SECRET?.trim())return false
+function validOrigin(env,local=false){
  try{
   const url=new URL(env.APP_ORIGIN)
   const loopback=url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname)
-  return url.origin===env.APP_ORIGIN&&(url.protocol==='https:'||loopback)
+  return url.origin===env.APP_ORIGIN&&(url.protocol==='https:'||local&&loopback)
  }catch{return false}
+}
+export function googleConfigured(env){
+ return !!(env.DB&&env.GOOGLE_CLIENT_ID?.trim()&&env.GOOGLE_CLIENT_SECRET?.trim()&&validOrigin(env,true))
+}
+export function previewPasswordEnabled(env){
+ return env.DEARLY_MODE==='walkthrough'&&!!env.DB&&validOrigin(env)&&typeof env.AUTH_LIMITER?.limit==='function'&&
+  typeof env.PREVIEW_PASSWORD_HASH==='string'&&/^[a-f0-9]{64}$/.test(env.PREVIEW_PASSWORD_HASH)
+}
+export function authConfigured(env){
+ return googleConfigured(env)||previewPasswordEnabled(env)
 }
 
 // Google permits any account to grant basic identity scopes even in Testing.
@@ -79,9 +88,60 @@ async function googleAccount(env,code,verifier,nonce){
  return {id:'google:'+await digest(p.sub),email:p.email,name:typeof p.name==='string'?p.name.trim().slice(0,120):''}
 }
 
+// Separate session lookups keep guest credentials out of public deployments.
+// Rotating the preview secret changes the lookup key, never the draft owner.
+const guestKey=(env,session)=>digest('preview:'+env.PREVIEW_PASSWORD_HASH+':'+session)
+async function sessionKeys(env,session){
+ return [await digest(session),previewPasswordEnabled(env)?await guestKey(env,session):null]
+}
 async function revoke(request,env){
  const session=readCookie(request,env,'session')
- if(session)await sql(env,'DELETE FROM customer_sessions WHERE token_hash=?',await digest(session)).run()
+ if(session)await sql(env,'DELETE FROM customer_sessions WHERE token_hash IN (?,?)',...await sessionKeys(env,session)).run()
+}
+async function startSession(request,env,account,path,guest=false){
+ await revoke(request,env)
+ const session=random()
+ await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
+  guest?await guestKey(env,session):await digest(session),account.id,account.email,account.name,Date.now()+sessionSeconds*1000).run()
+ const response=redirect(env.APP_ORIGIN+returnPath(path))
+ setCookie(response,env,'session',session,sessionSeconds)
+ setCookie(response,env,'login')
+ return response
+}
+
+async function matchesPassword(password,hash){
+ const expected=Uint8Array.from(hash.match(/../g),pair=>parseInt(pair,16))
+ const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(password))
+ if(crypto.subtle.timingSafeEqual)return crypto.subtle.timingSafeEqual(actual,expected)
+ // Portable Web Crypto fallback when the Workers extension isn't present.
+ const key=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},false,['sign','verify'])
+ return crypto.subtle.verify('HMAC',key,await crypto.subtle.sign('HMAC',key,expected),actual)
+}
+async function previewLogin(request,env){
+ if(request.method!=='POST')return fail(405)
+ if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
+ if(request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')return fail(415)
+ const form=new Uint8Array(4096)
+ if(Number(request.headers.get('Content-Length'))>form.length)return fail(413)
+ let offset=0
+ for await(const chunk of request.body||[]){
+  if(offset+chunk.length>form.length)return fail(413)
+  form.set(chunk,offset)
+  offset+=chunk.length
+ }
+ const fields=new URLSearchParams(new TextDecoder().decode(form.subarray(0,offset)))
+ const passwords=fields.getAll('password'),password=passwords[0]
+ if(passwords.length!==1||!password||password.length>256||!await matchesPassword(password,env.PREVIEW_PASSWORD_HASH)){
+  return redirect(env.APP_ORIGIN+'/#password-error')
+ }
+ // The longer-lived browser cookie is only a namespace for local drafts and
+ // usage limits. It grants no access without a fresh, valid session.
+ const browser=readCookie(request,env,'guest')||random()
+ const account={id:'guest:'+await digest(browser),name:'Guest',email:''}
+ const path=fields.get('returnTo')
+ const response=await startSession(request,env,account,path?.startsWith('/#create')?path:'/',true)
+ setCookie(response,env,'guest',browser,30*24*60*60)
+ return response
 }
 
 async function complete(request,env,url){
@@ -100,30 +160,30 @@ async function complete(request,env,url){
  if(!login||login.expires<=Date.now()||!code||code.length>4096||params.has('error'))return null
  const account=await googleAccount(env,code,verifier,login.nonce)
  if(!account||!allowed(env,account.email))return null
- await revoke(request,env)
- const session=random()
- await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
-  await digest(session),account.id,account.email,account.name,Date.now()+sessionSeconds*1000).run()
- const response=redirect(env.APP_ORIGIN+returnPath(login.return_to))
- setCookie(response,env,'session',session,sessionSeconds)
- setCookie(response,env,'login')
- return response
+ return startSession(request,env,account,login.return_to)
 }
 
 export async function accountFor(request,env){
  if(!authConfigured(env)||new URL(request.url).origin!==env.APP_ORIGIN)return null
  const session=readCookie(request,env,'session')
  if(!session)return null
- const result=await sql(env,'SELECT owner AS id,email,name FROM customer_sessions WHERE token_hash=? AND expires>?',
-  await digest(session),Date.now()).first()
+ const [normal,guest]=await sessionKeys(env,session)
+ const result=await sql(env,`SELECT owner AS id,email,name FROM customer_sessions WHERE expires>? AND
+  ((token_hash=? AND owner LIKE 'google:%') OR (token_hash=? AND owner LIKE 'guest:%'))`,
+  Date.now(),googleConfigured(env)?normal:null,guest).first()
+ if(result?.id.startsWith('guest:'))return result
  return result&&allowed(env,result.email)?result:null
 }
 
 export async function authRoute(request,env){
  const url=new URL(request.url),path=url.pathname
  if(!path.startsWith('/auth/'))return null
+ if(path==='/auth/preview'&&!previewPasswordEnabled(env))return fail(404)
  if(!authConfigured(env))return fail(503)
  if(url.origin!==env.APP_ORIGIN)return fail(403)
+ if(path==='/auth/preview'){
+  try{return await previewLogin(request,env)}catch{return fail(503)}
+ }
  if(path==='/auth/logout'){
   if(request.method!=='POST')return fail(405)
   if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
@@ -138,9 +198,11 @@ export async function authRoute(request,env){
   const response=Response.json({ok:true},{headers})
   setCookie(response,env,'login')
   setCookie(response,env,'session')
+  setCookie(response,env,'guest')
   return response
  }
  if(!['/auth/login','/auth/callback'].includes(path))return fail(404)
+ if(!googleConfigured(env))return fail(503)
  if(request.method!=='GET')return fail(405)
  try{
   if(path==='/auth/login')return await begin(env,url)

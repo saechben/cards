@@ -6,6 +6,7 @@ const envelope='<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9
 const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
 
 export const isWalkthrough=config=>config?.public===true&&config.service==='walkthrough'
+export const isPreviewGuest=config=>isWalkthrough(config)&&typeof config.account?.scope==='string'&&config.account.scope.startsWith('guest:')
 
 // Counts are advisory. A stale tab must never block a new draft or an edit.
 function validUsage(value){
@@ -44,10 +45,13 @@ export function loginURL(){
 export function googleSignIn(){
  return '<a class="accountLogin" href="'+loginURL()+'"><img src="make/google-sign-in.png" width="180" height="40" alt="Sign in with Google"></a>'
 }
+export function sessionSignIn(current=config){
+ return isPreviewGuest(current)?'<a class="link" href="/">Enter the preview password</a>':googleSignIn()
+}
 export function accountControls(){
  if(!config?.public)return ''
  const orders=config.account&&!isWalkthrough(config)
- const label=orders?'My cards':config.account?'Account':'Sign in'
+ const label=orders?'My cards':isPreviewGuest(config)?'Guest':config.account?'Account':'Sign in'
  return '<button type="button" class="accountButton" aria-haspopup="dialog" aria-label="'+label+'" title="'+label+'">'+
   icon(orders?envelope:person)+'<span>'+label+'</span></button>'
 }
@@ -79,7 +83,7 @@ function showAccount(failed=false){
  activeDialog=dialog
  dialog.className='accountSheet'
  dialog.setAttribute('aria-labelledby','accountHeading')
- const owner=config.account,privatePreview=isWalkthrough(config)
+ const owner=config.account,privatePreview=isWalkthrough(config),guest=isPreviewGuest(config)
  dialog.innerHTML='<button class="accountClose" type="button" aria-label="Close dialog" autofocus>×</button>'+
   (owner?
    '<h2 id="accountHeading">'+(privatePreview?'Private <em>preview.</em>':'My <em>cards.</em>')+'</h2><p class="accountIdentity"></p>'+
@@ -94,7 +98,7 @@ function showAccount(failed=false){
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
   '<div class="accountFoot"><a href="#privacy">Privacy</a><a href="#terms">Terms</a>'+
-  (owner?'<button type="button">Sign out</button>':'')+'</div>'
+  (owner?'<button type="button">'+(guest?'Leave preview':'Sign out')+'</button>':'')+'</div>'
  const foot=dialog.querySelector('.accountFoot')
  if(/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(config.supportEmail)){
   const support=document.createElement('a')
@@ -103,8 +107,8 @@ function showAccount(failed=false){
   foot.prepend(support)
  }
  if(owner){
-  dialog.querySelector('.accountIdentity').textContent=owner.email||owner.name
-  foot.querySelector('button').onclick=()=>signOut(dialog)
+  dialog.querySelector('.accountIdentity').textContent=guest?'Guest access. If you choose “Leave preview”, you won’t be able to reopen your drafts.':owner.email||owner.name
+  foot.querySelector('button').onclick=()=>signOut(dialog,guest)
  }
  dialog.querySelector('.accountClose').onclick=()=>dialog.close()
  dialog.onclick=event=>{
@@ -122,7 +126,7 @@ function showAccount(failed=false){
  if(owner&&!privatePreview)loadOrders(dialog)
 }
 const post=path=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dearly-Account':config.account?.scope||''},body:'{}',cache:'no-store',redirect:'error'})
-async function signOut(dialog){
+async function signOut(dialog,guest){
  const button=dialog.querySelector('.accountFoot button')
  const alert=dialog.querySelector('.accountAlert')
  button.disabled=true;alert.hidden=true
@@ -131,10 +135,10 @@ async function signOut(dialog){
   if(!response.ok||!(await response.json()).ok)throw Error()
   // Assigning a hash alone would keep the previous sender's UI alive.
   try{localStorage.setItem('dearly-auth',String(Date.now()))}catch{}
-  history.replaceState(null,'','/#story')
+  history.replaceState(null,'',guest?'/':'/#story')
   location.reload()
  }catch{
-  alert.textContent='We couldn’t sign you out. Please check your connection and try again.'
+  alert.textContent=(guest?'We couldn’t close the preview.':'We couldn’t sign you out.')+' Please check your connection and try again.'
   alert.hidden=false;button.disabled=false
  }
 }
@@ -164,7 +168,7 @@ async function loadOrders(dialog){
   const response=await post('/api/orders')
   if(!dialog.open)return
   if(response.status===401){
-   list.innerHTML='Your session has ended. '+googleSignIn()
+   list.innerHTML='Your session has ended. '+sessionSignIn()
    return
   }
   if(!response.ok)throw Error()

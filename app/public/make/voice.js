@@ -1,7 +1,26 @@
+// Only pass known error codes, HTTP status and locally written copy to the UI.
+// Responses may contain a provider message or an HTML sign-in page.
+export function voiceFailure(status,code,ref){
+ const known=['local_limit','provider_quota','provider_rate_limit','provider_timeout','provider_unavailable']
+ let message='Voice is temporarily unavailable. You can continue in writing.'
+ if(status===401)message='Your session has ended. Sign in again to continue.'
+ else if(code==='provider_quota')message='The studio has reached its AI limit. Try again later.'
+ else if(code==='local_limit')message='You’ve reached a voice limit. You can continue in writing.'
+ else if(code==='provider_rate_limit'||status===429)message='Voice is busy right now. You can continue in writing or try again later.'
+ else if(code==='provider_timeout'||status===408||status===504)message='Voice took too long to respond. You can continue in writing.'
+ else if(status===413||status===422)message='Try a shorter voice note or type your change.'
+ else if(status===415)message='This audio format isn’t supported. You can type your change instead.'
+ const error=Error(message)
+ if(Number.isInteger(status)&&status>=400&&status<=599)error.status=status
+ if(known.includes(code))error.code=code
+ if(typeof ref==='string'&&/^[a-f0-9]{12}$/.test(ref))error.ref=ref
+ return error
+}
+
 // One spoken turn. Request a fresh stream for each answer and release it
 // before transcription so that prompts and thinking time are never recorded.
 export function dictation({service,draft,scope,automatic=false,onText,onState,onError,onLevel=()=>{}}){
- let cancelled=false,stream,stop,timer,meter,context,controller,heard=false,processing=false
+ let started=false,cancelled=false,stream,stop,timer,meter,context,controller,heard=false,processing=false
  function release(){
   clearTimeout(timer);clearInterval(meter)
   stream?.getTracks().forEach(track=>track.stop());stream=null
@@ -12,10 +31,11 @@ export function dictation({service,draft,scope,automatic=false,onText,onState,on
   if(!text?.trim())return fail('I didn’t catch that. Tap to try again.')
   release();cancelled=true;onState('');onText(text.trim())
  }
- function fail(message){
+ function fail(reason){
   if(cancelled)return
-  release();cancelled=true;onState('')
-  onError(message||'Allow microphone access for this site, or switch to writing.')
+  cancelled=true;release();onState('')
+  const error=reason instanceof Error?reason:Error(reason||'Allow microphone access for this site, or switch to writing.')
+  onError(error.message,error)
  }
  function monitor(recorder){
   if(!automatic||!context)return
@@ -38,6 +58,8 @@ export function dictation({service,draft,scope,automatic=false,onText,onState,on
   },55)
  }
  async function start(){
+  if(started||cancelled)return
+  started=true
   try{
    if(service!=='browser'){
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return fail('This browser can’t access the microphone. Open in a browser with microphone support or switch to writing.')
@@ -51,6 +73,7 @@ export function dictation({service,draft,scope,automatic=false,onText,onState,on
     }
     const recorder=new MediaRecorder(stream,{mimeType,audioBitsPerSecond:64000})
     const parts=[]
+    for(const track of stream.getTracks())track.onended=()=>fail('The microphone stopped. Record again or type your change.')
     recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
     recorder.onerror=()=>fail('The recording stopped. Tap to try again.')
     recorder.onstop=async()=>{
@@ -59,10 +82,15 @@ export function dictation({service,draft,scope,automatic=false,onText,onState,on
      if(!parts.length)return fail('No audio captured. Check the microphone and try again.')
      onState('Transcribing…')
      controller=new AbortController()
+     timer=setTimeout(()=>{controller.abort();fail(voiceFailure(504,'provider_timeout'))},55000)
      try{
       const res=await fetch('/api/voice?draft='+encodeURIComponent(draft),{method:'POST',headers:scope?{'X-Dearly-Account':scope}:{},body:new Blob(parts,{type:mimeType}),signal:controller.signal})
-      const r=await res.json()
-      if(!res.ok)return fail(r.error)
+      if(cancelled)return
+      const ref=res.headers?.get?.('X-Dearly-Ref')
+      if(res.status===401)return fail(voiceFailure(401,undefined,ref))
+      const r=await res.json().catch(()=>null)
+      if(!res.ok)return fail(voiceFailure(res.status,r?.code,ref))
+      if(typeof r?.text!=='string')return fail(voiceFailure(502,'provider_unavailable',ref))
       finish(r.text)
      }catch{fail(service==='local'?'Can’t reach the local speech server. Restart the preview, then try again.':'Couldn’t transcribe that. Tap to try again or switch to writing.')}
     }
@@ -87,7 +115,11 @@ export function dictation({service,draft,scope,automatic=false,onText,onState,on
    timer=setTimeout(()=>stop(),90000);onState('Listening…')
   }catch(e){fail(e.name==='NotFoundError'?'No microphone found. Connect one or switch to writing.':undefined)}
  }
- return {start,stop:()=>stop?.(),heard:()=>heard,processing:()=>processing,cancel(){cancelled=true;controller?.abort();stop?.();release()}}
+ return {start,stop:()=>stop?.(),heard:()=>heard,processing:()=>processing,cancel(){
+  if(cancelled)return
+  cancelled=true;controller?.abort()
+  try{stop?.()}finally{release()}
+ }}
 }
 
 // Speak the question before opening the microphone. Keep the written question

@@ -1,12 +1,27 @@
+import {voiceFailure} from './voice.js?v=17'
+
+function sessionFailure(error,ref){
+ const has=code=>error?.code===code||error?.type===code
+ if(['insufficient_quota','billing_hard_limit_reached','usage_limit_reached','api_key_spend_limit_exceeded',
+  'credit_balance_exhausted','project_spend_limit_exceeded'].some(has))return voiceFailure(503,'provider_quota',ref)
+ if(has('rate_limit_exceeded')||has('rate_limit_error'))return voiceFailure(429,'provider_rate_limit',ref)
+ const interrupted=voiceFailure(502,'provider_unavailable',ref)
+ interrupted.message='Voice was interrupted. Check your answers and continue in writing.'
+ return interrupted
+}
+
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
 export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait}){
- let peer,channel,stream,audio,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
- let current=question,spoken=false,responding=false
+ let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
+ let current=question,spoken=false,responding=false,ref
  const items=new Map(),history=[...turns]
  const signal=new AbortController()
- const say=event=>channel.send(JSON.stringify(event))
+ function say(event){
+  if(closed)return
+  try{channel.send(JSON.stringify(event))}catch{fail('Voice disconnected. You can continue in writing.')}
+ }
  function close(){
   if(closed)return
   closed=true
@@ -16,12 +31,16 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
   if(audio){audio.pause();audio.srcObject=null}
   channel?.close();peer?.close()
  }
- function fail(message){
+ function fail(reason){
   if(closed)return
-  close();onError(message)
+  close()
+  // Keep later completed answers even if an earlier transcript never arrived.
+  saveAnswers(true)
+  const error=reason instanceof Error?reason:Error(reason)
+  onError(error.message,error)
  }
  function flush(){
-  if(!ending||closed||micActive||grace)return
+  if(!ending||closed||micActive||grace||disconnect)return
   for(const item of items.values())if(item.text===undefined)return
   close();onFinish()
  }
@@ -39,6 +58,20 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
   if(!items.has(id))items.set(id,{question:current})
   return items.get(id)
  }
+ function saveAnswers(interrupted=false){
+  for(const entry of items.values()){
+   if(entry.text===undefined&&!interrupted)break
+   if(entry.saved||!entry.text)continue
+   if(entry.text.length>2200){
+    if(interrupted)continue
+    return 'That answer was too long. Please shorten it in writing.'
+   }
+   if(history.length>=120)return 'There’s no more room in this interview. Check the answers before finishing.'
+   entry.saved=true
+   history.push(entry.question,entry.text)
+   onTurns([...history])
+  }
+ }
  function receive(e){
   if(closed)return
   switch(e.type){
@@ -55,15 +88,8 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     const item=capture(e.item_id)
     if(item.text!==undefined)return
     item.text=e.transcript?.trim()||''
-    for(const entry of items.values()){
-     if(entry.text===undefined)break
-     if(entry.saved||!entry.text)continue
-     if(entry.text.length>2200)return fail('That answer was too long. Please shorten it in writing.')
-     entry.saved=true
-     if(history.length<120)history.push(entry.question,entry.text)
-     else return fail('There’s no more room in this interview. Check the answers before finishing.')
-     onTurns([...history])
-    }
+    const problem=saveAnswers()
+    if(problem)return fail(problem)
     flush();break
    }
    case 'response.output_audio_transcript.done':
@@ -84,7 +110,7 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
    case 'response.created':responding=true;break
    case 'response.done':
     responding=false
-    if(e.response?.status==='failed')return fail('The voice reply failed. Your previous answers are saved.')
+    if(e.response?.status==='failed')return fail(sessionFailure(e.response.status_details?.error,ref))
     if(e.response?.status==='completed'&&!ending){
      const calls=e.response.output?.filter(o=>o.type==='function_call')||[]
      const wait=calls.find(o=>o.name==='wait_for_user')
@@ -100,10 +126,12 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     break
    case 'error':
     if(e.error?.code==='response_cancel_not_active')break
-    fail('The live interview was interrupted. You can resume in writing or try voice again.')
+    fail(sessionFailure(e.error,ref))
   }
  }
  async function start(){
+  if(started||closed||ending)return
+  started=true
   try{
    if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return fail('This browser can’t start live voice. Try a browser with microphone support.')
    phase('waiting','Allow microphone access…')
@@ -119,13 +147,17 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     audio.play().catch(()=>fail('Allow audio playback for this page, then try voice again.'))
    }
    peer.onconnectionstatechange=()=>{
-    clearTimeout(disconnect)
-    if(peer.connectionState==='failed')fail('Voice disconnected. Your completed answers are saved.')
-    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail('Voice disconnected. Your completed answers are saved.'),4000)
+    if(closed)return
+    clearTimeout(disconnect);disconnect=null
+    if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail('Voice disconnected. You can continue in writing.')
+    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail('Voice disconnected. You can continue in writing.'),4000)
+    else flush()
    }
-   peer.addTrack(stream.getAudioTracks()[0],stream)
+   const track=stream.getAudioTracks()[0]
+   track.onended=()=>fail('The microphone stopped. Check your answers and continue in writing.')
+   peer.addTrack(track,stream)
    channel=peer.createDataChannel('oai-events')
-   channel.onclose=()=>fail('The voice session ended. Review your answers or reconnect.')
+   channel.onerror=channel.onclose=()=>fail('The voice session ended. Review your answers or continue in writing.')
    channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail('Couldn’t read a voice reply. You can continue in writing.')}}
    channel.onopen=()=>{
     if(closed||ending)return
@@ -140,11 +172,14 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
    const offer=await peer.createOffer()
    await peer.setLocalDescription(offer)
    if(closed||ending)return
-   const {answer}=await request('realtime',{draft,offer:offer.sdp},signal.signal)
-   if(!closed&&!ending)await peer.setRemoteDescription({type:'answer',sdp:answer})
+   const result=await request('realtime',{draft,offer:offer.sdp},signal.signal)
+   // Only the app's handshake can supply a reference, never a data channel event.
+   ref=result.ref
+   if(!closed&&!ending)await peer.setRemoteDescription({type:'answer',sdp:result.answer})
   }catch(error){
-   fail(error.name==='NotAllowedError'?'Allow the microphone for this site to use voice.':
-    error.status?error.message:'Couldn’t connect live voice. You can continue in writing or try again.')
+   fail(error?.status?voiceFailure(error.status,error.code,error.ref):
+    error?.name==='NotAllowedError'?'Allow the microphone for this site to use voice.':
+    'Couldn’t connect live voice. You can continue in writing or try again.')
   }
  }
  function interrupt(){

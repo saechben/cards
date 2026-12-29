@@ -85,3 +85,76 @@ test('local questions play the prepared audio and cancelled playback does not op
  stop();audio.onended()
  assert.equal(starts,1)
 })
+
+function hostedNote(t,respond){
+ const state={uploads:0,released:0,errors:[],text:[],states:[]}
+ const track={stop(){state.released++}}
+ class Recorder{
+  static isTypeSupported(){return true}
+  start(){this.state='recording'}
+  stop(){
+   this.state='inactive'
+   this.ondataavailable({data:new Blob(['mock audio'])})
+   state.done=this.onstop()
+  }
+ }
+ install(t,'MediaRecorder',Recorder)
+ install(t,'window',{MediaRecorder:Recorder})
+ install(t,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track]})},navigator)
+ install(t,'fetch',async(url,{signal})=>{
+  state.uploads++;state.signal=signal
+  return respond(signal)
+ })
+ const voice=dictation({service:'hosted',draft:'sample',onState:s=>state.states.push(s),
+  onText:text=>state.text.push(text),onError:(message,error)=>state.errors.push({message,error})})
+ t.after(()=>voice.cancel())
+ return {state,voice,track}
+}
+for(const [status,code,copy] of [
+ [401,undefined,/sign in/i],[429,'local_limit',/limit/],[429,'provider_rate_limit',/busy/],
+ [503,'provider_quota',/AI limit/],[504,'provider_timeout',/too long/],[502,'unknown',/unavailable/]
+]){
+ test('dictation reports a safe '+status+' error for '+(code||'a non-JSON sign-in response')+' without retrying',async t=>{
+  const headers={'X-Dearly-Ref':status===502?'bad reference':'012345abcdef'}
+  const {voice,state}=hostedNote(t,()=>code?Response.json({error:'private data',code,ref:'aaaaaaaaaaaa'},{status,headers}):
+   new Response('<html>private data</html>',{status,headers}))
+  await voice.start();voice.stop();await state.done
+  assert.equal(state.errors.length,1)
+  const {message,error}=state.errors[0]
+  assert.equal(error.status,status)
+  assert.equal(error.ref,status===502?undefined:'012345abcdef')
+  assert.equal(error.code,code==='unknown'?undefined:code)
+  assert.equal(message,error.message)
+  assert.match(message,copy)
+  assert.doesNotMatch(message,/private|html/)
+  assert.equal(state.uploads,1);assert.equal(state.released,1)
+  assert.equal(state.states.at(-1),'')
+  assert.deepEqual(state.text,[])
+ })
+}
+test('cancelling while recording discards audio and releases the mic without uploading',async t=>{
+ const {voice,state}=hostedNote(t,assert.fail)
+ await voice.start();voice.cancel();voice.cancel();await state.done
+ assert.equal(state.uploads,0);assert.equal(state.released,1)
+ assert.deepEqual(state.errors,[]);assert.deepEqual(state.text,[])
+})
+test('cancelling while transcribing ignores a late reply',async t=>{
+ const pending=Promise.withResolvers()
+ const {voice,state}=hostedNote(t,()=>pending.promise)
+ await voice.start();voice.stop();voice.cancel()
+ assert.equal(state.signal.aborted,true)
+ pending.resolve(Response.json({text:'late text'}));await state.done
+ assert.equal(state.uploads,1);assert.equal(state.released,1)
+ assert.deepEqual(state.errors,[]);assert.deepEqual(state.text,[])
+})
+test('transcription times out once and does not send more audio',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {voice,state}=hostedNote(t,signal=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('private error')))))
+ await voice.start();voice.stop()
+ t.mock.timers.tick(60000)
+ await state.done
+ assert.equal(state.uploads,1);assert.equal(state.errors.length,1)
+ assert.equal(state.errors[0].error.status,504)
+ assert.match(state.errors[0].message,/too long/)
+ assert.equal(state.states.at(-1),'')
+})

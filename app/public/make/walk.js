@@ -1,7 +1,8 @@
-import {initAccount,accountControls,googleSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=20'
-import {agreement,gate,shopHome,policy} from './shop.js?v=20'
+import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
+import {agreement,gate,shopHome,policy} from './shop.js?v=21'
+import {readReply,report} from './recovery.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=16'
+import {liveInterview} from './realtime.js?v=17'
 import {dictation} from './voice.js?v=17'
 import {mountKeepsake,standalone} from './card.js?v=18'
 ;(()=>{
@@ -10,6 +11,10 @@ const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const newId=()=>crypto.randomUUID()
 const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
+let writing,storageFailed=false
+function issue(stage){if(isWalkthrough(config))report(stage)}
+addEventListener('error',()=>issue('runtime'))
+addEventListener('unhandledrejection',()=>issue('promise'))
 const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+t+'</button>'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
@@ -59,31 +64,24 @@ function restore(saved){
 async function request(action,value,signal){
  let res
  try{
-  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store'})
+  signal??=AbortSignal.timeout(action==='studio'?235000:action==='config'?10000:60000)
+  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store',signal})
  }catch{
+  issue('network')
   const local=['127.0.0.1','localhost'].includes(location.hostname)
-  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dear Memori server and try again. Your draft is still here.':'Connection lost. Check your network and try again. Your draft is still here.'),{status:503})
+  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dear Memori server and try again.':'Connection lost. Check your network and try again.'),{status:503})
  }
- let info
- try{info=await res.json()}catch{throw Error('The service isn’t available. Please try again.')}
- // A successful studio call may also return model token counts in info.usage.
- const usage=updateUsage(res.status===429?info.usage:info.usageLimits)
- if(res.status===401&&config?.public){
-  if(saveTimer)save()
-  stopVoice()
-  const n=$('#mkStatus')
-  if(n){n.hidden=false;n.innerHTML='Your session has ended. '+googleSignIn()}
- }
- if(!res.ok){
-  // A short rate limit can also return 429. Only show the daily reset for a daily cap.
+ try{
+  const info=await readReply(res,action)
+  updateUsage(info.usageLimits)
+  return info
+ }catch(error){
+  const usage=updateUsage(error.usage)
   const retry=res.headers?.get('Retry-After')
-  const daily=res.status===429&&usage&&(retry?
-   Math.abs(Date.now()+Number(retry)*1000-usage.resetAt)<10000:
-   action==='realtime'?usage.voice.remaining===0:action==='studio'&&!value?.current&&usage.cards.remaining===0)
-  const message=(info.error||'Please try again.')+(daily?' '+resetLabel(usage):'')
-  throw Object.assign(Error(message),{status:res.status})
+  if(error.code==='local_limit'&&usage&&retry&&Math.abs(Date.now()+Number(retry)*1000-usage.resetAt)<10000)
+   error.message+=' '+resetLabel(usage)
+  throw error
  }
- return info
 }
 const savedCards=new Map()
 const meaningful=d=>d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.gift
@@ -114,7 +112,7 @@ async function storage(){
    const prior=await readDraft('draft')
    if(prior)data=restore(prior)
   }
- }catch{db=null}
+ }catch{db=null;storageState(false)}
 }
 let opened
 async function configure(){
@@ -126,9 +124,16 @@ async function configure(){
 }
 const configured=configure().catch(()=>{})
 let saveTimer
+function storageState(saved){
+ storageFailed=!saved
+ if(!saved)issue('storage')
+ const warning=$('#mkStorage')
+ if(warning)warning.hidden=saved
+ return saved
+}
 function save(){
  clearTimeout(saveTimer);saveTimer=undefined
- if(!db)return Promise.resolve(false)
+ if(!db)return Promise.resolve(storageState(false))
  return new Promise(resolve=>{
   try{
    const tx=db.transaction('local','readwrite'),store=tx.objectStore('local')
@@ -137,13 +142,13 @@ function save(){
    store.put(id,'studio')
    if(meaningful(data)){
     store.put(data,'card:'+id);store.put(item,'summary:'+id)
-    tx.oncomplete=()=>{savedCards.set(id,item);resolve(true)}
+    tx.oncomplete=()=>{savedCards.set(id,item);resolve(storageState(true))}
    }else{
     store.delete('card:'+id);store.delete('summary:'+id)
-    tx.oncomplete=()=>{savedCards.delete(id);resolve(true)}
+    tx.oncomplete=()=>{savedCards.delete(id);resolve(storageState(true))}
    }
-   tx.onabort=()=>{note('Your browser couldn’t save this draft. Keep this page open.');resolve(false)}
-  }catch{note('Keep this tab open to retain your changes.');resolve(false)}
+   tx.onabort=()=>resolve(storageState(false))
+  }catch{resolve(storageState(false))}
  })
 }
 async function switchCard(id){
@@ -161,9 +166,25 @@ function savedList(){
 }
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
+addEventListener('beforeunload',event=>{
+ if(writing||storageFailed&&meaningful(data)){event.preventDefault();event.returnValue=true}
+})
 function note(message){
  const n=$('#mkStatus')
  if(n){n.textContent=message;n.hidden=!message}
+}
+function reference(error){return error.ref?'<small>Support code '+h(error.ref)+'</small>':''}
+function showFailure(error,stage){
+ if(stage&&(!error.ref||stage==='voice'))issue(stage)
+ const n=$('#mkStatus')
+ if(!n)return
+ const expired=error.status===401&&config?.public
+ const keep=meaningful(data)&&error.status>=400?(data.pages.length?' Your previous card is unchanged.':' Your draft is still here.'):''
+ const retry=error.retry&&error.status>=500&&error.code!=='provider_quota'
+ n.innerHTML=h(error.message==='Failed to fetch'?'Connection lost. Check your network and try again.':error.message)+h(keep)+
+  (expired?' '+sessionSignIn(config):retry?' '+btn(error.retry,'Try again','link'):'')+reference(error)
+ n.hidden=false
+ n.scrollIntoView({block:'nearest'})
 }
 function move(step){
  data.step=step;save()
@@ -196,7 +217,7 @@ function photos(){
  (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="Photo '+(i+1)+'"><button class="cross" aria-label="Remove photo '+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files','+ Add photos','morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">Choose photos '+arrow+'</span><span>or drop them here</span></button>')+
- '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':stories.length?btn('samples','Try sample photos','link'):'')+'<small>'+(isWalkthrough(config)?'Private preview · Your originals stay on this device.':'Original photos stay here until checkout.')+'</small></div>'+
+ '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':typeof stories!=='undefined'&&stories.length?btn('samples','Try sample photos','link'):'')+'<small>'+(isWalkthrough(config)?'Private preview · Your originals stay on this device.':'Original photos stay here until checkout.')+'</small></div>'+
  '<div class="startActions">'+btn('story',has?'Tell me your story '+arrow:'Continue without photos '+arrow,has?'pill':'link')+'</div>'+
  '<div class="draftTools">'+(old?btn('resume','Return to preview','link'):'')+(old||has||data.prompt||data.turns.length?btn('reset','Start over','quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">Last order</a>':'')+'</div>'+savedList()+'</section>'
 }
@@ -294,13 +315,14 @@ function draw(scroll=true,openAt){
  const s=data.step
  host.hidden=false;document.body.classList.add('creating')
  document.title='Dear Memori · '+stepTitles[s]
- host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
+ host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStorage" role="alert" '+(storageFailed?'':'hidden')+'>This browser couldn’t save your draft. Keep this tab open and check your storage settings.</div><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
  if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
  if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
  if(scroll)scrollTo(0,0)
 }
 async function addPhotos(files){
+ const start=epoch
  const list=Array.from(files).slice(0,12-data.photos.length)
  const draft=data.id
  let size=data.photos.reduce((a,x)=>a+x.length,0)
@@ -318,7 +340,7 @@ async function addPhotos(files){
   data.ratios[data.photos.length]=Number((canvas.width/canvas.height).toFixed(3))
   data.photos.push(src);changed()
  }
- save();draw(false)
+ save();if(start===epoch)draw(false)
 }
 function approvedCard(){
  const c=pageCard()
@@ -331,7 +353,7 @@ async function checkout(){
  if(!valid())throw Error('Your draft is incomplete. Start a new card to continue.')
  if(config.public&&!$('#acceptTerms')?.checked)throw Error('Please review the terms first.')
  if(!data.order)data.order=newId()
- save()
+ if(!await save())throw Error('Please enable browser storage before continuing to checkout.')
  let result
  try{result=await request('checkout',{id:data.order,expected:config.service,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
  catch(e){if([409,410].includes(e.status)){data.order='';save()}throw e}
@@ -417,7 +439,13 @@ async function route(){
   }
   opened??=storage()
   await opened
-  if(root==='create')await sampleCatalog
+  if(root==='create'){
+   if(writing){
+    asPage(intro('Finishing your <em>draft.</em>','Keep this tab open while we finish your last request.'))
+    await writing.catch(()=>{})
+   }
+   if(typeof sampleCatalog!=='undefined')await sampleCatalog
+  }
   if(seq!==epoch)return
   if(root==='order')return await order(arg)
   if(!arg||arg==='new'){
@@ -431,7 +459,13 @@ async function route(){
   else if(step==='preview')step='chat'
   data.step=step
   draw()
- }catch(e){if(seq===epoch)asPage(intro('A little <em>hiccup.</em>',h(e.message))+btn('refresh','Try again'))}
+ }catch(e){
+  if(seq!==epoch)return
+  const expired=e.status===401
+  if(!e.status)issue('reader')
+  const action=expired?(config?.account?sessionSignIn(config):'<a class="pill" href="/">Return to sign in</a>'):btn('refresh','Try again')
+  asPage(intro(expired?'Sign in <em>again.</em>':'A little <em>delay.</em>',h(e.status?e.message:'We couldn’t open this page. Please try again.'))+action+reference(e))
+ }
 }
 async function locked(fn){
  if(busy)return
@@ -439,13 +473,8 @@ async function locked(fn){
  const start=epoch
  try{await fn()}catch(err){
   if(epoch===start){
-   if(data.step==='photos')draw(false)
-   if(err.status===401&&config.public){
-    const status=$('#mkStatus')
-    if(status){status.hidden=false;status.innerHTML='Your session has ended. '+googleSignIn()}
-    return
-   }
-   note(err.message==='Failed to fetch'?'Connection lost. Please check the server and try again.':err.message);$('#mkStatus')?.scrollIntoView({block:'nearest'})
+   if(data.step==='photos'&&location.hash.startsWith('#create'))draw(false)
+   showFailure(err,err.stage||(!err.status&&data.step==='photos'?'photo':undefined))
   }
  }finally{busy=false;host.removeAttribute('aria-busy')}
 }
@@ -486,8 +515,8 @@ function startLive(){
    if(writeAfterVoice){writeAfterVoice=false;data.channel='write';save();draw(false);startQuestion();return}
    locked(endInterview)
   },
-  onError:message=>{
-   live=null;writeAfterVoice=false;data.channel='write';save();draw(false);note(message)
+  onError:(message,error)=>{
+   live=null;writeAfterVoice=false;data.channel='write';save();draw(false);showFailure(error||Error(message),'voice')
   }
  })
  live.start()
@@ -533,7 +562,7 @@ function talk(){
    if(combined.length>field.maxLength)return note('That recording is too long. Record a shorter message.')
    field.value=combined;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus()
   },
-  onError:note
+  onError:(message,error)=>showFailure(error||Error(message),'dictation')
  })
  return voice.start()
 }
@@ -548,6 +577,13 @@ async function thumbnail(src){
  return canvas.toDataURL('image/jpeg',.65)
 }
 async function send(finish=false,compose=false){
+ // A route change may hide the editor while the Worker is still writing.
+ // Finish saving this draft before another editor can replace it.
+ const task=sendDraft(finish,compose)
+ writing=task
+ try{return await task}finally{if(writing===task)writing=null}
+}
+async function sendDraft(finish,compose){
  const edit=data.step==='preview'&&!compose
  const message=compose?'':(edit?data.change:data.prompt).trim()
  if(recording||(!message&&(edit||!finish||!data.turns.length)))return
@@ -592,6 +628,8 @@ async function send(finish=false,compose=false){
   }
   result=await request('studio',payload)
  }catch(error){
+  error.stage=edit?'edit':finish?'generate':'chat'
+  error.retry=compose?'compose':finish?'finish':'send'
   if(seq===epoch&&!edit&&!compose){
    data.channel='write'
    save();draw(false)
@@ -606,10 +644,11 @@ async function send(finish=false,compose=false){
    field.disabled=false;field.innerHTML='Apply change'+arrow
   }
  }
- if(seq!==epoch||data.id!==draft)return
+ if(data.id!==draft)return
  if(result.waiting){
   data.turns=turns;data.waiting=true;data.prompt='';save()
-  if(ending){ending=false;draw(false);return send(true)}
+  if(seq!==epoch)return
+  if(ending){ending=false;draw(false);return sendDraft(true,false)}
   draw(false)
   startQuestion()
   return
@@ -617,12 +656,13 @@ async function send(finish=false,compose=false){
  data.waiting=false
  if(result.question){
   data.turns=turns;data.question=result.question;data.prompt='';save()
-  if(ending){ending=false;draw(false);return send(true)}
+  if(seq!==epoch)return
+  if(ending){ending=false;draw(false);return sendDraft(true,false)}
   draw(false);startQuestion();return
  }
  const frames=result.frames||[]
  const crops=await Promise.all(data.photos.map((src,i)=>cropPhoto(src,frames[i]).catch(()=>null)))
- if(seq!==epoch||data.id!==draft)return
+ if(data.id!==draft)return
  data.crops=crops
  data.frames=frames.map((box,i)=>crops[i]?box:null)
  if(!edit){data.turns=turns;data.question='';data.prompt=''}
@@ -642,6 +682,7 @@ async function send(finish=false,compose=false){
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
  data.order='';data.change='';data.remaining=result.remaining;data.legacy=false
+ if(seq!==epoch){data.step='preview';await save();return}
  if(edit){
   save()
   const at=Math.min(focus,data.pages.length)-1
@@ -736,8 +777,15 @@ else if(a==='checkout')await checkout()
   location.hash='create/new'
  }
 }
-host.addEventListener('click',e=>{
- if(e.target.closest('a[href="#story"]')&&saveTimer)save()
+host.addEventListener('click',async e=>{
+ const leaving=e.target.closest('a[href="#story"],#mkStatus a')
+ if(leaving&&meaningful(data)&&location.hash.startsWith('#create')){
+  e.preventDefault()
+  const seq=epoch
+  if(await save()&&seq===epoch)location.href=leaving.href
+  else if(seq===epoch)$('#mkStorage')?.scrollIntoView({block:'nearest'})
+  return
+ }
  const b=e.target.closest('button[data-act]')
  if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
   ending=true;b.textContent='Finishing…';b.disabled=true;return
@@ -751,6 +799,7 @@ function resizeReply(field){
 host.addEventListener('input',e=>{
  const field=e.target.dataset.field
  if(!['change','prompt','secret','gift'].includes(field))return
+ if($('#mkStatus [data-act]'))note('')
  data[field]=e.target.value
  if(field==='prompt')resizeReply(e.target)
  if(field==='prompt'||field==='change')$('[data-act=send]').disabled=recording||!data[field].trim()
@@ -770,6 +819,10 @@ addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden&&$('.voiceRoom')&&(voice||live)){
   stopVoice();phase('idle','Paused · Tap to speak')
+ }else if(document.hidden&&voice){
+  const at=Number($('#mock .keepsake')?.dataset.page||1)-1
+  stopVoice();draw(false,at)
+  note('Recording stopped when you left this tab. Try again or type your change.')
  }
 })
 host.addEventListener('dragover',e=>{if($('#mkFiles'))e.preventDefault()})

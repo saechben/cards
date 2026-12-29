@@ -1,0 +1,52 @@
+// Only fixed labels and numeric measurements belong in application logs.
+// In particular, do not log a Request, URL, exception or provider response.
+const routes=new Set(['/', '/auth/preview','/auth/login','/auth/logout','/auth/callback',
+ '/api/config','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
+ '/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
+const clientEvents=new Set(['runtime','promise','storage','photo','voice','dictation',
+ 'chat','generate','edit','reader','network'])
+const stages=new Set(['interview','create','edit','conversation','composition','transcription','realtime'])
+const codes=new Set(['provider_timeout','provider_quota','provider_rate_limit','provider_unavailable','local_limit'])
+const details=new WeakMap()
+export function track(request,stage){
+ if(stages.has(stage))details.set(request,{...details.get(request),stage})
+}
+export function failure(request,code){
+ if(codes.has(code))details.set(request,{...details.get(request),code})
+}
+export async function browserIssue(request,env,owner){
+ // No browser-provided text, bodies, stack traces or arbitrary log fields.
+ const event=request.headers.get('X-Dearly-Issue')
+ if(env.DEARLY_MODE!=='walkthrough'||!owner||request.method!=='POST'||
+    request.headers.get('Origin')!==env.APP_ORIGIN||request.body||!clientEvents.has(event))
+  return new Response(null,{status:400})
+ if(!env.CREATOR_LIMITER||!(await env.CREATOR_LIMITER.limit({key:'issues:'+owner})).success)
+  return new Response(null,{status:429})
+ details.set(request,{stage:event,code:'browser_error'})
+ return new Response(null,{status:204})
+}
+
+export function observe(request,response,started){
+ try{
+  const {pathname}=new URL(request.url)
+  const {status}=response
+  const route=routes.has(pathname)?pathname:pathname.startsWith('/gallery/')?'gallery':'other'
+  const denied=status===303&&['/auth/callback','/auth/preview'].includes(route)&&
+    /#(?:password|login)-error$/.test(response.headers.get('Location'))
+  const issue=details.get(request)
+  const failed=status>=400||denied||issue?.code==='browser_error'
+  if(!failed&&!issue&&!route.startsWith('/auth/'))return response
+  // Skip routine anonymous asset requests and indiscriminate internet noise.
+  if(status<500&&(route==='other'||status===401&&route==='gallery'))return response
+  const ref=crypto.randomUUID().replaceAll('-','').slice(0,12)
+  const code=issue?.code||(denied?'login_denied':status===429?'throttled':status===401?'signed_out':
+   status>=500?'service_error':status>=400?'request_rejected':'ok')
+  if(failed||route==='/api/realtime')response.headers.set('X-Dearly-Ref',ref)
+  const event={message:'dearmemori',ref,route,status,code,stage:issue?.stage,ms:Math.max(0,Date.now()-started)}
+  if(failed)console.warn(event)
+  else console.log(event)
+ }catch{
+  // Telemetry must not interfere with login, generation, or delivery.
+ }
+ return response
+}

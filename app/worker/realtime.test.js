@@ -140,11 +140,11 @@ function setup(t,waiting=false){
   Object.defineProperty(target,name,{value,configurable:true})
   t.after(()=>before?Object.defineProperty(target,name,before):delete target[name])
  }
- const state={sent:[],closed:0,stopped:0,finished:0,errors:[]}
+ const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0}
  const ch={readyState:'open',send:x=>state.sent.push(JSON.parse(x)),close:()=>ch.onclose()}
  const track={stop:()=>state.stopped++}
  class Peer{
-  createDataChannel(){return ch}
+  createDataChannel(){state.peer=this;return ch}
   addTrack(){}
   async createOffer(){return {sdp:'offer'}}
   async setLocalDescription(){}
@@ -155,8 +155,8 @@ function setup(t,waiting=false){
  install(globalThis,'Audio',class{pause(){}})
  install(navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})})
  const live=liveInterview({waiting,draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
-  request:async()=>({answer:'sdp'}),onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
-  onFinish:()=>state.finished++,onError:m=>state.errors.push(m)})
+  request:async()=>{state.requests++;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
+  onFinish:()=>state.finished++,onError:(message,error)=>state.errors.push({message,error})})
  t.after(()=>live.close())
  return {state,live,emit:(type,extras)=>ch.onmessage({data:JSON.stringify({type,...extras})})}
 }
@@ -219,3 +219,58 @@ test('resuming a paused conversation in voice leaves the floor with the sender',
  assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create'])
  assert.equal(state.finished,0)
 })
+
+for(const [status,code,copy] of [[401,undefined,/sign in/i],[429,'local_limit',/limit/],[503,'provider_quota',/AI limit/]]){
+ test('live interview reports a safe '+status+' error and closes the microphone without reconnecting',async t=>{
+  const {live,state}=setup(t)
+  state.failure=Object.assign(Error('private connection details'),{status,code,ref:status===429?'bad reference':'012345abcdef'})
+  await live.start();t.mock.timers.tick(300000)
+  assert.equal(state.errors.length,1)
+  const {message,error}=state.errors[0]
+  assert.equal(error.status,status)
+  assert.equal(error.ref,status===429?undefined:'012345abcdef')
+  assert.equal(error.code,code)
+  assert.equal(message,error.message)
+  assert.match(message,copy);assert.doesNotMatch(message,/private/)
+  assert.equal(state.requests,1);assert.equal(state.finished,0)
+  assert.equal(state.stopped,1);assert.equal(state.closed,1)
+ })
+}
+test('interruption keeps later completed answers even with a missing transcript',async t=>{
+ const {live,state,emit}=setup(t);await live.start()
+ emit('input_audio_buffer.committed',{item_id:'a'})
+ emit('response.output_audio_transcript.done',{transcript:'What style?'})
+ emit('conversation.item.input_audio_transcription.completed',{item_id:'b',transcript:'Blue.'})
+ emit('response.done',{response:{status:'failed',status_details:{error:{type:'insufficient_quota',message:'private details'}}}})
+ emit('error',{error:{message:'private follow-up'}})
+ t.mock.timers.tick(300000)
+ assert.deepEqual(state.turns,['What style?','Blue.'])
+ assert.equal(state.errors.length,1)
+ assert.equal(state.errors[0].error.code,'provider_quota')
+ assert.doesNotMatch(state.errors[0].message,/private/)
+ assert.equal(state.requests,1);assert.equal(state.finished,0)
+ assert.equal(state.stopped,1);assert.equal(state.closed,1)
+})
+test('a disconnect while finishing cannot generate a card from an interrupted interview',async t=>{
+ const {live,state}=setup(t);await live.start()
+ live.finish()
+ state.peer.connectionState='disconnected';state.peer.onconnectionstatechange()
+ t.mock.timers.tick(5000)
+ assert.equal(state.errors.length,1)
+ assert.equal(state.requests,1);assert.equal(state.finished,0)
+ assert.equal(state.stopped,1);assert.equal(state.closed,1)
+})
+
+for(const code of ['api_key_spend_limit_exceeded','credit_balance_exhausted','project_spend_limit_exceeded']){
+ test('a live '+code+' error keeps only the handshake reference',async t=>{
+  const {live,state,emit}=setup(t)
+  state.ref='012345abcdef';await live.start()
+  emit('error',{error:{code,ref:'aaaaaaaaaaaa',message:'private data'}})
+  const {error,message}=state.errors[0]
+  assert.equal(error.code,'provider_quota')
+  assert.equal(error.status,503)
+  assert.equal(error.ref,state.ref)
+  assert.doesNotMatch(message,/private|aaaaaaaaaaaa|012345abcdef/)
+  assert.equal(state.requests,1);assert.equal(state.finished,0)
+ })
+}

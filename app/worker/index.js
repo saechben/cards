@@ -1,5 +1,5 @@
 import {chargeAI,reserve,release,reserveCard,requireOriginal,usageLimits} from './budget.js'
-import {providerFetch} from './provider-fetch.js'
+import {aiRequest,ProviderError} from './provider-fetch.js'
 import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
 import {creative} from './creative.js'
@@ -9,6 +9,7 @@ import {engine} from './engine.js'
 import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency} from './payments.js'
 import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
 import {supportEmail} from './contact.js'
+import {track,failure,browserIssue} from './diagnostics.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 const isId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)
@@ -46,10 +47,11 @@ function validate(c){
 async function withLimits(env,owner,result){
  return json({...result,usageLimits:await usageLimits(env,owner).catch(()=>undefined)})
 }
-async function studio(env,owner,body){
+async function studio(env,owner,body,request){
  const {draft}=body
  check(isId(draft))
  const input=prepareStudio(body)
+ track(request,input.current?'edit':body.finish?'create':'interview')
  const online=storefront(env)
  if(online&&input.current)await requireOriginal(env,owner,draft)
  const kind=input.current?'changes':'first'
@@ -60,6 +62,7 @@ async function studio(env,owner,body){
  let completed=false,refundCard
  try{
   const result=await designStudio(env,input,async kind=>{
+   track(request,kind==='conversation'?'conversation':input.current?'edit':'composition')
    if(kind==='conversation')await reserve(env,owner,draft,'conversation',20)
    else{
     if(online&&!input.current&&!refundCard)refundCard=await reserveCard(env,owner)
@@ -91,11 +94,10 @@ async function transcribe(request,env,owner,url){
  await chargeAI(env,owner,'transcription')
  const form=new FormData()
  form.set('model','gpt-transcribe');form.set('file',blob,'voice.'+mime.slice(6))
- const response=await providerFetch('https://api.openai.com/v1/audio/transcriptions',{
+ const {text}=await aiRequest('https://api.openai.com/v1/audio/transcriptions',{
   method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(45000)
- })
- check(response.ok,'Couldn’t transcribe that. You can try again or type.',502)
- const {text}=await response.json()
+ },'transcription')
+ if(typeof text!=='string')throw new ProviderError('provider_unavailable',true)
  check(str(text,2200)&&text.trim(),'Try a shorter or clearer recording.',422)
  return withLimits(env,owner,{text})
 }
@@ -145,10 +147,11 @@ async function api(request,env,ctx,url,owner,account){
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
- if(!env.BUCKET&&!['assist','studio','voice','realtime'].includes(action))check(false,'Card storage is unavailable.',503)
+ if(!env.BUCKET&&!['assist','studio','voice','realtime','diagnostic'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
  if(publicSite){
+  if(action==='diagnostic'&&env.DEARLY_MODE==='walkthrough')return browserIssue(request,env,owner)
   if(action!=='open'){
    check(owner&&account?.id===owner,'Sign in to continue.',401)
    check(request.headers.get('X-Dearly-Account')===owner,'Your signed-in account changed. Please reload.',401)
@@ -162,7 +165,7 @@ async function api(request,env,ctx,url,owner,account){
   }
   if(['voice','studio','realtime','checkout'].includes(action))check(mode!=='disabled','New cards are temporarily unavailable.',503)
  }
- if(action==='voice')return transcribe(request,env,owner,url)
+ if(action==='voice'){track(request,'transcription');return transcribe(request,env,owner,url)}
  check(request.headers.get('content-type')?.startsWith('application/json'),'Invalid request',403)
  const body=parse(await read(request,action==='checkout'?12500000:action==='studio'?1500000:action==='realtime'?48000:action==='assist'?48000:12000))
  if(action==='open'){
@@ -178,13 +181,14 @@ async function api(request,env,ctx,url,owner,account){
  check(owner,'Sign in to create a card.',401)
  if(publicSite&&action==='orders')return json({orders:await listOrders(env,owner)})
  if(action==='realtime'){
+  track(request,'realtime')
   check(engine.provider(env)?.name==='OpenAI','Live voice needs an OpenAI API connection.',503)
   check(isId(body.draft)&&str(body.offer,40000)&&body.offer.startsWith('v=0')&&body.offer.includes('m=audio'),'Invalid voice offer')
   await reserve(env,owner,body.draft,'realtime',3)
   await chargeAI(env,owner,'realtime')
   return withLimits(env,owner,await connectVoice(env,body.offer,await digest(owner)))
  }
- if(action==='studio')return studio(env,owner,body)
+ if(action==='studio')return studio(env,owner,body,request)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){
   check(body.expected===mode&&['test','live','demo'].includes(mode),'Checkout is unavailable. Please refresh.',409)
@@ -211,9 +215,12 @@ export default {async fetch(request,env,ctx,owner,account){
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})
  }catch(e){
-  if(e.status===429){
-   const response=json({error:e.message,usage:await usageLimits(env,owner).catch(()=>undefined)},429)
-   if(e.resetAt)response.headers.set('Retry-After',String(Math.max(1,Math.ceil((e.resetAt-Date.now())/1000))))
+  if(e instanceof ProviderError||e.status===429){
+   const code=e instanceof ProviderError?e.code:'local_limit'
+   failure(request,code)
+   const response=json({error:e.message,code,usage:await usageLimits(env,owner).catch(()=>undefined)},e.status)
+   const retryAfter=e.resetAt?Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)):e.retryAfter
+   if(retryAfter)response.headers.set('Retry-After',String(retryAfter))
    return response
   }
   return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)

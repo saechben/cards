@@ -1,4 +1,4 @@
-import {providerFetch} from './provider-fetch.js'
+import {aiRequest,ProviderError} from './provider-fetch.js'
 // The model is a story editor. Only the trusted reader builds the interactive document.
 const property={type:'string'}
 const shape=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties})
@@ -139,15 +139,13 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
   ]}]
  }
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
- let response
- try{
-  response=await providerFetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
-   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
- }catch{requirePlan(false,'The writer did not respond. Your draft is saved.',502)}
- requirePlan(response.ok,'The writer is unavailable. Please try again with your saved draft.',502)
- const result=await response.json()
- const raw=claude?result.content?.find(x=>x.type==='text')?.text:result.output?.flatMap(o=>o.content||[]).find(p=>p.type==='output_text')?.text
- requirePlan(raw&&result.status!=='incomplete'&&result.stop_reason!=='max_tokens','The writer could not finish. Try a shorter card.',502)
+ const result=await aiRequest(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
+  method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
+ const content=claude?result.content:Array.isArray(result.output)&&result.output.flatMap(o=>o?.content||[])
+ const raw=Array.isArray(content)&&content.find(p=>p?.type===(claude?'text':'output_text'))?.text
+ if(typeof raw!=='string'||!raw.trim()||result.status==='incomplete'||result.stop_reason==='max_tokens')throw new ProviderError()
+ // A truncated response must not start another paid design correction.
+ try{JSON.parse(raw)}catch{throw new ProviderError()}
  const usage={model:payload.model,input:result.usage?.input_tokens||0,output:result.usage?.output_tokens||0}
  return {raw,usage}
 }

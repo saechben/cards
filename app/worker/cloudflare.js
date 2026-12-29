@@ -1,9 +1,10 @@
-import {accountFor,authRoute,authConfigured,clearExpiredSessions} from './auth.js'
+import {accountFor,authRoute,authConfigured,clearExpiredSessions,previewPasswordEnabled} from './auth.js'
+import {observe} from './diagnostics.js'
 import {cleanup} from './payments.js'
 import {storefront} from './storefront.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import app from './index.js'
-import {walkthrough} from './walkthrough.js'
+import {walkthrough,previewFailure} from './walkthrough.js'
 let remoteKeys,issuer
 async function identify(request,env){
  const token=request.headers.get('Cf-Access-Jwt-Assertion')
@@ -18,22 +19,26 @@ async function identify(request,env){
 function harden(response){
  const result=new Response(response.body,response)
  const headers=result.headers
- headers.set('Referrer-Policy','no-referrer')
+ if(headers.get('Referrer-Policy')!=='same-origin')headers.set('Referrer-Policy','no-referrer')
  headers.set('X-Content-Type-Options','nosniff')
  headers.set('Permissions-Policy','camera=(), microphone=(self), geolocation=()')
- headers.set('Content-Security-Policy',"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'")
+ headers.set('Content-Security-Policy',"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'")
  if(headers.get('content-type')?.includes('text/html'))headers.set('Cache-Control','no-store')
  return result
 }
 const unavailable=()=>Response.json({error:'Please try again in a moment.'},{status:503,headers:{'Cache-Control':'no-store'}})
 async function limitSignIn(request,env){
- if(!env.AUTH_LIMITER||request.method!=='GET'||!storefront(env))return
+ if(!storefront(env))return
  const {origin,protocol,pathname}=new URL(request.url)
- if(origin!==env.APP_ORIGIN||protocol!=='https:'||!['/auth/login','/auth/callback'].includes(pathname))return
- // Both legs of sign-in share a pre-auth allowance. Ignore forwarded headers.
+ if(origin!==env.APP_ORIGIN||protocol!=='https:')return
+ const password=env.DEARLY_MODE==='walkthrough'&&request.method==='POST'&&pathname==='/auth/preview'
+ if(password&&!previewPasswordEnabled(env))return unavailable()
+ const google=request.method==='GET'&&['/auth/login','/auth/callback'].includes(pathname)
+ if(!password&&!(google&&env.AUTH_LIMITER))return
+ // All sign-in paths share a pre-auth allowance. Ignore forwarded headers.
  const key=request.headers.get('CF-Connecting-IP')||'unknown'
  const {success}=await env.AUTH_LIMITER.limit({key})
- if(!success)return new Response('Too many sign-in attempts. Try again in a minute.',{
+ if(success!==true)return new Response('Too many sign-in attempts. Try again in a minute.',{
   status:429,headers:{'Retry-After':'60','Cache-Control':'private, no-store'}
  })
 }
@@ -57,16 +62,20 @@ async function route(request,env,ctx){
 }
 export default {
  async fetch(request,env,ctx){
+  const started=Date.now()
+  const preview=env.DEARLY_MODE==='walkthrough'
+  let response
   try{
    const limited=await limitSignIn(request,env)
-   if(env.DEARLY_MODE==='walkthrough'){
-    const response=harden(limited??await walkthrough(request,env,ctx))
-    response.headers.set('Cache-Control','private, no-store')
-    response.headers.set('X-Robots-Tag','noindex, nofollow')
-    return response
-   }
-   return harden(limited??await route(request,env,ctx))
-  }catch{return unavailable()}
+   response=limited??await (preview?walkthrough:route)(request,env,ctx)
+  }catch{response=unavailable()}
+  if(preview&&response.status>=400)response=previewFailure(request,response)
+  response=harden(response)
+  if(preview){
+   response.headers.set('Cache-Control','private, no-store')
+   response.headers.set('X-Robots-Tag','noindex, nofollow')
+  }
+  return observe(request,response,started)
  },
  async scheduled(event,env,ctx){
   ctx.waitUntil(Promise.all([cleanup(env),clearExpiredSessions(env)]))
