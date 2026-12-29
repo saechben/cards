@@ -45,7 +45,9 @@ function endFilm(){
  if(player){player.pause();player.removeAttribute('src');player.load();player.remove();player=null}
 }
 function open(s,watch){
- story=s;page=0;ignoreClick=false
+ // The previous dialog's close event may still be queued.
+ endFilm()
+ story=s;page=0;ignoreClick=false;swipe=undefined
  $('#bookName').textContent=s.title;$('.byline').textContent=s.label;$('.summary').textContent=s.deck
  reader.showModal()
  if(watch)movie();else display(0,false)
@@ -134,9 +136,16 @@ function movie(){
  video.src=url('watch.mp4')
  playback.append(video)
  if(page)video.currentTime=timeOf(page)+.86
- video.addEventListener('ended',()=>{if(player===video)switcher.textContent=de?'Letzte Seite lesen':'Read the last page'})
- video.addEventListener('play',()=>{if(player===video)switcher.textContent=here})
- video.play().catch(e=>{if(player===video&&e.name!=='AbortError')hint.textContent=de?'Starte das Video oder öffne diese Seite, um in Ruhe zu lesen.':'Use the play control or open this page to read at your own pace.'})
+ const label=()=>{if(player===video)switcher.textContent=video.ended?(de?'Letzte Seite lesen':'Read the last page'):here}
+ video.addEventListener('ended',label)
+ video.addEventListener('seeked',label)
+ video.addEventListener('play',()=>{if(player===video){label();hint.textContent=''}})
+ video.addEventListener('error',()=>{
+  if(player===video)hint.textContent=de?'Das Video ist gerade nicht verfügbar. Öffne diese Seite zum Weiterlesen.':'The video is unavailable. Open this page to keep reading.'
+ })
+ video.play().catch(e=>{
+  if(player===video&&!video.error&&e.name!=='AbortError')hint.textContent=de?'Starte das Video oder öffne diese Seite, um in Ruhe zu lesen.':'Use the play control or open this page to read at your own pace.'
+ })
 }
 switcher.onclick=()=>player?display(current(),false):movie()
 $('#showText').onclick=()=>{
@@ -154,7 +163,10 @@ for(const el of [reader,zoom]){
  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)el.close()
  }})
 }
-reader.onclose=()=>{endFilm();spots.replaceChildren();dots.replaceChildren();swipe=undefined}
+reader.onclose=()=>{
+ if(reader.open)return
+ endFilm();spots.replaceChildren();dots.replaceChildren();swipe=undefined
+}
 reader.addEventListener('keydown',e=>{
  if(player||zoom.open)return
  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();e.key==='ArrowRight'?advance():back()}

@@ -16,7 +16,7 @@ const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const newId=()=>crypto.randomUUID()
 const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
-let writing,storageFailed=false
+let writing,importing,feedbackRequest,storageFailed=false,storageConflict=false
 function issue(stage){if(isWalkthrough(config))report(stage)}
 addEventListener('error',()=>issue('runtime'))
 addEventListener('unhandledrejection',()=>issue('promise'))
@@ -28,6 +28,8 @@ const pageCard=()=>({design:data.design,artwork:data.artwork,stationery:'postcar
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
+ // Existing summaries from before versioned saves have no revision field.
+ if(savedCards.has(draft.id))draft.revision??='legacy'
  if(!saved.studio){
   draft.step=({start:'photos',design:'chat',interview:'chat',write:'preview'})[saved.step]||saved.step
   draft.prompt=[saved.name?'For '+saved.name+'.':'',saved.brief,saved.answers?.[0],saved.answers?.[1],saved.answers?.[3]].filter(Boolean).join(' ').slice(0,2200)
@@ -113,7 +115,12 @@ async function storage(){
   // Older versions kept the entire current card in studio.
   const active=await readDraft('studio')
   const saved=typeof active==='string'?await readDraft('card:'+active):active
-  if(saved)data=restore(saved)
+  if(saved){
+   data=restore(saved)
+   // An empty studio record has no card or summary. Each tab owns its
+   // own fresh ID until it saves actual content.
+   if(typeof active!=='string'&&!meaningful(data))data.id=newId()
+  }
   else if(!active&&location.hash==='#create/preview'){
    const prior=await readDraft('draft')
    if(prior)data=restore(prior)
@@ -130,44 +137,77 @@ async function configure(){
 }
 const configured=configure().catch(()=>{})
 let saveTimer
-function storageState(saved){
- storageFailed=!saved
- if(!saved)issue('storage')
+function storageWarning(){
+ if(storageConflict)return t('This draft changed or was deleted in another tab. Your changes here are unsaved.','Dieser Entwurf wurde in einem anderen Tab geändert oder gelöscht. Deine Änderungen hier sind nicht gespeichert.')+' '+btn('reloadDraft',t('Load saved version','Gespeicherte Version laden'),'link')
+ return t('This browser couldn’t save your draft. Keep this tab open and check your storage settings.','Dein Browser konnte den Entwurf nicht speichern. Lass diesen Tab offen und prüfe deine Speichereinstellungen.')
+}
+function storageState(saved,conflict=false){
+ storageFailed=!saved;storageConflict=conflict
+ if(!saved&&!conflict)issue('storage')
  const warning=$('#mkStorage')
- if(warning)warning.hidden=saved
+ if(warning){
+  warning.hidden=saved
+  if(!saved)warning.innerHTML=storageWarning()
+ }
  return saved
 }
-function save(){
- clearTimeout(saveTimer);saveTimer=undefined
- if(!db)return Promise.resolve(storageState(false))
+// Check the small summary and change all three keys in one serialized
+// transaction. A delayed autosave must never recreate a deleted draft.
+function commitDraft(draft,forget=false){
  return new Promise(resolve=>{
   try{
+   const {id}=draft
    const tx=db.transaction('local','readwrite'),store=tx.objectStore('local')
-   const id=data.id
-   const item={id,name:data.name,count:data.photos.length,step:data.step,time:Date.now()}
-   // Keep the selected interview mode on refresh without listing an empty card.
-   const hasContent=meaningful(data)
-   store.put(hasContent?id:{id,studio:true,channel:data.channel},'studio')
-   if(hasContent){
-    store.put(data,'card:'+id);store.put(item,'summary:'+id)
-    tx.oncomplete=()=>{savedCards.set(id,item);resolve(storageState(true))}
-   }else{
-    store.delete('card:'+id);store.delete('summary:'+id)
-    tx.oncomplete=()=>{savedCards.delete(id);resolve(storageState(true))}
+   const read=store.get('summary:'+id)
+   let item,conflict=false
+   read.onsuccess=()=>{
+    const current=read.result
+    const expected=draft.revision??(forget?'legacy':null)
+    if((current?(current.revision??'legacy'):null)!==expected){
+     conflict=true;item=current;return
+    }
+    const keep=!forget&&meaningful(draft)
+    if(!forget)store.put(keep?id:{id,studio:true,channel:draft.channel},'studio')
+    if(keep){
+     const revision=newId()
+     item={id,revision,name:draft.name,count:draft.photos.length,step:draft.step,time:Date.now()}
+     store.put({...draft,revision},'card:'+id);store.put(item,'summary:'+id)
+    }else{
+     store.delete('card:'+id);store.delete('summary:'+id)
+    }
    }
-   tx.onabort=()=>resolve(storageState(false))
-  }catch{resolve(storageState(false))}
+   tx.oncomplete=()=>{
+    if(item)savedCards.set(id,item)
+    else savedCards.delete(id)
+    if(!conflict&&!forget)draft.revision=item?.revision??null
+    resolve(conflict?'conflict':'saved')
+   }
+   tx.onabort=()=>resolve('failed')
+  }catch{resolve('failed')}
  })
+}
+async function save(){
+ clearTimeout(saveTimer);saveTimer=undefined
+ if(!db)return storageState(false)
+ const result=await commitDraft(data)
+ return storageState(result==='saved',result==='conflict')
 }
 // Clearing the last piece of content is also an edit. Flush it before a
 // navigation can cancel a pending write or reopen the old record.
-const needsSave=()=>meaningful(data)||saveTimer!==undefined||savedCards.has(data.id)
+const needsSave=()=>storageConflict||meaningful(data)||saveTimer!==undefined||savedCards.has(data.id)
 async function switchCard(id){
+ const seq=epoch
+ if(feedbackRequest)await feedbackRequest.task
+ if(importing)await importing
+ if(seq!==epoch)return false
  if(needsSave()&&!await save())throw Error(t('Couldn’t save your current card. Keep this tab open and check browser storage.','Deine Karte konnte nicht gespeichert werden. Lass diesen Tab offen und prüfe deinen Browserspeicher.'))
+ if(seq!==epoch)return false
  const draft=id?await readDraft('card:'+id):null
+ if(seq!==epoch)return false
  if(id&&!draft)throw Error(t('This draft is no longer available on this device.','Dieser Entwurf ist auf diesem Gerät nicht mehr verfügbar.'))
  data=draft?restore(draft):empty()
  await save()
+ return seq===epoch
 }
 function savedList(){
  const items=[...savedCards.values()].filter(item=>item.id!==data.id).sort((a,b)=>b.time-a.time)
@@ -178,7 +218,7 @@ function savedList(){
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
 addEventListener('beforeunload',event=>{
- if(writing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
+ if(writing||importing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
 })
 function note(message){
  const n=$('#mkStatus')
@@ -340,34 +380,61 @@ function draw(scroll=true,openAt){
  const s=data.step
  host.hidden=false;document.body.classList.add('creating')
  document.title='Dear Memori · '+stepTitles[s]
- host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStorage" role="alert" '+(storageFailed?'':'hidden')+'>'+t('This browser couldn’t save your draft. Keep this tab open and check your storage settings.','Dein Browser konnte den Entwurf nicht speichern. Lass diesen Tab offen und prüfe deine Speichereinstellungen.')+'</div><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
+ host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStorage" role="alert" '+(storageFailed?'':'hidden')+'>'+storageWarning()+'</div><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
+ if(s==='preview'&&feedbackRequest)$('.cardFeedback')?.replaceWith?.(feedbackRequest.form)
  if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
  if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
  if(scroll)scrollTo(0,0)
 }
-async function addPhotos(files){
- const list=Array.from(files).slice(0,12-data.photos.length)
- const draft=data.id
- let size=data.photos.reduce((a,x)=>a+x.length,0)
- for(const file of list){
-  if(!file.type.startsWith('image/')||file.type==='image/svg+xml')throw Error(t('Choose a JPEG, PNG, AVIF or WebP photo.','Wähle ein Foto im Format JPEG, PNG, AVIF oder WebP aus.'))
-  let img
-  try{img=await createImageBitmap(file)}catch{throw Error(t('Unable to open that image. Try JPEG or PNG.','Das Bild lässt sich nicht öffnen. Versuch es mit JPEG oder PNG.'))}
-  if(data.id!==draft){img.close();return}
+async function decodePhoto(file){
+ if(!file.type.startsWith('image/')||file.type==='image/svg+xml')return null
+ const img=await createImageBitmap(file)
+ try{
   const scale=Math.min(1,1200/Math.max(img.width,img.height)),canvas=document.createElement('canvas')
   canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close()
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height)
   const src=canvas.toDataURL('image/jpeg',.82)
-  if(src.length>1500000||size+src.length>11600000)throw Error(t('These images are too large. Try a smaller photo.','Die Bilder sind zu groß. Wähle ein kleineres Foto aus.'))
-  size+=src.length
-  data.ratios[data.photos.length]=Number((canvas.width/canvas.height).toFixed(3))
-  data.photos.push(src);changed()
+  if(!src.startsWith('data:image/jpeg;base64,'))return null
+  return {src,ratio:Number((canvas.width/canvas.height).toFixed(3))}
+ }finally{img.close()}
+}
+async function addPhotos(files){
+ importing=importBatch(files)
+ try{await importing}finally{importing=null}
+}
+async function importBatch(files){
+ const list=Array.from(files),draft=data
+ const initial=draft.photos.length
+ let size=draft.photos.reduce((a,x)=>a+x.length,0)
+ const reasons=new Set()
+ for(const file of list){
+  if(draft.photos.length>=12){
+   reasons.add(t('A card can hold up to 12 photos.','Auf eine Karte passen bis zu 12 Fotos.'));break
+  }
+  const image=await decodePhoto(file).catch(()=>null)
+  if(data!==draft)return
+  if(!image){
+   reasons.add(t('Some files couldn’t be opened. Try JPEG, PNG, AVIF or WebP.','Einige Dateien lassen sich nicht öffnen. Versuch es mit JPEG, PNG, AVIF oder WebP.'));continue
+  }
+  if(image.src.length>1500000||size+image.src.length>11600000){
+   reasons.add(t('Some photos were too large. Try smaller files.','Einige Fotos waren zu groß. Versuche es mit kleineren Dateien.'));continue
+  }
+  size+=image.src.length
+  draft.ratios[draft.photos.length]=image.ratio
+  draft.photos.push(image.src);changed()
  }
- save()
- // A sender may leave and return while a large photo decodes. Update the
- // visible picker for this draft, never a new draft or the home screen.
- if(data.id===draft&&data.step==='photos'&&!host.hidden&&location.hash==='#create/photos')draw(false)
+ const added=draft.photos.length-initial
+ if(added)await save()
+ if(data!==draft||draft.step!=='photos'||host.hidden||location.hash!=='#create/photos')return
+ draw(false)
+ if(reasons.size){
+  const summary=t('Added '+added+' of '+list.length+' files. ',added+' von '+list.length+' Dateien hinzugefügt. ')
+  note(summary+[...reasons].join(' '))
+  $('#mkStatus').scrollIntoView({block:'nearest'})
+  if(added<Math.min(12-initial,list.length))issue('photo')
+ }
 }
 function approvedCard(){
  const c=pageCard()
@@ -442,6 +509,7 @@ async function route(){
  stopVoice();interviewActive=false
  const seq=++epoch
  const [root,arg]=location.hash.slice(1).split('/')
+ let writeError
  if(!['create','order','card','terms','privacy'].includes(root)){host.hidden=true;host.replaceChildren();document.body.classList.remove('creating');return}
  document.body.classList.add('creating');host.hidden=false
  try{
@@ -467,9 +535,10 @@ async function route(){
   opened??=storage()
   await opened
   if(root==='create'){
+   if((!arg||arg==='new')&&feedbackRequest)asPage(intro(t('Saving your feedback…','Dein Feedback wird gespeichert …')))
    if(writing){
     asPage(intro(t('Finishing your <em>draft.</em>','Gleich <em>fertig.</em>'),t('Keep this tab open while we finish your last request.','Lass diesen Tab offen, bis deine Anfrage abgeschlossen ist.')))
-    await writing.catch(()=>{})
+    await writing.catch(error=>{writeError=error})
    }
   }
   if(seq!==epoch)return
@@ -485,8 +554,13 @@ async function route(){
   else if(step==='preview')step='chat'
   data.step=step
   draw()
+  if(writeError&&step==='preview')showFailure(writeError)
  }catch(e){
   if(seq!==epoch)return
+  if(storageConflict&&root==='create'){
+   history.replaceState(null,'','#create/'+data.step)
+   return draw()
+  }
   const expired=e.status===401
   if(!e.status)issue('reader')
   const action=expired?(config?.account?sessionSignIn(config):'<a class="pill" href="/">'+t('Return to sign in','Zur Anmeldung')+'</a>'):btn('refresh',t('Try again','Erneut versuchen'))
@@ -635,7 +709,7 @@ async function sendDraft(finish,compose){
   payload.focus=focus
   payload.context=data.turns
  }
- save()
+ const saving=save()
  const field=$(compose?'[data-act=compose]':'[data-act=send]')
  if(field)field.disabled=true
  if(compose&&field)field.textContent=t('Writing your card…','Deine Karte wird geschrieben …')
@@ -656,6 +730,13 @@ async function sendDraft(finish,compose){
  }
  let result
  try{
+  if(!await saving&&storageConflict){
+   if(seq===epoch){
+    if(!edit&&!compose)draw(false)
+    $('#mkStorage')?.scrollIntoView({block:'nearest'})
+   }
+   return
+  }
   const framePhotos=config.writer?.name==='OpenAI'&&data.photos.length>0
   if(framePhotos&&!edit&&!finish){
    // The interviewer only needs a count. Prepare images once it finishes.
@@ -799,15 +880,28 @@ async function act(action){
  if(a==='orb'&&config.realtime)return live?live.interrupt():startLive()
  if(a==='send')return send()
 
+ if(a==='reloadDraft'&&storageConflict){
+  if(!confirm(t('Discard unsaved changes in this tab? If the draft was deleted, a new card will open.','Nicht gespeicherte Änderungen in diesem Tab verwerfen? Wenn der Entwurf gelöscht wurde, öffnet sich eine neue Karte.')))return
+  const seq=epoch
+  const current=await readDraft('card:'+data.id)
+  if(seq!==epoch)return
+  interviewActive=false
+  clearTimeout(saveTimer);saveTimer=undefined
+  data=current?restore(current):empty()
+  storageState(true)
+  if(location.hash!=='#create/'+data.step)history.replaceState(null,'','#create/'+data.step)
+  return draw()
+ }
  if(a==='load'&&savedCards.has(k)){
-  await switchCard(k);return move(data.step)
+  if(await switchCard(k))move(data.step)
+  return
  }
  if(a==='forget'&&savedCards.has(k)&&k!==data.id){
   if(!confirm(t('Delete this saved draft and its photos from this device?','Diesen Entwurf und seine Fotos von diesem Gerät löschen?')))return
-  const tx=db.transaction('local','readwrite'),store=tx.objectStore('local')
-  store.delete('card:'+k);store.delete('summary:'+k)
-  tx.oncomplete=()=>{savedCards.delete(k);draw(false)}
-  tx.onabort=()=>note(t('Could not delete the draft.','Der Entwurf konnte nicht gelöscht werden.'))
+  const result=await commitDraft(savedCards.get(k),true)
+  if(result!=='failed')draw(false)
+  if(result==='conflict')note(t('This draft changed in another tab. Review the updated list before deleting.','Dieser Entwurf wurde in einem anderen Tab geändert. Prüfe die aktualisierte Liste vor dem Löschen.'))
+  if(result==='failed')note(t('Could not delete the draft.','Der Entwurf konnte nicht gelöscht werden.'))
   return
  }
  if(a==='step')return move(k)
@@ -861,9 +955,11 @@ host.addEventListener('toggle',async event=>{
 },true)
 host.addEventListener('click',async e=>{
  const leaving=e.target.closest('a[href="#story"],#mkStatus a')
- if(leaving&&needsSave()&&location.hash.startsWith('#create')){
+ if(leaving&&(importing||needsSave())&&location.hash.startsWith('#create')){
   e.preventDefault()
   const seq=epoch
+  if(importing)await importing
+  if(seq!==epoch)return
   if(await save()&&seq===epoch)location.href=leaving.href
   else if(seq===epoch)$('#mkStorage')?.scrollIntoView({block:'nearest'})
   return
@@ -882,12 +978,18 @@ host.addEventListener('submit',async e=>{
  const form=e.target
  if(!form.matches('.cardFeedback'))return
  e.preventDefault()
- if(data.feedbackSent||data.layoutOnly||data.step!=='preview')return
+ if(feedbackRequest||data.feedbackSent||data.layoutOnly||data.step!=='preview')return
+ // Reuse the disabled form (and its retry receipt) across preview redraws.
+ // Its comment never enters the saved draft.
  const draft=data
- if(await sendFeedback(form,request)&&data===draft){
-  draft.feedbackSent=true
-  await save()
- }
+ const task=sendFeedback(form,request).then(async sent=>{
+  if(sent&&data===draft){
+   draft.feedbackSent=true
+   await save()
+  }
+ })
+ feedbackRequest={form,task}
+ try{await task}finally{feedbackRequest=null}
 })
 host.addEventListener('input',e=>{
  if(e.target.form?.matches('.cardFeedback'))delete e.target.form.dataset.retryId

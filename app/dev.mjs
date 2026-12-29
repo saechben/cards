@@ -77,8 +77,22 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
    const sample=url.pathname.slice(1),type=sampleType(sample)
    if(type){
     const file=path.resolve(samples,sampleVersion,sample)
-    const data=await readFile(file)
+    let data=await readFile(file)
     res.setHeader('Content-Type',type)
+    // Browsers need byte ranges to seek into a gallery film before it has loaded.
+    if(type==='video/mp4'){
+     res.setHeader('Accept-Ranges','bytes')
+     const range=req.method==='GET'&&/^bytes=(\d*)-(\d*)$/i.exec(req.headers.range||'')
+     if(range&&(range[1]||range[2])){
+      const size=data.length
+      const start=range[1]?Number(range[1]):Math.max(0,size-Number(range[2]))
+      const end=range[1]&&range[2]?Math.min(size-1,Number(range[2])):size-1
+      if(start>end){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return}
+      res.statusCode=206
+      res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size)
+      data=data.subarray(start,end+1)
+     }
+    }
     res.setHeader('Content-Length',data.length)
     res.end(data);return
    }

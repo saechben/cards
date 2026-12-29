@@ -12,23 +12,30 @@ function install(t,key,value,target=globalThis){
 
 // Exercise the real event handlers and imported modules. Only the browser APIs
 // are fakes. Clone writes so mutating a draft in memory cannot pass a save test.
-async function workshop(t,initial={}){
+async function workshop(t,initial={},other){
  t.mock.timers.enable({apis:['setTimeout']})
  const id=crypto.randomUUID()
  const state={requests:[],stopped:0}
  const records=new Map([['studio',id],['card:'+id,{id,studio:true,...initial}]])
- function read(value){
-  const req={result:structuredClone(value)}
-  queueMicrotask(()=>req.onsuccess())
-  return req
+ records.set('summary:'+id,{id,count:initial.photos?.length||0,step:'chat',revision:initial.revision})
+ if(other){
+  records.set('summary:'+other.id,other)
+  records.set('card:'+other.id,other)
  }
+ // Run the guard read and dependent writes in the same serialized transaction.
  const db={transaction(){
-  const writes=[]
-  const store={get:k=>read(records.get(k)),getAll:()=>read([]),
+  const writes=[],reads=[]
+  const read=value=>{
+   const req={}
+   reads.push(()=>{req.result=structuredClone(value());req.onsuccess()})
+   return req
+  }
+  const store={get:k=>read(()=>records.get(k)),getAll:()=>read(()=>[...records].filter(([key])=>key.startsWith('summary:')).map(([,entry])=>entry)),
    put:(value,key)=>{const copy=structuredClone(value);writes.push(()=>records.set(key,copy))},
    delete:key=>writes.push(()=>records.delete(key))}
   const tx={objectStore:()=>store}
   queueMicrotask(()=>{
+   for(const read of reads)read()
    if(state.rejectWrites&&writes.length)return tx.onabort()
    for(const write of writes)write()
    tx.oncomplete?.()
@@ -102,7 +109,7 @@ async function workshop(t,initial={}){
   if(location.hash==='#story')return navigate('#story')
   await settle()
  }
- return {state,host,doc,select,click,type,navigate,exit,saved:()=>records.get('card:'+id)}
+ return {id,records,state,host,doc,select,click,type,navigate,exit,saved:()=>records.get('card:'+id)}
 }
 
 test('Save & exit during generation keeps the finished card in the original draft without reopening the editor',async t=>{
@@ -350,4 +357,192 @@ test('only explicit feedback is sent, and a retry keeps the comment and the same
  assert.equal(saved().remaining,3)
  assert.doesNotMatch(JSON.stringify(saved()),/more colour/)
  assert.deepEqual(state.requests,['/api/feedback','/api/feedback'])
+})
+
+test('returning to preview while feedback is in flight cannot create a second receipt',async t=>{
+ const {state,host,exit,navigate,saved}=await workshop(t,card)
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ function submit(){
+  const fields={disabled:false},error={}
+  const form={dataset:{},matches:q=>q==='.cardFeedback',querySelector:q=>q==='fieldset'?fields:error,
+   elements:{rating:{value:'yes'},comment:{value:''}}}
+  return host.submit({target:form,preventDefault(){}})
+ }
+ assert.match(host.innerHTML,/<form class="cardFeedback"/)
+ const first=submit()
+ await exit()
+ await navigate('#create/preview')
+ assert.match(host.innerHTML,/Apply change/)
+ // A redraw can replace the disabled form with an enabled one before
+ // the first response arrives. Submit only if a fresh form is offered.
+ const second=host.innerHTML.includes('<form class="cardFeedback"')&&!host.innerHTML.includes('<fieldset disabled')?submit():undefined
+ response.resolve(Response.json({ok:true}))
+ await Promise.all([first,second])
+ assert.deepEqual(state.requests,['/api/feedback'])
+ assert.equal(saved().feedbackSent,true)
+})
+
+test('opening a new draft while a revision is pending preserves the revision on the original only',async t=>{
+ const {state,host,click,type,navigate,saved}=await workshop(t,card)
+ install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ type('change','Use blue ink');await click('send')
+ const opening=navigate('#create/new')
+ await settle()
+ assert.match(host.innerHTML,/Finishing your/)
+ response.resolve(Response.json({...card,theme:'sea',remaining:2}))
+ await opening
+ assert.match(host.innerHTML,/Choose photos/)
+ assert.doesNotMatch(host.innerHTML,/Apply change/)
+ assert.equal(saved().remaining,2)
+ assert.equal(saved().style,'sea')
+ assert.equal(saved().change,'')
+ assert.deepEqual(state.requests,['/api/studio'])
+})
+
+test('Save & exit cannot put photos back after another tab removed them',async t=>{
+ const {id,records,host,exit,select,saved,click,navigate}=await workshop(t,{photos:[original,small],ratios:[1,1]})
+ await navigate('#create/photos')
+ const updated={...saved(),revision:'newer',photos:[small],ratios:[1],step:'photos'}
+ records.set('card:'+id,updated)
+ records.set('summary:'+id,{id,count:1,step:'photos',revision:'newer'})
+ await exit()
+ assert.deepEqual(saved(),updated)
+ assert.equal(host.hidden,false)
+ assert.match(select('#mkStorage').innerHTML,/another tab/)
+ install(t,'confirm',()=>true)
+ const button={dataset:{act:'reloadDraft'},closest:key=>key.startsWith('button')?button:null}
+ await host.click({target:button})
+ await settle()
+ assert.ok(!host.innerHTML.includes(original))
+ assert.ok(host.innerHTML.includes(small))
+ assert.equal(saved().revision,'newer')
+ await click('removePhoto:0')
+ assert.equal(saved(),undefined)
+})
+
+test('a deleted draft stays deleted even if an older tab saves a legacy card',async t=>{
+ const {id,records,exit,select,saved}=await workshop(t,card)
+ records.delete('card:'+id)
+ records.delete('summary:'+id)
+ records.set('studio','different')
+ await exit()
+ assert.equal(saved(),undefined)
+ assert.equal(records.get('studio'),'different')
+ assert.match(select('#mkStorage').innerHTML,/another tab/)
+})
+
+test('deleting from a stale draft list must not delete a newer revision',async t=>{
+ const other={id:crypto.randomUUID(),step:'photos',time:Date.now(),count:1,revision:'old'}
+ const {records,click,navigate,select}=await workshop(t,{},other)
+ await navigate('#create/photos')
+ install(t,'confirm',()=>true)
+ const updated={...other,count:2,revision:'new'}
+ records.set('summary:'+other.id,updated)
+ records.set('card:'+other.id,updated)
+ await click('forget:'+other.id)
+ assert.deepEqual(records.get('card:'+other.id),updated)
+ assert.match(select('#mkStatus').textContent,/another tab/)
+ await click('forget:'+other.id)
+ assert.equal(records.has('card:'+other.id),false)
+})
+
+test('a failed revision remains visible on return to preview while the request is pending',async t=>{
+ const {state,click,type,exit,navigate,saved,select}=await workshop(t,card)
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ type('change','Use blue ink');await click('send');await exit()
+ const returning=navigate('#create/preview')
+ await settle()
+ response.resolve(new Response('offline',{status:503}))
+ await returning
+ assert.equal(saved().change,'Use blue ink')
+ assert.deepEqual(saved().pages,card.pages)
+ assert.match(select('#mkStatus').innerHTML,/Try again/)
+})
+
+test('a stale draft cannot spend an edit or send an older card to the writer',async t=>{
+ const {id,records,state,select,type,click,saved}=await workshop(t,card)
+ const newer={...saved(),revision:'newer',remaining:2}
+ records.set('summary:'+id,{id,revision:'newer'})
+ records.set('card:'+id,newer)
+ state.respond=()=>Response.json(card)
+ type('change','Use blue ink');await click('send')
+ assert.deepEqual(state.requests,[])
+ assert.deepEqual(saved(),newer)
+ assert.match(select('#mkStorage').innerHTML,/another tab/)
+ assert.equal(select('.composer textarea').readOnly,false)
+})
+
+test('an unreadable image in the middle of a batch does not drop the rest or waste a slot',async t=>{
+ const {host,doc,navigate,saved,select}=await workshop(t)
+ let closed=0,decoded=0
+ install(t,'createImageBitmap',async file=>{
+  if(file.bad)throw Error('decode failed')
+  return {width:++decoded*100,height:200,close(){closed++}}
+ })
+ const make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(){}}),
+  toDataURL:()=>decoded===1?original:small
+ }
+ await navigate('#create/photos')
+ const good={type:'image/jpeg'}
+ const add=async files=>{host.change({target:{id:'mkFiles',files}});await settle()}
+ await add([good,{...good,bad:true},good])
+ assert.deepEqual(saved().photos,[original,small])
+ assert.deepEqual(saved().ratios,[.5,1])
+ assert.match(select('#mkStatus').textContent,/2 of 3/)
+ await add(new Array(11).fill(good))
+ assert.equal(saved().photos.length,12)
+ assert.equal(saved().ratios.length,12)
+ assert.equal(closed,12)
+ assert.match(select('#mkStatus').textContent,/12 photos/)
+ assert.doesNotMatch(host.innerHTML,/Add photos/)
+})
+
+test('Back while feedback is saving cancels a pending switch to a new card',async t=>{
+ const {id,records,state,host,navigate,type,saved}=await workshop(t,card)
+ install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ const fields={disabled:false},error={}
+ const form={dataset:{},matches:q=>q==='.cardFeedback',querySelector:q=>q==='fieldset'?fields:error,
+  elements:{rating:{value:'almost'},comment:{value:''}}}
+ const sending=host.submit({target:form,preventDefault(){}})
+ const opening=navigate('#create/new')
+ await settle()
+ await navigate('#create/preview')
+ response.resolve(Response.json({ok:true}))
+ await Promise.all([sending,opening])
+ assert.equal(records.get('studio'),id)
+ assert.match(host.innerHTML,/Apply change/)
+ type('change','Use green ink')
+ t.mock.timers.tick(300);await settle()
+ assert.equal(saved().change,'Use green ink')
+ assert.equal(saved().feedbackSent,true)
+})
+
+test('Save & exit waits for the entire selected batch before leaving the editor',async t=>{
+ const {host,doc,navigate,saved,exit}=await workshop(t)
+ const image=Promise.withResolvers()
+ install(t,'createImageBitmap',async file=>file.pending?image.promise:{width:400,height:400,close(){}})
+ const make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(){}}),
+  toDataURL(){return this.width===400?original:small}
+ }
+ await navigate('#create/photos')
+ host.change({target:{id:'mkFiles',files:[{type:'image/jpeg'},{type:'image/jpeg',pending:true}]}})
+ await settle()
+ const leaving=exit()
+ await settle()
+ assert.equal(host.hidden,false)
+ image.resolve({width:200,height:400,close(){}})
+ await leaving
+ assert.equal(host.hidden,true)
+ assert.deepEqual(saved().photos,[original,small])
+ assert.deepEqual(saved().ratios,[1,.5])
 })
