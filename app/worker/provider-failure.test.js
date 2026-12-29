@@ -96,11 +96,11 @@ test('service, network and malformed response errors are safe, single-attempt fa
 })
 
 test('voice, transcription and chat use the same safe failures while voice attempts still count',async t=>{
- const queue=[failure(429,{type:'insufficient_quota'}),failure(429),failure(503),failure(408)]
+ const queue=[failure(429,{type:'insufficient_quota'}),...Array.from({length:9},()=>failure(429)),failure(503),failure(408)]
  const {post,requests}=await setup(t,async()=>queue.shift())
  const offer=()=>post({draft:crypto.randomUUID(),offer:'v=0\r\nm=audio 9'},'realtime')
- assert.equal((await expectFailure(await offer(),503,'provider_quota')).voice.remaining,1)
- assert.equal((await expectFailure(await offer(),429,'provider_rate_limit','17')).voice.remaining,0)
+ assert.equal((await expectFailure(await offer(),503,'provider_quota')).voice.remaining,9)
+ for(let n=8;n>=0;n--)assert.equal((await expectFailure(await offer(),429,'provider_rate_limit','17')).voice.remaining,n)
  const blocked=await offer()
  assert.equal(blocked.status,429)
  assert.ok(Number(blocked.headers.get('Retry-After'))>0)
@@ -109,5 +109,5 @@ test('voice, transcription and chat use the same safe failures while voice attem
  await expectFailure(note,502,'provider_unavailable')
  const chat=await post({...draft(),messages:['Who?', 'N'],interview:true,finish:false})
  await expectFailure(chat,504,'provider_timeout')
- assert.equal(requests.mock.callCount(),4)
+ assert.equal(requests.mock.callCount(),12)
 })

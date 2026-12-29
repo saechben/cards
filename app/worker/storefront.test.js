@@ -399,27 +399,53 @@ for(const [mode,personal,global] of [['public',2,8],['walkthrough',5,20]]){
   assert.equal((await post('studio',requestDraft(),users[0])).status,200)
  })
 
- test(mode+' keeps two voice sessions separate from the card allowance',async t=>{
+ test(mode+' keeps voice attempts separate from the card allowance',async t=>{
   const {env,post,signIn,config}=await setup()
   env.DEARLY_MODE=mode
   const user=await signIn('lou')
   const offer='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
   const external=t.mock.method(globalThis,'fetch',async url=>url.endsWith('calls')?
    new Response(offer,{headers:{Location:'/v1/realtime/calls/rtc_voice_test'}}):responseFor(sampleRecord))
-  const used=mode==='walkthrough'?2:0
+  const used=mode==='walkthrough'?2:0,limit=mode==='walkthrough'?10:2
   for(let i=0;i<used;i++)assert.equal((await post('studio',requestDraft(),user)).status,200)
   assert.deepEqual((await config(user.cookie)).usage.cards,{limit:personal,remaining:personal-used})
-  for(const n of [1,0]){
+  assert.deepEqual((await config(user.cookie)).usage.voice,{limit,remaining:limit})
+  for(let n=limit-1;n>=0;n--){
    const reply=await post('realtime',{draft:uuid(),offer},user)
-   assert.equal((await reply.json()).usageLimits.voice.remaining,n)
+   assert.equal(reply.status,200)
+   assert.deepEqual((await reply.json()).usageLimits.voice,{limit,remaining:n})
   }
   assert.equal((await post('realtime',{draft:uuid(),offer},user)).status,429)
   assert.equal((await config(user.cookie)).usage.voice.remaining,0)
-  assert.equal(external.mock.callCount(),used+2)
+  assert.equal(external.mock.callCount(),used+limit)
   assert.equal((await post('studio',requestDraft(),user)).status,200)
  })
 
 }
+
+test('walkthrough voice caps apply across testers and drafts before contacting the provider',async t=>{
+ const {env,post,signIn,config}=await setup()
+ env.DEARLY_MODE='walkthrough'
+ const [a,b,c]=await Promise.all(['a','b','c'].map(signIn))
+ const offer='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+ const start=(user,draft=uuid())=>post('realtime',{draft,offer},user)
+ const external=t.mock.method(globalThis,'fetch',async()=>
+  new Response(offer,{headers:{Location:'/v1/realtime/calls/rtc_voice_test'}}))
+ const draft=uuid()
+ for(let i=0;i<3;i++)assert.equal((await start(a,draft)).status,200)
+ assert.equal((await start(a,draft)).status,429)
+ assert.equal((await config(a.cookie)).usage.voice.remaining,7)
+ for(let i=0;i<7;i++)assert.equal((await start(a)).status,200)
+ for(let i=0;i<10;i++)assert.equal((await start(b)).status,200)
+ const denied=await start(c)
+ assert.equal(denied.status,429)
+ assert.match((await denied.json()).error,/studio has reached/)
+ assert.equal(external.mock.callCount(),20)
+ const date=new Date().toISOString().slice(0,10)
+ await sql(env,"UPDATE creator_budget SET draft='2000-01-01' WHERE draft=?",date).run()
+ assert.equal((await config(a.cookie)).usage.voice.remaining,10)
+ assert.equal((await start(c)).status,200)
+})
 
 test('the creator throttle, AI pause and text cap act before provider calls without blocking sign-in',async t=>{
  const {env,post,signIn,config}=await setup()

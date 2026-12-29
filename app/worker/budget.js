@@ -6,8 +6,8 @@ import {storefront} from './storefront.js'
 const budgets={
  cards:[2,8],composition:[12,40],conversation:[30,150],realtime:[2,8],transcription:[8,32]
 }
-// The invite-only trial allows more finished drafts without raising call caps.
-const trialBudgets={...budgets,cards:[5,20]}
+// The invite-only trial allows more drafts and voice connection attempts.
+const trialBudgets={...budgets,cards:[5,20],realtime:[10,20]}
 const dailyLimits=env=>env.DEARLY_MODE==='walkthrough'?trialBudgets:budgets
 const messages={
  cards:'You’ve used today’s new cards. You can still edit an existing card.',

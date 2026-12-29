@@ -133,8 +133,11 @@ In both the walkthrough and public modes, `worker/budget.js` reserves usage in D
 | New cards in public mode | 2 | 8 |
 | Writer attempts including edits and corrections | 12 | 40 |
 | Text interview turns | 30 | 150 |
-| Voice sessions | 2 | 8 |
+| Voice connection attempts during the invite-only walkthrough | 10 | 20 |
+| Voice connection attempts in public mode | 2 | 8 |
 | Dictated notes | 8 | 32 |
+
+Each draft permits up to three live voice connection attempts, including failed provider calls. This per-draft limit persists across daily resets. Both voice and text interviews require an available new card slot.
 
 The combined account ceiling is 50 AI attempts per day. Each card allows three successful changes. A question, failure or layout preview releases its new card reservation. Provider attempts still count. A change requires a prior completed draft for the same account. Existing edits remain available when new card slots run out, subject to the writer attempt ceiling. The site also bounds interview and revision context to 24,000 serialized characters.
 
