@@ -546,3 +546,66 @@ test('Save & exit waits for the entire selected batch before leaving the editor'
  assert.deepEqual(saved().photos,[original,small])
  assert.deepEqual(saved().ratios,[1,.5])
 })
+
+test('the design tray preserves the reply, makes no model call on tap and passes the final choice to the writer',async t=>{
+ const {host,state,select,type,click,saved}=await workshop(t)
+ const requests=[],response=Promise.withResolvers()
+ state.respond=payload=>{
+  requests.push(payload)
+  if(requests.length===1)return Response.json({question:'What should the cover feel like?'})
+  if(requests.length===2)return Response.json({readyToWrite:true})
+  return response.promise
+ }
+ await click('begin')
+ assert.match(host.innerHTML,/id="designTray">/)
+ type('prompt','For Mia, every Sunday at the lake');await click('send')
+ assert.match(host.innerHTML,/id="designTray" open/)
+ const options=[...host.innerHTML.matchAll(/data-act="template:([^"]+)"/g)].map(m=>m[1])
+ const answer='Like the first, but draw the red umbrella instead of the sun'
+ type('prompt',answer)
+ await click('template:'+options[1]);await click('template:'+options[0])
+ assert.equal(requests.length,1)
+ assert.equal(select('.messageLine textarea').value,answer)
+ assert.equal(saved().template.design.motif,'waves')
+ await click('send')
+ assert.match(host.innerHTML,/cardBuilding/)
+ assert.doesNotMatch(host.innerHTML,/class="messageLine"|data-act="finish"/)
+ assert.equal(requests.length,3)
+ assert.ok(requests[1].deferPhotos&&requests[2].finish)
+ for(const request of requests.slice(1)){
+  assert.equal(request.template.design.motif,'waves')
+  assert.equal(request.messages.at(-1),answer)
+  assert.equal(request.messages.length,4)
+  assert.deepEqual(request.ratios,[])
+ }
+ response.resolve(Response.json({...card,letterArt:'M0 0 L12 23'}));await settle()
+ assert.equal(saved().letterArt,'M0 0 L12 23')
+})
+
+test('ending explicitly immediately shows the loading page and a failed request restores the interview',async t=>{
+ const {state,host,type,click,select}=await workshop(t)
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ await click('begin');type('prompt','For Mia');await click('finish')
+ assert.match(host.innerHTML,/cardBuilding/)
+ assert.match(host.innerHTML,/role="status"/)
+ response.resolve(new Response(null,{status:503}));await settle()
+ assert.doesNotMatch(host.innerHTML,/cardBuilding/)
+ assert.match(host.innerHTML,/For Mia/)
+ assert.match(select('#mkStatus').innerHTML,/data-act="finish"/)
+})
+
+test('new card after preview opens an empty picker without confirming or overwriting its predecessor',async t=>{
+ const {state,id,records,host,type,click,navigate,saved}=await workshop(t)
+ install(t,'confirm',()=>assert.fail('Unexpected popup'))
+ install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
+ state.respond=()=>Response.json(card)
+ await click('begin');type('prompt','For Mia');await click('finish');await navigate('#create/preview')
+ await click('reset');await navigate(location.hash)
+ assert.equal(location.hash,'#create/photos')
+ assert.match(host.innerHTML,/Continue without photos/)
+ assert.match(host.innerHTML,/Saved cards on this device \(1\)/)
+ assert.doesNotMatch(host.innerHTML,/class="cardBuilding"|Apply change/)
+ assert.deepEqual(saved().pages,card.pages)
+ assert.notEqual(records.get('studio').id,id)
+})

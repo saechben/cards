@@ -49,3 +49,40 @@
  .designArt{transition:transform .23s ease}
  .designRail .designChoice:is(:hover,:focus-visible) .designArt{transform:translateY(-6px) rotate(0)}
 }
+
+/* A compact set of paper samples is always within reach while talking. */
+#designTray{flex:none;min-width:0;width:100%;max-width:530px;margin:2px auto 8px;font:14px/1.35 DM,sans-serif}
+#designTray summary{cursor:pointer;min-height:36px;width:fit-content;margin:auto;display:flex;align-items:center;gap:8px;list-style:none;color:#783c30;font-weight:700}
+#designTray summary::-webkit-details-marker{display:none}
+#designTray summary svg{width:24px;color:var(--red)}
+#designTray summary:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translate(1px,-1px) rotate(45deg)}
+#designTray[open] summary:after{transform:translate(1px,1px) rotate(225deg)}
+#designTray .designRail{padding:10px 12px 4px;gap:clamp(12px,4vw,25px);max-width:min(100%,70svh);margin:auto}
+#designTray .designChoice{flex:1 0 0;min-width:0}
+#designTray .designChoice span{margin-top:9px;font-size:clamp(11px,2.7vw,14px);line-height:1.2}
+#designTray .designChoice[aria-pressed=true] span:before{content:none}
+#designTray .designChoice[aria-pressed=true]:after{content:'✓';position:absolute;top:-7px;right:-7px;display:grid;place-items:center;width:20px;height:20px;background:#b62a21;color:white;font-size:12px;border-radius:50%}
+.designHint{color:var(--gray);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:12px;min-height:26px;font-size:13px;text-align:center;text-wrap:balance}
+.freeStyle{min-height:30px;text-decoration:underline;text-underline-offset:3px;color:var(--red);font-size:13px}
+.thread:has(#designTray[open]) .dialogue{padding-block:10px;min-height:116px}
+.thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:clamp(22px,2.2vw,30px)}
+.thread:has(#designTray[open]) .chatTip{display:none}
+.thread:has(#designTray[open]) .interviewBar{margin-top:9px}
+.workshop.chat:has(.voiceRoom #designTray[open]){margin-block:12px 32px}
+.voiceRoom:has(#designTray[open]) .aura{width:clamp(104px,17svh,148px);margin:0 auto 1.7svh}
+.voiceRoom:has(#designTray[open]) h1{font-size:clamp(25px,3vw,39px)}
+.voiceRoom:has(#designTray[open]) #heard{max-height:2.9em;margin-top:8px}
+.voiceRoom:has(#designTray[open]) #voiceHint{display:none}
+.voiceRoom #designTray{margin-top:12px}
+.voiceRoom:has(#designTray[open]) .interviewBar{margin-top:2px}
+@media(max-height:610px){
+ #designTray .designRail{max-width:min(100%,330px)}
+ #designTray summary{min-height:30px}
+ .thread:has(#designTray[open]){min-height:395px}
+ .designHint{font-size:12px}
+}
+@media(max-width:425px){
+ #designTray .designRail:has(>:nth-child(4)) .designChoice{flex-basis:26%}
+ .thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:22px}
+ #designTray .designRail{padding-inline:7px}
+}

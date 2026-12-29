@@ -19,7 +19,7 @@ export async function connectVoice(env,sdp,safetyId,language='en'){
   },
   instructions:conversationRules+`
 ${language==='de'?'Start in German. Use informal du.':'Start in English.'} Follow the sender if they prefer another language or resume in a different one. The requested language of the finished card may differ from the conversation.
-Speak like a relaxed friend. If interrupted, listen. Call wait_for_user without any speech when they need time. Only continue once they speak again. When ready to finish, call finish_interview without a farewell.`,
+Speak like a relaxed friend. If interrupted, listen. A styleHint update on its own is a tap. Remember it silently and let them keep speaking. Never treat a tap as a spoken answer or a reason to finish. Call wait_for_user without any speech when they need time. Only continue once they speak again. When ready to finish, call finish_interview without a farewell.`,
   tools:[
    {type:'function',name:'finish_interview',description:'Finish when the sender is done and ready for the card. Never while they are thinking.',parameters:{type:'object',properties:{},additionalProperties:false}},
    {type:'function',name:'wait_for_user',description:'Silently give the speaker the floor, including requests to pause, incomplete thoughts or background noise.',parameters:{type:'object',properties:{},additionalProperties:false}}

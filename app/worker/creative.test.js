@@ -19,7 +19,7 @@ async function setup(t,respond){
   const params=JSON.parse(body)
   assert.equal(url,'https://api.openai.com/v1/responses')
   assert.equal(params.store,false)
-  assert.equal(params.reasoning.effort,'high')
+  assert.equal(params.reasoning.effort,'xhigh')
   assert.equal(params.model,'gpt-6.3-astra')
   assert.doesNotMatch(body,/private-gift|private-signature|egg-words|jpeg;base64/)
   requests.push(JSON.parse(params.input))

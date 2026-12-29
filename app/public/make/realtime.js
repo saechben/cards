@@ -18,7 +18,8 @@ function sessionFailure(error,ref){
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
-export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait,lang=de?'de':'en',onStartup}){
+export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait,lang=de?'de':'en',onStartup}){
+ let ready=false
  let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
  let current=question,spoken=false,responding=false,ref,connectedAt
  const language=lang==='de'?'de':'en'
@@ -200,7 +201,8 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.'),300000)
     phase('waiting',de?'Gleich geht’s los…':'Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
-     text:JSON.stringify({priorQuestionsAndAnswers:turns,photoCount:photos,currentQuestion:question})}]}})
+     text:JSON.stringify({priorQuestionsAndAnswers:turns,photoCount:photos,currentQuestion:question,styleHint})}]}})
+    ready=true
     if(waiting)phase('listening',takeTime)
     else say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
      'Ask the current question in natural German using informal du. No introduction.':
@@ -221,5 +223,14 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
   if(responding)say({type:'response.cancel'})
   say({type:'output_audio_buffer.clear'})
  }
- return {start,close,finish,interrupt}
+ // A tap updates context without interrupting the speaker or adding a
+ // fabricated answer to the transcript. During setup the initial item carries it.
+ function setStyle(choice){
+  if(closed||ending)return
+  styleHint=choice??null
+  if(ready)say({type:'conversation.item.create',item:{type:'message',role:'user',content:[
+   {type:'input_text',text:JSON.stringify({styleHint})}
+  ]}})
+ }
+ return {start,close,finish,interrupt,setStyle}
 }

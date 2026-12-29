@@ -5,9 +5,9 @@ import {standalone} from '../public/make/card.js'
 
 // Exercise the actual offline script, which has no imports or browser globals
 // beyond the DOM. A static text assertion would miss a misplaced dependency.
-function readCard(design,artwork){
+function readCard(design,artwork,reverse){
  function element(tag){
-  const node={tag,className:'',children:[],dataset:{},style:{},
+  const node={tag,className:'',children:[],dataset:{},style:{setProperty(key,value){this[key]=value}},
    setAttribute(key,value){this[key==='class'?'className':key]=value},
    replaceChildren(...items){this.children=items},
    prepend(...items){this.children.unshift(...items)},
@@ -32,7 +32,7 @@ function readCard(design,artwork){
  const document={querySelector:()=>host,createElement:element,createElementNS:(_,tag)=>element(tag)}
  const pages=[
   {type:'cover',html:'{{title}}{{1}}',title:'Lavender',text:'',pics:[0]},
-  {type:'note',html:'{{text}}',text:'The sky over the lake.',pics:[],effect:'none'},
+  reverse||{type:'note',html:'{{text}}',text:'The sky over the lake.',pics:[],effect:'none'},
   {type:'album',html:'{{1}}{{2}}',pics:[1,2],captions:['Dawn','Dusk']},
   {type:'end',html:'{{text}}',text:'Bis bald',pics:[],effect:'none'}
  ]
@@ -70,4 +70,27 @@ test('legacy cards retain their original cover and unsupported artwork never bec
   assert.equal(host.querySelector('.paperDrawing'),undefined)
   assert.equal(!!host.querySelector('.editionCover'),!!style)
  }
+})
+
+test('the compiled margin sketch appears on the reverse of a standalone card',async t=>{
+ const {engine}=await import('./engine.js')
+ const {prepareStudio,designStudio}=await import('./studio.js')
+ const letterArt='M 8 20 Q 52 52 90 18 Q 53 60 8 20 Z'
+ const record={name:'Nina',sign:'',question:'',language:'de',theme:'pine',title:'Kaffeepause',
+  hello:'Nina,',letter:'Ich nehm den nächsten Umweg mit dir.',letterArt,coverPhoto:0,albums:[],finale:''}
+ t.mock.method(engine,'complete',async()=>({raw:JSON.stringify(record),usage:{input:1,output:1}}))
+ const input=prepareStudio({messages:['Eine Kaffeepause für Nina.'],language:'de',ratios:[],finish:true})
+ const card=await designStudio({OPENAI_API_KEY:'mock'},input,async()=>{})
+ const host=readCard(undefined,'',card.pages[1])
+ const next=host.querySelector('.advance')
+ await next.onclick()
+ next.onclick()
+ const sheet=host.querySelector('.composition')
+ const [heading]=sheet.children
+ const svg=heading.lastElementChild.firstElementChild
+ assert.equal(svg.tag,'svg')
+ assert.equal(svg.viewBox,'0 0 100 60')
+ assert.equal(svg.firstElementChild.d,letterArt)
+ assert.equal(sheet.querySelector('.setTitle').textContent,record.hello)
+ assert.equal(sheet.querySelector('.setText').textContent,record.letter)
 })

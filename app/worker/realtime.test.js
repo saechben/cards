@@ -354,3 +354,22 @@ for(const code of ['api_key_spend_limit_exceeded','credit_balance_exhausted','pr
   assert.equal(state.requests,1);assert.equal(state.finished,0)
  })
 }
+
+test('design taps update a live interview silently, including before connection and after clearing a choice',async t=>{
+ const {state,live,emit}=setup(t,false,'de')
+ const example={theme:'sea',design:{motif:'waves'}}
+ live.setStyle(example)
+ await live.start()
+ const content=e=>JSON.parse(e.item.content[0].text)
+ assert.deepEqual(content(state.sent[0]).styleHint,example)
+ emit('output_audio_buffer.started')
+ live.setStyle({theme:'pine'})
+ assert.deepEqual(content(state.sent.at(-1)),{styleHint:{theme:'pine'}})
+ live.setStyle(undefined)
+ assert.deepEqual(content(state.sent.at(-1)),{styleHint:null})
+ assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create','response.create','conversation.item.create','conversation.item.create'])
+ assert.equal(state.turns,undefined)
+ assert.equal(state.stopped,0)
+ live.finish();live.setStyle(example)
+ assert.equal(state.sent.length,4)
+})

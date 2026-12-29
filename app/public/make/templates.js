@@ -50,7 +50,39 @@ const motifs={
  none:'<path fill="none" stroke="currentColor" d="M7 25H73M20 30H60"/>'
 }
 const greeting=de?'Für dich':'For you'
+// The examples show three different compositions at postcard scale.
+function illustratedFront(motif){
+ if(motif==='waves')return `<text x="90" y="42" font-size="31">${greeting}</text>
+  <circle cx="108" cy="68" r="20" fill="#ee8352"/>
+  <path d="M6 80L40 74L59 78L79 74L100 79L145 69L174 76V114H6Z" fill="#467e9e"/>
+  <path d="M6 84Q48 76 90 84T174 84V114H6" fill="#154871"/>
+  <path d="M6 91Q45 84 78 91T155 91L174 87V114H6" fill="#277c89"/>
+  <path d="M6 97Q33 90 73 99T151 99L174 95V114H6" fill="#105177"/>
+  <g stroke="#ffdc9e" stroke-width="1.6" stroke-linecap="round"><path d="M92 82H115M103 86H123M92 90H109M103 95H114M105 100H115M105 105H110"/></g>
+  <path d="M50 49q6-2 9 3q1-6 7-7M38 57q4-1 6 2q2-4 5-4" stroke="currentColor" fill="none" stroke-width="1.6"/>
+  <path d="M30 82L46 58V82ZM49 68L58 82H49Z" fill="#fff5da"/><path d="M27 85H61L56 90H32" fill="#bc4027"/>`
+ if(motif==='botanical')return `<g transform="rotate(-6 90 42)">
+  <rect x="41" y="12" width="98" height="70" fill="#fffaf0"/>
+  <rect x="46" y="16" width="88" height="58" fill="#dde0bd"/>
+  <path d="M72 71Q82 42 110 25M80 71Q93 61 114 54M69 71Q67 54 62 44" fill="none" stroke="#325f43" stroke-width="1.5"/>
+  <path d="M82 54Q64 48 78 23Q92 37 82 54M90 42Q89 27 100 19Q104 33 90 42M84 50Q99 36 115 43Q99 54 84 50M74 67Q82 51 98 57Q95 66 74 67M65 61Q52 55 53 44Q68 52 65 61M92 68Q105 57 124 64Q113 73 92 68" fill="#315743"/>
+  <g fill="#c75536"><circle cx="62" cy="42" r="5"/><circle cx="116" cy="53" r="5"/><circle cx="109" cy="31" r="6"/><circle cx="115" cy="25" r="6"/><circle cx="118" cy="33" r="6"/></g>
+  <circle cx="114" cy="30" r="4" fill="#f3bd55"/>
+  <path d="M76 8l28 3-1 9-28-3Z" fill="#d2a758" opacity=".55"/></g>
+  <text x="90" y="106" font-size="25">${greeting}</text>`
+ if(motif==='celebration')return `<path d="M6 6H84V114H6Z" fill="#c03d36"/>
+  <g transform="translate(6 19) rotate(-8 40 35)">
+   <path d="M10 72L18 31L49 56Z" fill="#ffce74"/>
+   <path d="M15 46L34 62M12 59L23 67" stroke="#e76343" stroke-width="4"/>
+   <path d="M26 27Q38 22 29 14T37 1M37 33C54 6 54 40 68 20M48 44L68 38" fill="none" stroke="#ffe8cb" stroke-width="4"/>
+   <path d="M6 11l8 3-4 7-7-3ZM52 50l10 7-5 6-10-6Z" fill="#f2a5ab"/>
+   <circle cx="53" cy="10" r="6" fill="#ffce74"/><circle cx="62" cy="74" r="4" fill="#f9ece6"/>
+  </g><text x="129" y="52" font-size="29">${de?'Für':'For'}</text>
+  <text x="129" y="82" font-size="29">${de?'dich':'you'}</text>`
+}
 function cover({motif,cover}){
+ const illustrated=illustratedFront(motif)
+ if(illustrated&&styles.some(item=>item.design.motif===motif&&item.design.cover===cover))return illustrated
  const art=motifs[motif]
  if(cover==='split')return '<path d="M90 13V107" stroke="currentColor" opacity=".3"/><g transform="translate(9 29)">'+art+'</g><text x="132" y="67" font-size="21">'+greeting+'</text>'
  if(cover==='print')return '<g transform="translate(44 10) rotate(-5 46 36)"><rect width="92" height="72" fill="#fffdf7"/><rect x="4" y="4" width="84" height="56" fill="var(--tint)"/><g transform="translate(6 2)">'+art+'</g></g><text x="90" y="105" font-size="25">'+greeting+'</text>'
@@ -80,4 +112,23 @@ export function templatePicker(selected){
   '<div class="designControls"><div role="radiogroup" aria-label="'+(de?'Vorschau der Seiten':'Preview pages')+'">'+
   pages.map((label,i)=>'<label><input type="radio" name="samplePage" value="'+i+'" '+(i===0?'checked':'')+'>'+label+'</label>').join('')+
   '</div><button type="button" data-act="template:auto" aria-pressed="'+(!item)+'">'+(de?'Im Gespräch entscheiden':'Let the interview decide')+'</button></div></details>'
+}
+
+// Three stable, named examples let the interviewer understand "the second
+// one" even when the saved design library changes. No personal content.
+export function designTray(selected,open){
+ const choice=clean(selected)
+ const key=choice?keyOf(choice):'auto'
+ const options=styles.map(item=>[keyOf(item),item])
+ if(choice&&!options.some(([k])=>k===key)){
+  catalog.set(key,choice)
+  options.push([key,choice])
+ }
+ const title=choice?names[choice.design.motif]:(de?'Designideen':'Design ideas')
+ const hint=choice?(de?'Was möchtest du daran ändern?':'What would you change about it?'):
+  (de?'Wähle eine Richtung oder beschreib deine eigene.':'Pick a look or describe your own.')
+ const reset=choice?'<button type="button" class="freeStyle" data-act="template:auto">'+(de?'Auswahl aufheben':'Clear selection')+'</button>':''
+ return '<details id="designTray"'+(open?' open':'')+'><summary><svg aria-hidden="true" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="6" width="17" height="13" rx="1" transform="rotate(-14 2 6)"/><rect x="11" y="6" width="19" height="14" rx="1" fill="#fffcf5" transform="rotate(8 11 6)"/><path d="M22 10l4 .6-.4 3-4-.6Z" fill="currentColor"/></svg>'+
+  title+'</summary><div class="designRail">'+options.map(row=>sample(row,key)).join('')+'</div>'+
+  '<div class="designHint"><span role="status">'+hint+'</span>'+reset+'</div></details>'
 }

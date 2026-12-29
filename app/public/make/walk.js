@@ -3,10 +3,11 @@ import {agreement,gate,shopHome,policy} from './shop.js?v=23'
 import {readReply,report,reportStartup} from './recovery.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=18'
+import {liveInterview} from './realtime.js?v=19'
+import {building} from './building.js?v=1'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=19'
-import {templatePicker,templateAt,loadTemplates} from './templates.js?v=1'
+import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -16,7 +17,7 @@ const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const newId=()=>crypto.randomUUID()
 const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
-let writing,importing,feedbackRequest,storageFailed=false,storageConflict=false
+let writing,creating=false,trayOpen,importing,feedbackRequest,storageFailed=false,storageConflict=false
 function issue(stage){if(isWalkthrough(config))report(stage)}
 addEventListener('error',()=>issue('runtime'))
 addEventListener('unhandledrejection',()=>issue('promise'))
@@ -218,7 +219,7 @@ function savedList(){
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
 addEventListener('beforeunload',event=>{
- if(writing||importing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
+ if(creating||writing&&data.step==='preview'||importing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
 })
 function note(message){
  const n=$('#mkStatus')
@@ -249,10 +250,10 @@ function languageSwitch(){
  return '<span class="languages" role="group" aria-label="'+t('Language','Sprache')+'">'+
   button('en','English')+'<span aria-hidden="true">/</span>'+button('de','Deutsch')+'</span>'
 }
-function header(active){
+function header(active,building=false){
  const steps=flow(),current=steps.indexOf(active)
  return '<div class="makerBar"><a class="logo" href="#story" aria-label="'+t('Dear Memori home','Dear Memori Startseite')+'"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
- (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':languageSwitch()+accountControls())+'</div>'
+ (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(building||i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(building||interviewActive?'':languageSwitch()+accountControls())+'</div>'
 }
 function lastOrder(){
  if(config.public||config.service==='demo'&&!data.order)return ''
@@ -263,7 +264,10 @@ const mic='<svg width="19" height="21" viewBox="0 0 24 24" fill="none" stroke="c
 function limitNotice(){
  const usage=accountUsage()
  let hint
- if(usage?.cards.remaining===0)hint=t('No new AI card drafts left today. You can still use any remaining edits.','Du hast heute alle neuen Karten erstellt. Verbleibende Änderungen kannst du weiter nutzen.')
+ if(usage?.cards.remaining===0){
+  const time=new Date(usage.resetAt).toLocaleTimeString(de?'de-CH':undefined,{hour:'numeric',minute:'2-digit'})
+  return '<small class="draftNotice">'+t('You can create your next card at '+time+'. You can still work on saved cards.','Ab '+time+' Uhr kannst du die nächste Karte erstellen. Gespeicherte Karten kannst du weiter bearbeiten.')+'</small>'
+ }
  else if(data.step==='chat'&&config.realtime&&usage?.voice.remaining===0)hint=t('No voice sessions left today. You can still chat by text.','Du hast heute alle Sprachinterviews genutzt. Du kannst im Chat weiterschreiben.')
  return hint?'<small class="draftNotice">'+hint+'<br>'+resetLabel(usage)+'</small>':''
 }
@@ -279,14 +283,14 @@ function photos(){
  const has=data.photos.length,old=!!data.pages.length
  const framing=config.writer?.name==='OpenAI'?t('We send small previews to OpenAI to fit your photos automatically.','Für den automatischen Bildausschnitt senden wir kleine Vorschaubilder an OpenAI.'):t('Photos fit the layout automatically.','Deine Fotos passen sich automatisch der Karte an.')
  return '<section class="upload">'+intro(t('Start with <em>your photos.</em>','Zuerst <em>deine Fotos.</em>'),t('Pick up to 12 favourites. We’ll turn them into a card together.','Wähle bis zu 12 Lieblingsfotos aus. Gemeinsam machen wir daraus eine Karte.'))+
- limitNotice()+'<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
+ '<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
  (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="'+t('Photo ','Foto ')+(i+1)+'"><button class="cross" aria-label="'+t('Remove photo ','Foto entfernen · ')+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files',t('+ Add photos','+ Fotos hinzufügen'),'morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">'+t('Choose photos ','Fotos auswählen ')+arrow+'</span><span>'+t('or drop them here','oder hier ablegen')+'</span></button>')+
  '<div class="underPhotos">'+(has?'<span>'+has+t(' / 12 photos',' / 12 Fotos')+'</span>':typeof stories!=='undefined'&&stories.length?sampleButton():'')+'<small>'+framing+t(' Originals stay on this device.',' Die Originale bleiben auf diesem Gerät.')+'</small></div>'+
  templatePicker(data.template)+
  '<div class="startActions">'+btn('story',has?t('Tell me your story ','Erzähl mir davon ')+arrow:t('Continue without photos ','Ohne Fotos weiter ')+arrow,has?'pill':'link')+'</div>'+
- '<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+'</section>'
+ limitNotice()+'<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+'</section>'
 }
 const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
 const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
@@ -311,6 +315,10 @@ function interviewEntry(){
    (data.photos.length||data.turns.length?btn('layout',t('Preview layout only','Nur das Layout ansehen'),'quiet'):'')+btn('step:photos',t('Back to photos','Zurück zu den Fotos'),'link')+'</section>'
  }
  const usage=accountUsage(),left=usage?.voice.remaining
+ if(usage?.cards.remaining===0)return '<section class="chatDesk welcome">'+
+  intro(t('Your <em>next card.</em>','Deine <em>nächste Karte.</em>'))+limitNotice()+
+  btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
+  btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</section>'
  const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
  const notice=data.channel==='talk'?(usage?t('Live AI voice · Up to 5 minutes · Audio streams to OpenAI.','KI-Gespräch · Bis zu 5 Minuten · Audio wird an OpenAI übertragen.'):t('Live AI voice · Audio streams to OpenAI.','KI-Gespräch · Audio wird an OpenAI übertragen.')):t('Your answers go to ','Deine Antworten gehen an ')+h(config.writer.name)+'.'
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
@@ -328,16 +336,29 @@ function interviewBar(talk){
  return '<div class="interviewBar">'+(config.realtime?btn('switch',talk?pen+t(' Switch to writing',' Zum Chat'):wave+t(' Switch to voice',' Zum Gespräch'),'switchMode'):'')+
  btn('finish',t('End interview','Interview beenden'),'endInterview')+'</div>'
 }
+function latestQuestion(){
+ const log=$('.dialogue')
+ if(log){log.scrollTop=log.scrollHeight}
+}
+addEventListener('resize',()=>{if(interviewActive)latestQuestion()})
+function showBuilding(){
+ creating=true
+ document.title=t('Making your card · Dear Memori','Deine Karte entsteht · Dear Memori')
+ host.removeAttribute('aria-busy')
+ host.innerHTML=header('chat',true)+'<main class="workshop">'+building()+'</main>'
+ scrollTo(0,0)
+}
 function conversation(){
  if(!interviewActive)return interviewEntry()
+ const examples=designTray(data.template,trayOpen??(data.turns.length>0&&!data.waiting))
  if(data.channel==='talk')return '<section class="voiceRoom" data-phase="idle">'+
  '<button class="aura" aria-label="'+t('Speak','Sprechen')+'" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
  '<div id="phase" role="status">'+t('Tap to speak','Zum Sprechen tippen')+'</div><h1>'+h(ask())+'</h1>'+
- '<p id="heard">'+h(data.prompt)+'</p>'+
+ '<p id="heard">'+h(data.prompt)+'</p>'+examples+
  '<div id="voiceHint">'+t('You can interrupt or say “that’s all” to finish.','Du kannst mich unterbrechen oder mit „Das war’s“ aufhören.')+'</div>'+interviewBar(true)+'</section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
  return '<section class="thread"><div class="dialogue" role="log" aria-label="'+t('Your interview','Dein Interview')+'">'+[...data.turns,...(data.waiting?[]:[ask()])].map((line,i,lines)=>i>0&&i%2===0&&line===lines[i-2]?'':bubble(line,i)).join('')+'</div>'+
- '<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+t('Write a reply…','Schreib eine Antwort …')+'">'+h(data.prompt)+'</textarea>'+
+ examples+'<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+t('Write a reply…','Schreib eine Antwort …')+'">'+h(data.prompt)+'</textarea>'+
  '<button aria-label="'+t('Send reply','Antwort senden')+'" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
  interviewBar(false)+'<small class="chatTip">'+(data.waiting?t('Take your time. Continue whenever you’re ready.','Lass dir Zeit. Schreib weiter, wenn du so weit bist.'):t('You can ask for ideas or end the interview at any time.','Du kannst jederzeit nach Ideen fragen oder das Interview beenden.'))+'</small></section>'
 }
@@ -384,7 +405,7 @@ function draw(scroll=true,openAt){
  if(s==='preview'&&feedbackRequest)$('.cardFeedback')?.replaceWith?.(feedbackRequest.form)
  if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
- if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
+ if(log){resizeReply($('.messageLine textarea'));latestQuestion()}
  if(scroll)scrollTo(0,0)
 }
 async function decodePhoto(file){
@@ -537,7 +558,8 @@ async function route(){
   if(root==='create'){
    if((!arg||arg==='new')&&feedbackRequest)asPage(intro(t('Saving your feedback…','Dein Feedback wird gespeichert …')))
    if(writing){
-    asPage(intro(t('Finishing your <em>draft.</em>','Gleich <em>fertig.</em>'),t('Keep this tab open while we finish your last request.','Lass diesen Tab offen, bis deine Anfrage abgeschlossen ist.')))
+    if(creating)showBuilding()
+    else asPage(intro(t('Finishing your <em>draft.</em>','Gleich <em>fertig.</em>'),t('Keep this tab open while we finish your last request.','Lass diesen Tab offen, bis deine Anfrage abgeschlossen ist.')))
     await writing.catch(error=>{writeError=error})
    }
   }
@@ -601,13 +623,15 @@ function phase(state,label){
 function startLive(){
  note('')
  const original=data.prompt.trim(),prior=data.turns.length
- live=liveInterview({draft:data.id,lang:language,onStartup:ms=>{if(isWalkthrough(config))reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
+ live=liveInterview({draft:data.id,lang:language,styleHint:data.template,onStartup:ms=>{if(isWalkthrough(config))reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
   onWait:()=>{data.waiting=true;save()},
   onQuestion:q=>{
+   if(trayOpen===undefined&&data.turns.length&&$('#designTray'))$('#designTray').open=true
    data.waiting=false;data.question=q;$('.voiceRoom h1').textContent=q;$('#heard').textContent='';save()
   },
   onTurns:turns=>{
    if(original)turns[prior+1]=[original,turns[prior+1]].join(' ')
+   if(trayOpen===undefined&&data.question&&$('#designTray'))$('#designTray').open=true
    data.turns=turns;data.prompt='';$('#heard').textContent=turns.at(-1);save()
   },
   onFinish:()=>{
@@ -691,7 +715,7 @@ async function send(finish=false,compose=false){
  // Finish saving this draft before another editor can replace it.
  const task=sendDraft(finish,compose)
  writing=task
- try{return await task}finally{if(writing===task)writing=null}
+ try{return await task}finally{if(writing===task){writing=null;creating=false}}
 }
 async function sendDraft(finish,compose){
  const edit=data.step==='preview'&&!compose
@@ -704,7 +728,7 @@ async function sendDraft(finish,compose){
  const payload={draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={design:c.design,artwork:c.artwork,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
+  payload.current={design:c.design,artwork:c.artwork,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    frames:data.frames,pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
   payload.context=data.turns
@@ -712,7 +736,7 @@ async function sendDraft(finish,compose){
  const saving=save()
  const field=$(compose?'[data-act=compose]':'[data-act=send]')
  if(field)field.disabled=true
- if(compose&&field)field.textContent=t('Writing your card…','Deine Karte wird geschrieben …')
+ if(finish&&!edit)showBuilding()
  else if(edit){
   $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent=t('Making changes…','Änderungen werden übernommen …')
  }else{
@@ -722,32 +746,29 @@ async function sendDraft(finish,compose){
   if($('.dialogue')){
    const editor=$('.messageLine textarea');editor.value='';editor.readOnly=true
    if(message)addLine(message,'reply')
-   addLine(finish?t('Making your card…','Deine Karte entsteht …'):t('Thinking…','Ich überlege …'),'question working')
+   addLine(t('Thinking…','Ich überlege …'),'question working')
   }else{
    if(message)$('#heard').textContent=message
-   phase('thinking',finish?t('Making your card…','Deine Karte entsteht …'):t('Thinking…','Ich überlege …'))
+   phase('thinking',t('Thinking…','Ich überlege …'))
   }
  }
  let result
  try{
   if(!await saving&&storageConflict){
    if(seq===epoch){
-    if(!edit&&!compose)draw(false)
+    if(!edit)draw(false)
     $('#mkStorage')?.scrollIntoView({block:'nearest'})
    }
    return
   }
   const framePhotos=config.writer?.name==='OpenAI'&&data.photos.length>0
-  if(framePhotos&&!edit&&!finish){
-   // The interviewer only needs a count. Prepare images once it finishes.
+  if(!edit&&!finish){
+   // A separate decision lets the UI show real generation progress even
+   // when there are no photos. It does not add a model call.
    result=await request('studio',{...payload,deferPhotos:true})
    if(result.readyToWrite){
     finish=true;payload.finish=true
-    if(seq===epoch){
-     const busyLine=$('.dialogue .working span')
-     if(busyLine)busyLine.textContent=t('Making your card…','Deine Karte entsteht …')
-     if($('.endInterview'))$('.endInterview').disabled=true
-    }
+    if(seq===epoch)showBuilding()
    }
   }
   if(!result||result.readyToWrite){
@@ -758,14 +779,13 @@ async function sendDraft(finish,compose){
  }catch(error){
   error.stage=edit?'edit':finish?'generate':'chat'
   error.retry=compose?'compose':finish?'finish':'send'
-  if(seq===epoch&&!edit&&!compose){
+  if(seq===epoch&&!edit){
    data.channel='write'
    save();draw(false)
   }
   throw error
  }finally{
   pending=false
-  if(compose&&field&&seq===epoch){field.disabled=false;field.innerHTML=t('Write my card','Karte schreiben')+arrow}
   if(edit&&seq===epoch){
    $('.composer textarea').readOnly=false;$('.record').disabled=false
    field.disabled=false;field.innerHTML=t('Apply change','Änderung übernehmen')+arrow
@@ -775,7 +795,7 @@ async function sendDraft(finish,compose){
  if(result.waiting){
   data.turns=turns;data.waiting=true;data.prompt='';save()
   if(seq!==epoch)return
-  if(ending){ending=false;draw(false);return sendDraft(true,false)}
+  if(ending){ending=false;return sendDraft(true,false)}
   draw(false)
   startQuestion()
   return
@@ -784,7 +804,7 @@ async function sendDraft(finish,compose){
  if(result.question){
   data.turns=turns;data.question=result.question;data.prompt='';save()
   if(seq!==epoch)return
-  if(ending){ending=false;draw(false);return sendDraft(true,false)}
+  if(ending){ending=false;return sendDraft(true,false)}
   draw(false);startQuestion();return
  }
  const frames=result.frames||[]
@@ -806,7 +826,7 @@ async function sendDraft(finish,compose){
   if(data.secret.trim())data.pages[1].egg=data.secret.trim()
   if(data.gift.trim())data.pages.at(-1).surprise=data.gift.trim()
  }
- data.design=result.design;data.artwork=result.artwork
+ data.design=result.design;data.artwork=result.artwork;data.letterArt=result.letterArt
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
  data.order='';data.change='';data.remaining=result.remaining;data.legacy=false
@@ -825,6 +845,19 @@ async function act(action){
   const seq=epoch
   if(location.hash.startsWith('#create/')&&(needsSave()||data.channel==='talk')&&!await save())return
   if(seq===epoch)location.replace('?lang='+k+location.hash)
+  return
+ }
+ if(a==='template'&&data.step==='chat'&&interviewActive){
+  const picker=$('#designTray')
+  if(!picker)return
+  data.template=templateAt(k)
+  live?.setStyle(data.template)
+  trayOpen=true
+  picker.outerHTML=designTray(data.template,true)
+  const target=k==='auto'?$('#designTray summary'):$('#designTray [aria-pressed=true]')
+  target?.focus({preventScroll:true})
+  latestQuestion()
+  save()
   return
  }
  if(a==='template'&&data.step==='photos'){
@@ -868,8 +901,8 @@ async function act(action){
  if(a==='choose'&&(config.realtime||k==='write')){
   data.channel=k;save();draw(false);$('[data-act="choose:'+k+'"]').focus({preventScroll:true});return
  }
- if(a==='begin'&&config.ai){
-  interviewActive=true;draw()
+ if(a==='begin'&&config.ai&&accountUsage()?.cards.remaining!==0){
+  trayOpen=undefined;interviewActive=true;draw()
   startQuestion();return
  }
  if(a==='switch'&&config.realtime){
@@ -941,6 +974,7 @@ async function act(action){
 // the photos or interrupting an interview if the library is unavailable.
 host.addEventListener('toggle',async event=>{
  const picker=event.target
+ if(picker.id==='designTray'&&picker.isConnected){trayOpen=picker.open;latestQuestion();return}
  if(picker.id!=='templates'||!picker.open||picker.dataset.loaded)return
  picker.dataset.loaded='1'
  await loadTemplates()
@@ -966,7 +1000,7 @@ host.addEventListener('click',async e=>{
  }
  const b=e.target.closest('button[data-act]')
  if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
-  ending=true;b.textContent=t('Finishing…','Fast fertig …');b.disabled=true;return
+  ending=true;showBuilding();return
  }
  if(b&&!b.disabled)locked(()=>act(b.dataset.act))
 })
@@ -997,7 +1031,7 @@ host.addEventListener('input',e=>{
  if(!['change','prompt','secret','gift'].includes(field))return
  if($('#mkStatus [data-act]'))note('')
  data[field]=e.target.value
- if(field==='prompt')resizeReply(e.target)
+ if(field==='prompt'){resizeReply(e.target);latestQuestion()}
  if(field==='prompt'||field==='change')$('[data-act=send]').disabled=recording||!data[field].trim()
  clearTimeout(saveTimer);saveTimer=setTimeout(save,250)
 })

@@ -132,7 +132,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
  }
  if(creative&&!claude){
   payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.3-astra'
-  payload.reasoning={effort:'high'}
+  payload.reasoning={effort:payload.model==='gpt-6.3-astra'?'xhigh':'high'}
   if(previews.length)payload.input=[{role:'user',content:[
    {type:'input_text',text:JSON.stringify(input)},
    ...previews.map(image_url=>({type:'input_image',image_url,detail:'low'}))

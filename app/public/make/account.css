@@ -17,7 +17,7 @@
 .accountUsage dl,.accountUsage dd{margin:0}
 .accountUsage dl div+div{margin-top:4px}
 .accountUsage dd{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
-.workshop .draftNotice{margin:-12px auto 24px;color:#823026;text-wrap:balance}
+.workshop .draftNotice{margin:14px auto 24px;max-width:38em;color:var(--gray);font:14px/1.5 DM,sans-serif;text-align:center;text-wrap:balance}
 .accountSheet .accountAlert{color:var(--red);font-size:14px;margin:12px 0 0}
 .accountClose{position:absolute;top:8px;right:8px;width:44px;height:44px;font-size:28px}
 .accountLogin{display:inline-flex;align-items:center;min-height:44px;max-width:100%;border-radius:24px;vertical-align:middle}

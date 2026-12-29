@@ -31,7 +31,7 @@ async function harness(t,generate){
  const send=extra=>post({draft,messages:['Dear N, I ate three.'],ratios:[],...extra})
  return {draft,send,calls,post}
 }
-test('studio uses the measured records and asks at most one question before generating',async t=>{
+test('studio avoids sample counts and can clarify a standalone brief before generating',async t=>{
  const {send,calls}=await harness(t,n=>n===1?{...record,question:'Who is it for?'}:record)
  assert.equal((await send()).question,'Who is it for?')
  const card=await send({messages:['Picnic','Who is it for?','N']})
@@ -41,10 +41,10 @@ test('studio uses the measured records and asks at most one question before gene
  assert.equal(card.stationery,'postcard-v1')
  const input=JSON.parse(calls[1].input)
  assert.equal(input.canAsk,false)
- assert.equal(input.referenceMeasurements.stories,10)
- assert.equal(input.referenceMeasurements.printsPerAlbum.median,3)
+ assert.equal(input.referenceMeasurements,undefined)
+ assert.equal(input.styleHint,undefined)
  assert.equal(calls[0].model,'gpt-6.3-astra')
- assert.equal(calls[0].reasoning.effort,'high')
+ assert.equal(calls[0].reasoning.effort,'xhigh')
  assert.equal(calls[0].store,false)
  assert.doesNotMatch(calls[0].instructions,/cqw|inline CSS|HTML/)
  assert.equal((await send()).status,429)
@@ -289,7 +289,7 @@ test('a local layout can later be written by Astra without using a change',async
  assert.match(card.pages[1].text,/Kisten/)
 })
 
-test('a German interview supplies the story while a chosen style reaches only the writer',async t=>{
+test('a German interview and its chosen visual reference reach both agents',async t=>{
  const style={theme:'sea',motion:'auto',lettering:'serif',design:{motif:'route',cover:'poster',album:'stack',turn:'fold'}}
  const artwork='M12 60 Q65 7 125 36 L150 47'
  const interview=['Für wen?','Für Mia, die sich mit mir auf dem Weg zum Kaffee verlaufen hat.']
@@ -299,7 +299,7 @@ test('a German interview supplies the story while a chosen style reaches only th
  const result=await send({interview:true,language:'de',messages:interview,template:style})
  assert.equal(result.status,200)
  assert.match(calls[0].instructions,/German/)
- assert.equal(JSON.parse(calls[0].input).styleHint,undefined)
+ assert.deepEqual(JSON.parse(calls[0].input).styleHint,style)
  const writing=JSON.parse(calls[1].input)
  assert.deepEqual(writing.styleHint,style)
  assert.equal(writing.interfaceLanguage,'de')
@@ -310,4 +310,80 @@ test('a German interview supplies the story while a chosen style reaches only th
  assert.equal(result.pages[1].turn,'fold')
  assert.deepEqual(result.pages[2].pics,[])
  assert.equal(result.pages[2].text,'Einmal um den Block.')
+})
+
+test('a photo-free conversation can hand off to a visible building step before the writer starts',async t=>{
+ const {send,calls}=await harness(t,n=>n===1?{action:'finish',message:''}:record)
+ const interview={interview:true,messages:['For whom?','N, after our picnic.'],ratios:[]}
+ assert.deepEqual(await send({...interview,deferPhotos:true}),{status:200,readyToWrite:true})
+ assert.equal(calls.length,1)
+ assert.equal(JSON.parse(calls[0].input).photoCount,0)
+ const card=await send({...interview,finish:true})
+ assert.equal(card.remaining,3)
+ assert.equal(calls.length,2)
+ const writing=JSON.parse(calls[1].input)
+ assert.equal(writing.referenceMeasurements,undefined)
+ assert.deepEqual(writing.interviewContext,[{question:'For whom?',answer:interview.messages[1]}])
+})
+
+test('personal sketches on the letter survive revisions and use the validated offline layout',async t=>{
+ const {paperLayout}=await import('../public/make/layout.js')
+ const art='M 14 29 Q 20 57 42 57 Q 69 57 75 29 Z M 75 29 Q 98 32 77 43'
+ const first={...record,artwork:'M4 28 C6 72 144 72 152 28',letterArt:art}
+ const {send,calls,post}=await harness(t,n=>n===1?first:{...record,hello:'',artwork:'keep',letterArt:'keep'})
+ const card=await send({interview:true,finish:true,messages:['A memory?','We shared a bowl of soup afterwards.']})
+ assert.equal(card.letterArt,art)
+ assert.ok(calls[0].text.format.schema.required.includes('letterArt'))
+ const change=await send({current:card,messages:['Skip the greeting.']})
+ assert.equal(JSON.parse(calls[1].input).current.letterArt,art)
+ assert.equal(change.artwork,first.artwork)
+ assert.equal(change.letterArt,art)
+ const id=crypto.randomUUID()
+ const delivery={...change,title:record.title,photos:[]}
+ delete delivery.letterArt // The sender ships the compiled page, not the editor field.
+ assert.equal((await post({id,expected:'demo',card:delivery},'checkout')).status,200)
+ const saved=await post({token:(await post({id},'order')).token},'open')
+ for(const version of [card,change,saved]){
+  const letter=version.pages[1]
+  assert.equal(letter.text,record.letter)
+  const {slots,nodes}=paperLayout(letter.html)
+  assert.deepEqual(slots,version===card?['title','text']:['text'])
+  assert.match(JSON.stringify(nodes),/M 14 29 Q 20 57/)
+ }
+})
+
+test('invalid letter artwork is dropped without sacrificing the personal text or using a repair',async t=>{
+ for(const value of ['M10 15 L14 61','M11 20 L101 21','M12 30 L50 40"/><script>hidden</script>','keep']){
+  await t.test(value.slice(0,12),async t=>{
+   const {send,calls}=await harness(t,()=>({...record,letterArt:value}))
+   const card=await send({finish:true})
+   assert.equal(card.letterArt,'')
+   assert.equal(card.pages[1].text,record.letter)
+   assert.doesNotMatch(card.pages[1].html,/path|script/)
+   assert.equal(calls.length,1)
+  })
+ }
+})
+
+test('explicit German feedback can override a selected motif and change the layout and pacing',async t=>{
+ const template={theme:'sea',motion:'auto',lettering:'serif',design:{motif:'waves',cover:'poster',album:'strip',turn:'slide'}}
+ const messages=['Für wen?','Für Lea. Wir haben neulich auf dem Balkon Kartoffeln geerntet.',
+  'Was gefällt dir an deinem Beispiel?','Nur die Schrift. Lieber grün, keine Wellen. Erst die Skizze, dann das Foto.']
+ const letter='Lea, ich hätte nie gedacht, dass ich auf unserem Balkon mal nach dem Abendessen buddeln würde.'
+ const output={...record,language:'de',name:'Lea',title:'Erntedank',hello:'',letter,
+  lettering:'serif',motion:'auto',theme:'pine',design:{motif:'none',cover:'split',album:'story',turn:'fold'},
+  artwork:'M20 42 C16 8 118 6 131 37 C148 74 31 79 20 42 Z M55 33 L58 35',
+  albums:[{title:'',story:'',prints:[{number:1,caption:'Reicht für zwei.'}]}]}
+ const {send,calls}=await harness(t,()=>output)
+ const card=await send({interview:true,language:'de',finish:true,messages,ratios:[.9],template})
+ assert.equal(calls.length,1)
+ const input=JSON.parse(calls[0].input)
+ assert.equal(input.referenceMeasurements,undefined)
+ assert.deepEqual(input.styleHint,template)
+ assert.equal(input.interviewContext.at(-1).answer,messages.at(-1))
+ assert.deepEqual(card.design,output.design)
+ assert.equal(card.theme,'pine')
+ assert.equal(card.pages[1].text,letter)
+ assert.deepEqual(card.pages.map(p=>p.pics),[[],[],[0]])
+ assert.doesNotMatch(JSON.stringify(card),/Wellen|Schrift|interviewContext/)
 })
