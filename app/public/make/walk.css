@@ -183,8 +183,13 @@
 .bubble+.bubble{margin-top:22px}
 .bubble.question{font:clamp(26px,2.4vw,36px)/1.16 Instrument,serif;letter-spacing:-.02em;text-wrap:pretty}
 .bubble.question svg{flex:none;color:var(--red);width:.82em;height:.82em;transform:rotate(-12deg);margin-top:.18em}
-.bubble.question:only-child{margin:clamp(12px,10svh,85px) auto 0;flex-direction:column;align-items:center;max-width:12em;text-align:center;font-size:clamp(37px,5vw,63px);line-height:1.04;text-wrap:balance;gap:22px}
+.dialogue:has(.question:only-child){display:flex;flex-direction:column;container-type:size}
+.bubble.question:only-child{margin:auto;flex:none;flex-direction:column;align-items:center;max-width:12em;text-align:center;font-size:clamp(23px,min(max(37px,5vw),17cqh),63px);line-height:1.04;text-wrap:balance;gap:min(22px,6cqh)}
 .bubble.question:only-child svg{width:.68em;height:.68em}
+@container (height < 150px){
+ .bubble.question:only-child svg{display:none}
+ .bubble.question:only-child{max-width:100%}
+}
 .bubble.reply{margin-left:auto;border-radius:22px 22px 5px 22px;background:#f6e8dc;padding:14px 20px;font-size:17px;line-height:1.5;max-width:83%}
 .bubble.working{font:italic 24px Instrument;color:#745348}
 .messageLine{display:flex;align-items:flex-end;gap:10px;padding:9px 10px 9px 20px;border-radius:32px;background:#fffefa;border:1px solid #d6c6b7;box-shadow:0 6px 19px #3818070a}
@@ -224,7 +229,6 @@
  .endInterview{padding-inline:13px}
  .thread{height:calc(100dvh - 146px);min-height:310px}
  .dialogue{padding-block:14px}
- .bubble.question:only-child{margin-top:5svh}
  .bubble.reply{font-size:16px}
  .voiceRoom .aura{width:clamp(135px,24svh,210px)}
 }

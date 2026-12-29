@@ -89,15 +89,20 @@ async function workshop(t,initial={}){
   Object.assign(target,{value,dataset:{field}})
   host.input({target})
  }
+ async function navigate(hash){
+  location.hash=hash
+  for(const fn of listeners.get('hashchange'))await fn()
+  await settle()
+ }
  async function exit(){
   const link={href:'https://preview.test/#story'}
   let prevented=false
   await host.click({target:{closest:key=>key.includes('#story')?link:null},preventDefault(){prevented=true}})
   if(!prevented)location.href=link.href
-  if(location.hash==='#story')for(const fn of listeners.get('hashchange'))await fn()
+  if(location.hash==='#story')return navigate('#story')
   await settle()
  }
- return {state,host,doc,select,click,type,exit,saved:()=>records.get('card:'+id)}
+ return {state,host,doc,select,click,type,navigate,exit,saved:()=>records.get('card:'+id)}
 }
 
 test('Save & exit during generation keeps the finished card in the original draft without reopening the editor',async t=>{
@@ -191,6 +196,38 @@ test('a malformed first card response keeps the original prompt available for on
 
 const original='data:image/jpeg;base64,/9j/QUJDREVGR0g='
 const small='data:image/jpeg;base64,/9j/QQ==',crop='data:image/jpeg;base64,/9j/QUJD'
+
+test('switching languages immediately after removing the last photo commits the deletion before reload',async t=>{
+ const {state,navigate,click,saved}=await workshop(t,{photos:[original],ratios:[1.5]})
+ await navigate('#create/photos')
+ await click('removePhoto:0')
+ await click('language:de')
+ assert.equal(state.redirect,'?lang=de#create/photos')
+ assert.equal(saved(),undefined)
+})
+
+test('returning to photos during decoding shows the imported photo on the same draft',async t=>{
+ const {host,doc,navigate,saved}=await workshop(t)
+ const image=Promise.withResolvers()
+ install(t,'createImageBitmap',()=>image.promise)
+ const make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(){}}),
+  toDataURL:()=>original
+ }
+ await navigate('#create/photos')
+ host.change({target:{id:'mkFiles',files:[{type:'image/jpeg'}]}})
+ await navigate('#story')
+ const returning=navigate('#create/photos')
+ await settle()
+ image.resolve({width:1200,height:800,close(){}})
+ await returning
+ await settle()
+ assert.deepEqual(saved().photos,[original])
+ assert.ok(host.innerHTML.includes(original))
+ assert.doesNotMatch(host.innerHTML,/Continue without photos/)
+})
+
 async function photoWorkshop(t,initial){
  const studio=await workshop(t,{photos:[original],ratios:[1.5],sharePreviews:false,...initial})
  install(t,'Image',class{naturalWidth=1200;naturalHeight=800;async decode(){}})

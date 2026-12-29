@@ -8,7 +8,7 @@ function makePaper(canvas, kind, createSurface, custom) {
  birthday:['#bc322b','#ffd5cf','#ffe084','For Jo','Happy birthday, Jo!','You get the last cherry.','Breakfast at our bakery tomorrow?  Luca'],
  christmas:['#175542','#c9dfd9','#f6c350','For Liv','Merry Christmas, Liv!','The lights are on for you.','See you at the cabin on the 23rd.  Papa']
  }[kind]
- if(custom){theme[3]="For "+custom.name;theme[4]=custom.title;theme[5]=custom.first;theme[6]=custom.last}
+ if(custom){theme[3]=custom.addressee||"For "+custom.name;theme[4]=custom.title;theme[5]=custom.first;theme[6]=custom.last}
  const [accent,pale,yellow,name,title,first,last]=theme,white='#fff7e2',red='#cf392c',green='#1a5b44',dark='#183756',blue='#266aa2'
  let seed=477
  function rand(){seed=(seed*16807)%2147483647;return seed/2147483647}

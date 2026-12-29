@@ -84,7 +84,12 @@ function pick(k){
  theme=k
  all('[data-theme]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.theme===k))
  all('.chapters p')[2].textContent=notes[k]
- draw=makePaper(card,k,surface)
+ const message=homeDE?{
+  travel:{title:'Grüsse aus Amalfi',first:'Nächsten Juli wieder an denselben Strand?',last:'Der Fensterplatz ist für dich.  Sam'},
+  birthday:{title:'Alles Gute, Jo!',first:'Die letzte Kirsche gehört dir.',last:'Morgen früh in unserer Bäckerei?  Luca'},
+  christmas:{title:'Frohe Weihnachten, Liv!',first:'Ich hab das Licht für dich angelassen.',last:'Bis am 23. in der Hütte.  Papa'}
+ }[k]:null
+ draw=makePaper(card,k,surface,message?{...message,addressee:'Für '+person}:undefined)
  refresh()
 }
 function locationFor(x){
@@ -215,7 +220,8 @@ function route(){
  $('.hero .guide span').textContent=homeDE?(films?'Für Videos scrollen':'Zum Öffnen scrollen'):films?'Scroll to watch':'Scroll to open'
  $('.explore').textContent=homeDE?(films?'Videos ansehen':'Karte öffnen'):films?'Watch the cards':'See it open'
  document.title='Dear Memori — '+(onShelf||films?(homeDE?'Karten entdecken':'Explore cards'):homeTitle)
- if(!onShelf)scrollTo(0,0)
+ if(films)show.scrollIntoView({block:'start'})
+ else if(!onShelf)scrollTo(0,0)
  videos.forEach(mediaState)
  if(mode==='story'){pick('travel');setStep(0);update()}
  kinetic()

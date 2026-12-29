@@ -7,7 +7,7 @@ const source=file=>readFileSync(new URL('../public/'+file,import.meta.url),'utf8
 function home(lang){
  const elements=new Map()
  const node=()=>({dataset:{},style:{setProperty(){}},children:[],
-  addEventListener(){},setAttribute(key,value){this[key]=value},
+  scrollIntoView(options){this.scrollTarget=options.block},addEventListener(){},setAttribute(key,value){this[key]=value},
   append(...items){this.children.push(...items)},insertAdjacentHTML(){},querySelector:select})
  function select(key){
   if(!elements.has(key))elements.set(key,node())
@@ -29,6 +29,7 @@ test('homepage applies the selected language to the hero, navigation and short f
  for(const lang of ['de','en']){
   assert.ok(html.includes('href="?lang='+lang+'"'))
   const {heading,select,document}=home(lang)
+  assert.equal(select('#screenings').scrollTarget,'start')
   assert.equal(heading.textContent,lang==='de'?'Eine Karte,':'A card worth')
   assert.equal(select('.languages a[lang="'+lang+'"]')['aria-current'],'true')
   assert.equal(document.title,lang==='de'?'Dear Memori — Karten entdecken':'Dear Memori — Explore cards')

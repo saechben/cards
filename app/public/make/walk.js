@@ -145,8 +145,10 @@ function save(){
    const tx=db.transaction('local','readwrite'),store=tx.objectStore('local')
    const id=data.id
    const item={id,name:data.name,count:data.photos.length,step:data.step,time:Date.now()}
-   store.put(id,'studio')
-   if(meaningful(data)){
+   // Keep the selected interview mode on refresh without listing an empty card.
+   const hasContent=meaningful(data)
+   store.put(hasContent?id:{id,studio:true,channel:data.channel},'studio')
+   if(hasContent){
     store.put(data,'card:'+id);store.put(item,'summary:'+id)
     tx.oncomplete=()=>{savedCards.set(id,item);resolve(storageState(true))}
    }else{
@@ -157,8 +159,11 @@ function save(){
   }catch{resolve(storageState(false))}
  })
 }
+// Clearing the last piece of content is also an edit. Flush it before a
+// navigation can cancel a pending write or reopen the old record.
+const needsSave=()=>meaningful(data)||saveTimer!==undefined||savedCards.has(data.id)
 async function switchCard(id){
- if(meaningful(data)&&!await save())throw Error(t('Couldn’t save your current card. Keep this tab open and check browser storage.','Deine Karte konnte nicht gespeichert werden. Lass diesen Tab offen und prüfe deinen Browserspeicher.'))
+ if(needsSave()&&!await save())throw Error(t('Couldn’t save your current card. Keep this tab open and check browser storage.','Deine Karte konnte nicht gespeichert werden. Lass diesen Tab offen und prüfe deinen Browserspeicher.'))
  const draft=id?await readDraft('card:'+id):null
  if(id&&!draft)throw Error(t('This draft is no longer available on this device.','Dieser Entwurf ist auf diesem Gerät nicht mehr verfügbar.'))
  data=draft?restore(draft):empty()
@@ -173,7 +178,7 @@ function savedList(){
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
 addEventListener('beforeunload',event=>{
- if(writing||storageFailed&&meaningful(data)){event.preventDefault();event.returnValue=true}
+ if(writing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
 })
 function note(message){
  const n=$('#mkStatus')
@@ -342,7 +347,6 @@ function draw(scroll=true,openAt){
  if(scroll)scrollTo(0,0)
 }
 async function addPhotos(files){
- const start=epoch
  const list=Array.from(files).slice(0,12-data.photos.length)
  const draft=data.id
  let size=data.photos.reduce((a,x)=>a+x.length,0)
@@ -360,7 +364,10 @@ async function addPhotos(files){
   data.ratios[data.photos.length]=Number((canvas.width/canvas.height).toFixed(3))
   data.photos.push(src);changed()
  }
- save();if(start===epoch)draw(false)
+ save()
+ // A sender may leave and return while a large photo decodes. Update the
+ // visible picker for this draft, never a new draft or the home screen.
+ if(data.id===draft&&data.step==='photos'&&!host.hidden&&location.hash==='#create/photos')draw(false)
 }
 function approvedCard(){
  const c=pageCard()
@@ -735,7 +742,7 @@ async function act(action){
  if(a==='language'&&['de','en'].includes(k)){
   if(recording||interviewActive||writing)return
   const seq=epoch
-  if(location.hash.startsWith('#create/')&&meaningful(data)&&!await save())return
+  if(location.hash.startsWith('#create/')&&(needsSave()||data.channel==='talk')&&!await save())return
   if(seq===epoch)location.replace('?lang='+k+location.hash)
   return
  }
@@ -820,9 +827,11 @@ async function act(action){
  }
  if(a==='removePhoto'){
   data.photos.splice(i,1);data.ratios.splice(i,1)
-  changed();draw(false)
+  data.order=''
+  draw(false)
+  await save()
  }
-else if(a==='checkout')await checkout()
+ else if(a==='checkout')await checkout()
  else if(a==='copy'){try{await navigator.clipboard.writeText(link);note(t('Private link copied.','Privater Link kopiert.'))}catch{$('#cardLink').select();note(t('Copy the selected link.','Kopiere den markierten Link.'))}}
  else if(a==='download')await download()
  else if(a==='refresh')await route()
@@ -852,7 +861,7 @@ host.addEventListener('toggle',async event=>{
 },true)
 host.addEventListener('click',async e=>{
  const leaving=e.target.closest('a[href="#story"],#mkStatus a')
- if(leaving&&meaningful(data)&&location.hash.startsWith('#create')){
+ if(leaving&&needsSave()&&location.hash.startsWith('#create')){
   e.preventDefault()
   const seq=epoch
   if(await save()&&seq===epoch)location.href=leaving.href

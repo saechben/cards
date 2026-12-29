@@ -92,6 +92,8 @@ function display(index,animate=true){
    }
   }
  }
+ // Remember which control had focus before replacing or disabling it.
+ const active=document.activeElement,wasDot=dots.contains(active),wasSpot=spots.contains(active)
  next.textContent=prompts[page]
  previous.disabled=page===0
  dots.replaceChildren(...labels.map((v,i)=>{
@@ -106,6 +108,9 @@ function display(index,animate=true){
  })
  else if(page===6)spots.append(button('',de?'Versteckte Nachricht':'A hidden note','petal',secret))
  else spots.append(button('',de?prompts[page]:prompts[page]+' on the card',page===1||page===3?'parcel':'whole',()=>advance()))
+ if(wasDot)dots.children[page].focus()
+ else if(wasSpot)(spots.firstElementChild||next).focus()
+ else if(active===previous&&previous.disabled)next.focus()
 }
 function advance(){display((page+1)%7)}
 function back(){if(page)display(page-1)}
