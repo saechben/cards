@@ -5,6 +5,8 @@ const person='<path d="M4 20a8 7 0 0 1 16 0M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/>
 const envelope='<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'
 const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
 
+export const isWalkthrough=config=>config?.public===true&&config.service==='walkthrough'
+
 export function loginURL(){
  const route=location.hash
  // A recipient's secret card URL must never be included in an OAuth request.
@@ -18,9 +20,10 @@ export function googleSignIn(){
 }
 export function accountControls(){
  if(!config?.public)return ''
- const label=config.account?'My cards':'Sign in'
+ const orders=config.account&&!isWalkthrough(config)
+ const label=orders?'My cards':config.account?'Account':'Sign in'
  return '<button type="button" class="accountButton" aria-haspopup="dialog" aria-label="'+label+'" title="'+label+'">'+
-  icon(config.account?envelope:person)+'<span>'+label+'</span></button>'
+  icon(orders?envelope:person)+'<span>'+label+'</span></button>'
 }
 export function initAccount(next){
  config=next
@@ -50,15 +53,16 @@ function showAccount(failed=false){
  activeDialog=dialog
  dialog.className='accountSheet'
  dialog.setAttribute('aria-labelledby','accountHeading')
- const owner=config.account
+ const owner=config.account,privatePreview=isWalkthrough(config)
  dialog.innerHTML='<button class="accountClose" type="button" aria-label="Close dialog" autofocus>×</button>'+
   (owner?
-   '<h2 id="accountHeading">My <em>cards.</em></h2><p class="accountIdentity"></p>'+
-   '<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>'+
+   '<h2 id="accountHeading">'+(privatePreview?'Private <em>preview.</em>':'My <em>cards.</em>')+'</h2><p class="accountIdentity"></p>'+
+   (privatePreview?'':'<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>')+
    '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
    '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+
-   '<p>'+(failed?(config.service==='test'?'The preview is invite-only. Try signing in with the Google account that was invited.':
+   '<p>'+(failed?(privatePreview||config.service==='test'?'The preview is invite-only. Try signing in with the Google account that was invited.':
     'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.'):
+    privatePreview?'Use your invited Google account to create a card in the private preview.':
     'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
@@ -88,7 +92,7 @@ function showAccount(failed=false){
  }
  document.body.append(dialog)
  dialog.showModal()
- if(owner)loadOrders(dialog)
+ if(owner&&!privatePreview)loadOrders(dialog)
 }
 const post=path=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dearly-Account':config.account?.scope||''},body:'{}',cache:'no-store',redirect:'error'})
 async function signOut(dialog){

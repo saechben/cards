@@ -23,7 +23,7 @@ export function authConfigured(env){
 // Google permits any account to grant basic identity scopes even in Testing.
 // Check invitations again on each request so removing one takes effect at once.
 function allowed(env,email){
- if(env.DEARLY_MODE!=='public'||env.STRIPE_MODE==='live')return true
+ if(env.DEARLY_MODE!=='walkthrough'&&(env.DEARLY_MODE!=='public'||env.STRIPE_MODE==='live'))return true
  if(typeof email!=='string'||!email.includes('@'))return false
  const wanted=email.trim().toLowerCase()
  return (env.TESTER_EMAILS||'').split(/[,\s]+/).some(value=>value.toLowerCase()===wanted)

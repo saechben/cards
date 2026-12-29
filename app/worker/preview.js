@@ -5,7 +5,7 @@ import {inspectModels} from './readiness.js'
 // downloading an API key. Never expose orders, auth, billing or R2 this way.
 export async function previewRequest(request,env,ctx){
  const path=new URL(request.url).pathname
- if(env.DEARLY_MODE==='public')return new Response('Preview disabled',{status:403})
+ if(['public','walkthrough'].includes(env.DEARLY_MODE))return new Response('Preview disabled',{status:403})
  if(path==='/ready'&&request.method==='GET'){
   return Response.json(await inspectModels(env))
  }

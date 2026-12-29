@@ -188,7 +188,7 @@ async function api(request,env,ctx,url,owner,account){
  if(action==='studio')return studio(env,owner,body)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){
-  check(body.expected===mode&&mode!=='disabled','Checkout is unavailable. Please refresh.',409)
+  check(body.expected===mode&&['test','live','demo'].includes(mode),'Checkout is unavailable. Please refresh.',409)
   if(publicSite)check(body.acceptTerms===true,'Review the terms before checkout.',422)
   validate(body.card)
   await reserve(env,owner,new Date().toISOString().slice(0,10),'orders',40)

@@ -1,4 +1,4 @@
-import {initAccount,accountControls,googleSignIn} from './account.js?v=20'
+import {initAccount,accountControls,googleSignIn,isWalkthrough} from './account.js?v=20'
 import {agreement,gate,shopHome,policy} from './shop.js?v=20'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
@@ -179,7 +179,7 @@ function photos(){
  (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="Photo '+(i+1)+'"><button class="cross" aria-label="Remove photo '+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files','+ Add photos','morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">Choose photos '+arrow+'</span><span>or drop them here</span></button>')+
- '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':stories.length?btn('samples','Try sample photos','link'):'')+'<small>Original photos stay here until checkout.</small></div>'+
+ '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':stories.length?btn('samples','Try sample photos','link'):'')+'<small>'+(isWalkthrough(config)?'Private preview · Your originals stay on this device.':'Original photos stay here until checkout.')+'</small></div>'+
  '<div class="startActions">'+btn('story',has?'Tell me your story '+arrow:'Continue without photos '+arrow,has?'pill':'link')+'</div>'+
  '<div class="draftTools">'+(old?btn('resume','Return to preview','link'):'')+(old||has||data.prompt||data.turns.length?btn('reset','Start over','quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">Last order</a>':'')+'</div>'+savedList()+'</section>'
 }
@@ -253,18 +253,21 @@ function layoutPreview(){
 }
 function preview(){
  if(data.layoutOnly)return layoutPreview()
- const test=config.service==='demo',available=config.service==='test'||config.service==='live'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
  intro('One last <em>look.</em>','Open the envelope and turn the card over.')+
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,'Restore full photo '+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+data.remaining+' '+(data.remaining===1?'change':'changes')+' left</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">Connect the writer to request changes.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
- '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
+ checkoutPanel()+btn('reset','Start a new card','quiet')+'</section></div>'
+}
+function checkoutPanel(){
+ if(isWalkthrough(config))return '<small class="terms">Private preview · Your draft is saved in this browser.</small>'
+ const test=config.service==='demo',available=config.service==='test'||config.service==='live'
+ return '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
  btn('checkout',test?'Try demo checkout':!available?'Checkout unavailable':config.service==='test'?'Test Stripe checkout':'Pay CHF '+config.price/100+' with Stripe','pill',config.service==='disabled'||config.public)+
  (config.public?(config.service==='test'?'<small>Test payment only. No real charge.</small>':''):
- '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Your 30-day link is private to this preview. You can share the HTML download.</small>')+
- btn('reset','Start a new card','quiet')+'</section></div>'
+ '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Your 30-day link is private to this preview. You can share the HTML download.</small>')
 }
 function draw(scroll=true,openAt){
  stopVoice()
@@ -303,6 +306,7 @@ function approvedCard(){
  return {...c,photos:used.map(i=>c.photos[i]),pages:c.pages.map(p=>({surprise:'',...p,pics:p.pics.map(i=>used.indexOf(i))}))}
 }
 async function checkout(){
+ if(isWalkthrough(config))return
  if(data.layoutOnly)throw Error('Write the card before checkout.')
  if(!valid())throw Error('Your draft is incomplete. Start a new card to continue.')
  if(config.public&&!$('#acceptTerms')?.checked)throw Error('Please review the terms first.')
@@ -382,8 +386,9 @@ async function route(){
   await configured
   if(!config||(!config.ai&&arg==='chat'))await configure()
   if(seq!==epoch)return
+  if(root==='order'&&isWalkthrough(config)){location.replace('#story');return}
   if(root==='terms'||root==='privacy'){
-   document.title='Dear Memori · '+(root==='terms'?'Terms of sale':'Privacy')
+   document.title='Dear Memori · '+(root==='terms'?(isWalkthrough(config)?'Preview terms':'Terms of sale'):'Privacy')
    return asPage(policy(root,config))
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){

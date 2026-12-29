@@ -54,6 +54,14 @@ The default cloud check and CI only request the OpenAI model list. A 403 explici
 
 To check actual generation on a private deployment, manually run `npm run check:cloud -- --generate` from `app/`. This replaces the inventory check with two billable synthetic requests to the configured chat and creative models. Each request allows at most 600 output tokens and the workflow makes no retries. The check saves only pass/fail flags. It uses no customer data and is disabled in CI and on public deployments.
 
+## Invite-only walkthrough
+
+Use this before setting up Stripe. Provision the Google web client with the exact callback `https://<host>/auth/callback` and configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TESTER_EMAILS` and `OPENAI_API_KEY` as Worker secrets. Use a comma-separated list of invited Google email addresses. Set only the Actions variable `DEARLY_PREVIEW_HOSTNAME` to the approved bare hostname. Keep `DEARLY_HOSTNAME` unset. Deploy main after checking the zone and existing DNS records. The generated configuration chooses `DEARLY_MODE=walkthrough` and rejects simultaneous preview and public hosts.
+
+Anonymous visitors can see the sign-in page and its branding assets. Invitations are checked against verified Google accounts on every session lookup. Invited users may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, orders, sharing, recipient access and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+
+Check anonymous access to the root, gallery, config and studio, then try an invited and uninvited account. To disconnect the preview, detach the custom domain in Cloudflare and remove the preview hostname variable. Remove stale route and mode settings in the Worker as well. To move to the public sandbox, remove the preview variable before configuring the public hostname. Confirm user authorization for public access first.
+
 ## Customer launch
 
 ### Choose the site and identity

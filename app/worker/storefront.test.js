@@ -240,3 +240,64 @@ test('removing a tester stops creator access without breaking delivery',async t=
  assert.equal((await post('open',{token})).status,200)
  assert.equal(external.mock.callCount(),0)
 })
+
+test('private walkthrough serves only sign-in until invited, always disables billing and delivery',async t=>{
+ const {env,dispatch,post,signIn,config}=await setup()
+ Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',
+  ENABLE_SALES:'yes',SUPPORT_EMAIL:'support@example.test',SELLER_NAME:'Example',SELLER_ADDRESS:'Test Street 1'})
+ const guest=await dispatch('/')
+ assert.equal(guest.status,200)
+ assert.match(guest.headers.get('x-robots-tag'),/noindex/)
+ const html=await guest.text()
+ assert.match(html,/Sign in with Google/)
+ assert.doesNotMatch(html,/Test Street|example.test|fixture|Home|<script/)
+ assert.equal((await dispatch('/auth/login')).status,303)
+ assert.equal((await dispatch('/make/google-sign-in.png')).status,200)
+ for(const path of ['/api/config','/make/walk.js','/gallery/stories.json','/media/fan.webp','/index.html']){
+  assert.equal((await dispatch(path)).status,401,path)
+ }
+ const alice=await signIn('alice')
+ const me=await config(alice.cookie)
+ assert.equal(me.service,'walkthrough')
+ assert.equal(me.address,undefined)
+ assert.equal(me.seller,undefined)
+ const page=await dispatch('/',{headers:{cookie:alice.cookie}})
+ assert.equal(await page.text(),'Home')
+ assert.match(page.headers.get('cache-control'),/no-store/)
+ const provider=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected provider request')})
+ for(const path of ['open','assist','checkout','stripe-hook','orders','order','delete']){
+  assert.equal((await post(path,{expected:'walkthrough',acceptTerms:true,card},alice)).status,404,path)
+ }
+ for(const path of ['voice','studio','realtime']){
+  assert.equal((await post(path,{},alice,{'X-Dearly-Account':null})).status,401,path)
+  assert.equal((await post(path,{},alice,{Origin:'https://other.example'})).status,403,path)
+ }
+ assert.equal(provider.mock.callCount(),0)
+ delete env.TESTER_EMAILS
+ assert.equal((await dispatch('/api/config',{headers:alice})).status,401)
+ assert.match(await (await dispatch('/',{headers:alice})).text(),/Sign in with Google/)
+})
+
+test('invited creators can use voice and the writer before connecting Stripe',async t=>{
+ const {env,post,signIn}=await setup()
+ env.DEARLY_MODE='walkthrough'
+ delete env.STRIPE_MODE
+ delete env.STRIPE_SECRET_KEY
+ delete env.STRIPE_WEBHOOK_SECRET
+ const user=await signIn('author')
+ const draft=uuid()
+ const offer='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+ const calls=[]
+ t.mock.method(globalThis,'fetch',async(url,{body})=>{
+  calls.push(url)
+  if(url.endsWith('/realtime/calls'))return new Response(offer)
+  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({name:'',sign:'',albums:[],question:'Who is it for?'})}]}]})
+ })
+ const voice=await post('realtime',{draft,offer},user)
+ assert.equal(voice.status,200)
+ assert.equal((await voice.json()).answer,offer)
+ const studio=await post('studio',{draft,messages:['I have two photos.'],ratios:[]},user)
+ assert.equal(studio.status,200)
+ assert.equal((await studio.json()).question,'Who is it for?')
+ assert.deepEqual(calls,['https://api.openai.com/v1/realtime/calls','https://api.openai.com/v1/responses'])
+})

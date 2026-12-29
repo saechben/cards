@@ -2,7 +2,7 @@ import {authConfigured} from './auth.js'
 import {service} from './payments.js'
 import {supportEmail} from './contact.js'
 
-export const storefront=env=>env.DEARLY_MODE==='public'
+export const storefront=env=>['public','walkthrough'].includes(env.DEARLY_MODE)
 export function merchant(env){
  const email=supportEmail(env)
  const seller=env.SELLER_NAME?.trim(),address=env.SELLER_ADDRESS?.trim()
@@ -10,6 +10,7 @@ export function merchant(env){
  return {seller,address,supportEmail:email}
 }
 export function checkoutMode(env){
+ if(env.DEARLY_MODE==='walkthrough')return authConfigured(env)&&env.OPENAI_API_KEY?'walkthrough':'disabled'
  const mode=service(env)
  if(!storefront(env))return mode
  if(!authConfigured(env)||!env.OPENAI_API_KEY||!env.SAMPLES)return 'disabled'

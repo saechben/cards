@@ -3,6 +3,7 @@ import {cleanup} from './payments.js'
 import {storefront} from './storefront.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import app from './index.js'
+import {walkthrough} from './walkthrough.js'
 let remoteKeys,issuer
 async function identify(request,env){
  const token=request.headers.get('Cf-Access-Jwt-Assertion')
@@ -45,7 +46,15 @@ async function route(request,env,ctx){
 }
 export default {
  async fetch(request,env,ctx){
-  try{return harden(await route(request,env,ctx))}catch{return unavailable()}
+  try{
+   if(env.DEARLY_MODE==='walkthrough'){
+    const response=harden(await walkthrough(request,env,ctx))
+    response.headers.set('Cache-Control','private, no-store')
+    response.headers.set('X-Robots-Tag','noindex, nofollow')
+    return response
+   }
+   return harden(await route(request,env,ctx))
+  }catch{return unavailable()}
  },
  async scheduled(event,env,ctx){
   ctx.waitUntil(Promise.all([cleanup(env),clearExpiredSessions(env)]))

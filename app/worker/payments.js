@@ -14,7 +14,7 @@ function check(ok,status=400,message='Invalid checkout request.'){
 }
 
 export function service(env){
- if(!env.BUCKET||!env.DB)return 'disabled'
+ if(env.DEARLY_MODE==='walkthrough'||!env.BUCKET||!env.DB)return 'disabled'
  const key=env.STRIPE_SECRET_KEY
  if(env.DEARLY_MODE!=='public'){
   if(!key)return 'demo'
