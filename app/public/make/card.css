@@ -88,36 +88,44 @@
 
 /* The edition travels with the card, including in an offline download. */
 .keepsake.postal{
- --paper:#fff9eb;--gold:#b89755;--wax:#a22d2a;
+ --paper:#fff8ef;--gold:#ad8251;--wax:#a42e40;--stock:#efd6cb;
+ --rule:color-mix(in srgb,var(--dark) 29%,transparent);
+ --edge:color-mix(in srgb,var(--dark) 12%,var(--stock));
+ --tint:color-mix(in srgb,var(--stock) 40%,var(--paper));
  --grain:repeating-radial-gradient(ellipse at 42% 60%,#78471709 0 .45px,transparent .6px 2px) 0 0/7px 5px;
  --shadow:0 1px 2px #160e0a40,0 3px 1px #987448,0 6px 6px #160d0840,0 18px 34px -9px #24140961;
 }
+.keepsake.postal.sea{--paper:#f8faf6;--wax:#275883;--stock:#bfd7df}
+.keepsake.postal.pine{--paper:#fbf8e9;--wax:#25604f;--stock:#c8d3be}
+.keepsake.postal.sun{--paper:#fffae9;--wax:#ba4f22;--stock:#f4d396}
 .postal .paperLeaf{perspective-origin:center;box-shadow:var(--shadow);border-radius:1px}
 .keepsake.postal .paperFace{
  color:var(--dark);padding:7cqw;outline:none;border:none;
  background:var(--grain),linear-gradient(120deg,#fff5,transparent 58%,#ae7f3412),var(--paper)
 }
-.postal .paperFace:after{
- content:'';position:absolute;inset:2.4cqw;border:1px solid #b8975580;
- outline:1px solid #b8975540;outline-offset:.78cqw;pointer-events:none
-}
+.postal .paperFace:after{content:'';position:absolute;inset:2.4cqw;pointer-events:none;border:1px solid var(--rule)}
 .postal .paperFace.cover{min-height:66.667cqw;cursor:pointer;border-image:none}
 .liveMock .postal .cover{cursor:auto}
 .postal .composition{font:6cqw/1.18 Hand,cursive;text-align:left}
 .postal .cover .composition{text-align:center}
 .postal .cover .composition>.setTitle{font:italic 11.6cqw/1.03 Instrument,serif;text-wrap:balance}
-.postal .cover .composition:not(:has(svg,img)):before{
+.postal .cover .composition:not(.editionCover):not(:has(svg,img)):before{
  content:'♥';display:block;color:var(--wax);font:5cqw/1.25 Georgia,serif;margin:0 auto 2cqw;
  background:linear-gradient(90deg,transparent 32%,var(--gold) 43%,transparent 43% 57%,var(--gold) 57%,transparent 68%) center/100% 1px no-repeat
 }
-.postal .cover .composition:not(:has(svg,img)):after{
+.postal .cover .composition:not(.editionCover):not(:has(svg,img)):after{
  content:'✦';display:block;color:var(--gold);font:3.2cqw/1.3 Georgia,serif;margin-top:3.2cqw
 }
 .postal .paperFace:has(.postalAddress){justify-content:flex-start;align-items:flex-start;gap:6cqw}
-.postalAddress{display:flex;width:100%;align-items:center;justify-content:space-between;gap:3cqw;border-bottom:1px solid #92704566;padding:0 0 3.2cqw}
-.addressee{font:7.8cqw/1.1 Hand,cursive;text-align:left;transform:rotate(-2deg);padding:1cqw 0;border-bottom:1px solid #92704544;flex:1}
-.imprint{flex:none;width:39cqw;transform:rotate(-2deg)}
+.postal .paperFace:has(.postalAddress):after{border:0;border-top:.85cqw solid var(--stock);inset:0}
+.postalAddress{display:flex;width:100%;align-items:center;justify-content:space-between;gap:3cqw;border-bottom:1px solid var(--rule);padding:0 0 3.2cqw}
+.addressee{font:7.8cqw/1.1 Hand,cursive;text-align:left;transform:rotate(-2deg);padding:1cqw 0;border-bottom:1px solid var(--rule);flex:1;min-width:0}
+.postal .imprint{position:relative;flex:none;width:39cqw;transform:rotate(-2deg);color:var(--accent)}
 .imprint svg{display:block;width:100%}
+.postal .imprint :is(.paperDrawing,.stampType){
+ position:absolute;left:78.2%;top:49%;width:26%;transform:translate(-50%,-50%) rotate(6deg);
+ color:var(--paper);--secondInk:var(--light);stroke-width:3.5;text-align:center;font:italic 6.6cqw/1 Instrument,Georgia,serif
+}
 .postal .longAddress{margin-top:5%;font-size:4.7cqw;width:73%;line-height:1}
 .postal .longAddress:before{display:none}
 .postal button.imprint{padding:0;cursor:pointer}
@@ -134,31 +142,32 @@
 .postal.sealed .leafControls{justify-content:center}
 .postal .envelope{
  display:block;position:relative;width:100%;aspect-ratio:3/2;padding:0;
- background:#d8c6a6;transform:rotate(-2deg);border-radius:2px;box-shadow:var(--shadow);
+ background:var(--edge);transform:rotate(-2deg);border-radius:2px;box-shadow:var(--shadow);
  perspective:200cqw
 }
 .envelope>span{display:block;position:absolute;inset:0;pointer-events:none}
 .envelope .lining{background:repeating-linear-gradient(45deg,#fff2 0 1px,transparent 1px 1.5cqw),var(--dark);inset:1.1cqw}
 .envelope .insert{inset:4% 4% 2%;background:var(--grain),var(--paper);outline:1px solid #ae864685;outline-offset:-2.3cqw}
 .envelope .pocket{
- background:var(--grain),linear-gradient(119deg,#f9efd6,#d4bd94 55%,#f8ebcc);
+ background:var(--grain),linear-gradient(119deg,var(--tint),var(--edge) 55%,var(--tint));
  clip-path:polygon(0 0,50% 51%,100% 0,100% 100%,0 100%)
 }
 .pocket:before,.pocket:after,.mailFlap:before,.mailFlap:after{content:'';position:absolute;inset:0}
-.pocket:before{background:#80633588;clip-path:polygon(0 99%,50% 34%,100% 99%,100% 100%,0 100%)}
-.pocket:after{background:var(--grain),radial-gradient(ellipse at 50% 38%,#ceb992,transparent 64%),linear-gradient(155deg,#ebd9b8,#fff9e8);clip-path:polygon(0 100%,50% 35%,100% 100%)}
+.pocket:before{background:var(--rule);clip-path:polygon(0 99%,50% 34%,100% 99%,100% 100%,0 100%)}
+.pocket:after{background:var(--grain),radial-gradient(ellipse at 50% 38%,var(--edge),transparent 64%),linear-gradient(155deg,var(--stock),var(--tint));clip-path:polygon(0 100%,50% 35%,100% 100%)}
 .envelope .mailFlap{transform-origin:top;filter:drop-shadow(0 .75cqw .85cqw #381e105c)}
-.mailFlap:before,.mailFlap:after{clip-path:polygon(0 0,100% 0,50% 56%);background:var(--grain),linear-gradient(#fff9e9,#efe1c1)}
-.mailFlap:before{background:#b5965d}
+.mailFlap:before,.mailFlap:after{clip-path:polygon(0 0,100% 0,50% 56%);background:var(--grain),linear-gradient(var(--tint),var(--stock) 55%)}
+.mailFlap:before{background:var(--edge)}
 .mailFlap:after{inset:0 2% 2%}
 .mailTo{position:relative;display:block;z-index:1;margin:7% auto;width:62%;font:7.25cqw/1.12 Hand,cursive;color:var(--dark);text-wrap:balance;overflow-wrap:anywhere}
-.mailTo:before{content:'· ✦ ·';display:block;font:3cqw Georgia,serif;color:#b29259;margin-bottom:1cqw}
+.mailTo:before{content:'· ✦ ·';display:block;font:3cqw Georgia,serif;color:var(--accent);margin-bottom:1cqw}
 .envelope .wax{
- inset:54% auto auto 50%;transform:translate(-50%,-50%) rotate(-12deg);width:13.6cqw;aspect-ratio:1;
- display:grid;place-items:center;border-radius:46% 52% 47% 54%;font:6.7cqw Georgia,serif;
- color:#911f1a;text-shadow:0 .3cqw .2cqw #ed776d,0 -.3cqw .3cqw #490808;
- background:radial-gradient(circle,#b73931 43%,#8d1915 49%,#d15345 54%,#821816 62%,#ba312c 69%);
- box-shadow:inset .4cqw .65cqw .6cqw #ffb39094,inset -.6cqw -.8cqw .75cqw #4a06084a,0 1cqw 1.3cqw #3b190f61
+ --shade:color-mix(in srgb,var(--wax) 72%,black);--glint:color-mix(in srgb,var(--wax) 71%,white);
+ inset:54% auto auto 50%;transform:translate(-50%,-50%) rotate(-9deg);width:14cqw;aspect-ratio:1;
+ display:grid;place-items:center;border-radius:46% 52% 47% 54%;font:italic 7.4cqw/1 Instrument,Georgia,serif;
+ color:var(--shade);text-shadow:0 .28cqw .12cqw var(--glint),0 -.2cqw .15cqw #0005;
+ background:radial-gradient(circle,var(--wax) 43%,var(--shade) 49%,var(--glint) 54%,var(--shade) 62%,var(--wax) 69%);
+ box-shadow:inset .4cqw .65cqw .6cqw #ffefd489,inset -.6cqw -.8cqw .75cqw #19060957,0 1cqw 1.3cqw #3b190f61
 }
 @media(prefers-reduced-motion:no-preference){
  .postal:not(.still) .envelope:not(.opening){transition:transform .28s}
@@ -233,9 +242,11 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
   display:grid;grid-template-columns:58fr 42fr;align-content:center;
   column-gap:4cqw;row-gap:2cqw;padding:6cqw
  }
- .postal .postalAddress{grid-column:2;grid-row:1/5;flex-direction:column-reverse;justify-content:center;align-items:end;border:0;border-left:1px solid #92704570;align-self:stretch;padding:0 0 0 4cqw}
- .postal .imprint{width:28cqw}
+ .postal .postalAddress{grid-column:2;grid-row:1/5;flex-direction:column-reverse;justify-content:flex-end;align-items:end;border:0;border-left:1px solid var(--rule);align-self:stretch;padding:0 0 0 4cqw}
+ .postal .imprint{width:28cqw;margin-bottom:4cqw}
+ .postal .imprint .stampType{font-size:4.7cqw}
  .postal .addressee{flex:0 0 auto;width:100%;font-size:5cqw}
+ .postal .postalAddress:before{content:'';width:100%;height:5cqw;flex:none;border-block:1px solid var(--rule)}
  .postal .paperFace:has(.postalAddress)>:not(.postalAddress){grid-column:1}
  .postal .paperFace:has(.postalAddress) .setTitle{font-size:4.7cqw}
  .postal .composition,.postal .postscript{font-size:3.75cqw}
@@ -254,7 +265,10 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 }
 .postal.letter-serif .composition,.postal.letter-serif .sender{font-family:Instrument,Georgia,serif}
 .postal.letter-sans .composition,.postal.letter-sans .sender{font-family:DM,sans-serif}
-.postal:is(.letter-sans,.letter-serif) .paperFace:not(.cover) .composition:not(.memorySheet) .setText{font-size:.87em;line-height:1.4}
+.postal:is(.letter-sans,.letter-serif) .paperFace:not(.cover) .composition:not(.memorySheet) .setText{font-size:max(16px,.87em);line-height:1.4}
+.postal.letter-serif .paperFace:not(.cover) .composition:not(.memorySheet) .setText{font-size:max(18px,1em);line-height:1.3}
+.postal.letter-sans :is(.memorySheet,.storyLeaf)>.setTitle{font-family:DM,sans-serif;font-style:normal;letter-spacing:-.05em;font-size:1.3em}
+.postal.letter-serif .memorySheet>.setText{font-family:Instrument,Georgia,serif}
 .postal.letter-sans .cover .setTitle{font-family:DM,sans-serif;font-style:normal}
 
 /* Ink on the envelope pocket and the printed stock. Leave the address,
@@ -281,7 +295,16 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .postal .editionCover .printPhoto img{margin:auto;max-height:34cqw;width:auto;max-width:100%;height:auto}
 .postal .editionCover .printPhoto{width:fit-content;max-width:100%}
 .postal .opening .insert .editionCover .printPhoto{width:fit-content}
-.postal .cover .composition.editionCover:before,.postal .cover .composition.editionCover:after{display:none}
+.postal .headpiece{
+ display:grid;place-items:center;position:relative;width:14cqw;aspect-ratio:1;margin:0 auto 2cqw;
+ border:1px solid currentColor;border-radius:50%;outline:1px solid var(--rule);outline-offset:.8cqw;
+ font:italic 8cqw/1 Instrument,Georgia,serif;color:var(--accent)
+}
+.postal .headpiece:before,.postal .headpiece:after{
+ content:'';position:absolute;top:50%;right:calc(100% + 3cqw);width:12cqw;border-block:1px solid;opacity:.5;height:.65cqw
+}
+.postal .headpiece:after{right:auto;left:calc(100% + 3cqw)}
+.postal .storyLeaf .headpiece{margin-bottom:5cqw}
 
 /* A framed, two-ink poster. The illustration shares a baseline with the
    title when a photograph takes the top of the postcard. */
@@ -289,47 +312,69 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
  color:var(--paper);--secondInk:var(--light);
  background:var(--grain),linear-gradient(125deg,#fff1,transparent 58%,#0001),var(--dark)
 }
-.postal .front-poster:after{border-color:var(--light);outline-color:#fff4}
+.postal .paperFace.front-poster:after{
+ border-color:var(--light);outline:1px solid #fff4;outline-offset:.78cqw;
+ background:
+  radial-gradient(circle,var(--light) .45cqw,transparent .52cqw) left top/3cqw 3cqw,
+  radial-gradient(circle,var(--light) .45cqw,transparent .52cqw) right top/3cqw 3cqw,
+  radial-gradient(circle,var(--light) .45cqw,transparent .52cqw) left bottom/3cqw 3cqw,
+  radial-gradient(circle,var(--light) .45cqw,transparent .52cqw) right bottom/3cqw 3cqw;
+ background-repeat:no-repeat
+}
+.postal .front-poster .headpiece{color:var(--light);outline-color:#fff5}
 .postal .front-poster .printPhoto{padding:.75cqw;background:var(--paper);box-shadow:none}
 .postal .front-poster .printPhoto:after{display:none}
 .postal .front-poster .printPhoto img{max-height:26cqw}
 .postal .front-poster .coverWords:has(svg){display:flex;gap:4cqw;align-items:center;justify-content:center;text-align:left}
 .postal .front-poster .coverWords .paperDrawing{width:20cqw;flex:none;margin:0}
-.postal .front-poster .setTitle{color:inherit}
-.postal .front-poster .inkPanel{width:40cqw;color:var(--light)}
+.postal .front-poster .setTitle{color:inherit;font-style:normal;letter-spacing:-.035em}
+.postal .front-poster .inkPanel{width:48cqw;color:var(--light);position:relative;isolation:isolate}
+.postal .front-poster .inkPanel:before{
+ content:'';position:absolute;z-index:-1;inset:-1.5cqw 22%;border-radius:50%;
+ background:repeating-linear-gradient(0deg,#fff3 0 1px,transparent 1px .75cqw)
+}
 .postal .front-poster .inkPanel .paperDrawing{--secondInk:var(--paper)}
 .postal .front-poster:is(.fine,.long) .printPhoto img{max-height:21cqw}
 .postal .front-poster:is(.fine,.long) .inkPanel{width:32cqw}
 
 /* Split stationery keeps a full landscape or portrait intact in a tinted
    panel. Narrow titles are balanced against the drawing, not superimposed. */
-.keepsake.postal .cover.front-split:has(.illustrated){
- background:var(--grain),linear-gradient(90deg,var(--light) 0 43%,var(--paper) 43%)
+.keepsake.postal .cover.front-split{
+ background:var(--grain),linear-gradient(90deg,var(--stock) 0 43%,var(--paper) 43%)
 }
-.postal .front-split.illustrated{grid-template-columns:37fr 49fr;gap:7cqw}
+.postal .paperFace.front-split:after{inset:0 0 0 43%;border:0;border-left:1px solid var(--rule)}
+.postal .editionCover.front-split{grid-template-columns:minmax(0,37fr) minmax(0,49fr);gap:7cqw}
+.postal .front-split .headpiece{font-size:24cqw;width:100%;border:0;outline:0;color:var(--dark);margin:0}
+.postal .front-split .headpiece:before,.postal .front-split .headpiece:after{display:none}
 .postal .front-split .printPhoto{padding:1cqw;background:#fffefa;transform:rotate(-2.2deg)}
 .postal .front-split .printPhoto:after{display:none}
 .postal .front-split .printPhoto img{max-height:46cqw}
-.postal .front-split.illustrated .setTitle{font-size:max(15px,calc(var(--headline)*.81))}
-.postal.letter-sans .front-split.illustrated .setTitle{font-size:max(14px,calc(var(--headline)*.68))}
+.postal .editionCover.front-split .setTitle{font-size:max(15px,calc(var(--headline)*.81))}
+.postal.letter-sans .editionCover.front-split .setTitle{font-size:max(14px,calc(var(--headline)*.68))}
 .postal .front-split .coverWords .paperDrawing{width:26cqw;margin:0 auto 3cqw}
-.postal .front-split .inkPanel{width:100%;transform:rotate(-4deg);--secondInk:var(--dark)}
+.postal .front-split .inkPanel{width:100%;transform:rotate(-4deg);--secondInk:var(--accent)}
 
 /* Mounted print with a short ribbon of translucent paper tape. */
 .keepsake.postal .cover.front-print{
- background:var(--grain),linear-gradient(120deg,#fff6,transparent 52%),color-mix(in srgb,var(--light) 42%,var(--paper))
+ background:var(--grain),linear-gradient(120deg,#fff6,transparent 52%),var(--tint)
 }
+.postal .paperFace.front-print:after{border:none}
 .postal .front-print .printPhoto,.postal .front-print .inkPanel{
  position:relative;transform:rotate(-3deg);padding:1.25cqw 1.25cqw 3.2cqw;background:#fffefa;
  box-shadow:0 .2cqw .4cqw #41281326,.2cqw 1cqw 2cqw #43271024
 }
 .postal .front-print .inkPanel{width:54cqw}
+.postal .front-print .inkPanel .paperDrawing{background:var(--tint);padding:1.5cqw}
 .postal .front-print .inkPanel:before{content:'';position:absolute;left:34%;top:-1.6cqw;width:32%;height:4cqw;background:#d9bd7785;transform:rotate(7deg)}
 .postal .front-print .printPhoto img{max-height:31cqw}
 .postal .front-print:is(.fine,.long) .printPhoto img{max-height:25cqw}
 .postal .front-print .coverWords{display:flex;align-items:center;justify-content:center;gap:3cqw;padding-top:1cqw}
 .postal .front-print .coverWords .paperDrawing{width:17cqw;flex:none;margin:0}
 .postal .front-print .coverWords .setTitle{font-size:max(16px,calc(var(--headline)*.76))}
+.postal .front-print.letterpress .coverWords{
+ transform:rotate(-3deg);background:var(--grain),#fffefa;padding:3cqw 4cqw;
+ box-shadow:0 .25cqw .4cqw #41281326,.2cqw 1cqw 2cqw #43271024;width:fit-content
+}
 .postal:not(.letter-sans,.letter-serif) .front-print .coverWords .setTitle{font-family:Hand,cursive;font-style:normal}
 
 /* Each album adapts to one, two or three prints. Captions always stay
@@ -337,8 +382,9 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .postal .memorySheet[class*="collection-"] .printCaption{font-size:max(15px,4.7cqw);overflow-wrap:anywhere;white-space:pre-wrap}
 .postal .memorySheet[class*="collection-"]>.setText{font-size:max(15px,4.7cqw);text-wrap:pretty}
 .postal .memorySheet[class*="collection-"] .printPhoto{min-width:0}
+.postal .paperFace:has(.memorySheet[class*="collection-"]):after{border:0}
 .postal .collection-story{text-align:left}
-.postal .collection-story>.setTitle{border-bottom:1px solid #b8975580;padding-bottom:2cqw;color:var(--accent)}
+.postal .collection-story>.setTitle{border-bottom:1px solid var(--rule);padding-bottom:2cqw;color:var(--accent)}
 .postal .collection-story .printGroup{gap:3.5cqw;align-items:start}
 .postal .collection-story .printGroup.group1{width:100%}
 .postal .collection-story .printGroup .printPhoto,.postal .collection-story .printGroup.group3 .printPhoto:last-child{
@@ -347,12 +393,23 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .postal :is(.collection-story,.collection-strip) .printPhoto:after{display:none}
 .postal .collection-story .printPhoto img{box-shadow:0 1px 3px #24140926;background:#fffdf9}
 .postal .collection-story .printCaption{font-style:normal;text-align:left;margin-top:1.75cqw}
-.postal .collection-stack .printPhoto:after{background:color-mix(in srgb,var(--light) 75%,transparent);transform:rotate(-9deg)}
+.postal .paperFace:has(.collection-stack){
+ --grid:color-mix(in srgb,var(--dark) 7%,transparent);
+ background:var(--grain),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/4cqw 4cqw,
+  linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/4cqw 4cqw,var(--tint)
+}
+.postal .collection-stack .printPhoto:after,.postal .front-print .printPhoto:after,.postal .front-print .inkPanel:before{
+ background:repeating-linear-gradient(45deg,#fff3 0 1px,transparent 1px 1.3cqw),color-mix(in srgb,var(--stock) 81%,transparent);
+ transform:rotate(-9deg)
+}
 .postal .collection-stack .printGroup .printPhoto:nth-child(even):after{transform:rotate(7deg)}
 .postal .collection-stack .printGroup:not(.group1){width:92%;gap:3.5cqw}
 .postal .collection-stack .printGroup .printPhoto{transform:rotate(-4deg);padding-bottom:2cqw}
 .postal .collection-stack .printGroup .printPhoto:nth-child(even){transform:translateY(2cqw) rotate(4deg)}
 .postal .collection-stack .printGroup.group3 .printPhoto:last-child{width:60%;transform:rotate(-2deg)}
+.postal .paperFace:has(.collection-strip){
+ background:var(--grain),linear-gradient(90deg,var(--stock) 1.5%,transparent 1.5% 98.5%,var(--stock) 98.5%),var(--paper)
+}
 .postal .collection-strip .printGroup{
  --holes:radial-gradient(ellipse at center,var(--paper) 0 31%,transparent 35%);
  display:grid;grid-template-columns:1fr;width:82%;gap:3cqw;align-items:center;

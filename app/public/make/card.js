@@ -23,6 +23,16 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  const cover=['poster','split','print'].includes(look.cover)?look.cover:null
  const album=['story','stack','strip'].includes(look.album)?look.album:null
  const turn=['slide','fade','fold','flip'].includes(look.turn)?look.turn:null
+ // One letterpress mark can travel from the seal to the stamp. Skip
+ // placeholders such as "For you" and never interpolate names into SVG.
+ const recipient=String(card.name||'').trim()
+ const initial=/^(you|dich|euch|du|ihr)$/i.test(recipient)?'':recipient.match(/[\p{L}\p{N}]/u)?.[0]||''
+ const sealMark=Array.from(initial.toUpperCase())[0]||'✦'
+ function monogram(cls){
+  const mark=el('span',cls,sealMark)
+  mark.setAttribute('aria-hidden','true')
+  return mark
+ }
  const artwork=postal&&typeof card.artwork==='string'&&card.artwork.length<=1400&&/^M[MLQCZ0-9.,\s]+$/.test(card.artwork)?card.artwork:null
  const drawings={
   route:[
@@ -76,7 +86,8 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   const imprint=el(note?'button':'div','imprint')
   if(!note)imprint.setAttribute('aria-hidden','true')
   // Only static drawing commands go into the stamp. Names and notes use textContent.
-  imprint.innerHTML='<svg viewBox="0 0 170 82"><g transform="rotate(6 133 40)"><path fill="currentColor" stroke="currentColor" stroke-width="4" stroke-dasharray="3 3" d="M104 6h58v69h-58z"/><g stroke="var(--paper)" stroke-width="1" fill="none"><path d="M108 10h50v61h-50zM108 50l17-18 17 20 9-9 7 8M108 53q17-4 33 0t17 0m-48 5h31m-17 4h27m-20 4h9"/><circle cx="142" cy="27" r="7" fill="var(--light)" stroke="none"/><path d="M114 22h8m-4-4v8"/></g></g><g stroke="#614933" fill="none" stroke-width="1.25" opacity=".8" transform="rotate(-10 80 38)"><circle cx="86" cy="43" r="25"/><circle cx="86" cy="43" r="21" stroke-dasharray="1 2"/><path d="M1 34q12 6 30 0t31 0M1 41q12 6 30 0t30 0M1 48q12 6 30 0t31 0M1 55q12 6 30 0t33 0M66 36h40M66 50h40M78 44l4-1 4-5 3 5 5 1-5 1-3 4-4-4z"/></g></svg>'
+  imprint.innerHTML='<svg viewBox="0 0 170 82" aria-hidden="true"><g transform="rotate(6 133 40)"><path fill="currentColor" stroke="currentColor" stroke-width="4" stroke-dasharray="3 3" d="M104 6h58v69h-58z"/><g stroke="var(--paper)" stroke-width="1" fill="none"><path d="M108 10h50v61h-50zM119 17h28m-28 47h28m-21-3h14m-14-41h14"/></g></g><g stroke="var(--dark)" fill="none" stroke-width="1.25" opacity=".76" transform="rotate(-10 80 38)"><circle cx="86" cy="43" r="25"/><circle cx="86" cy="43" r="21" stroke-dasharray="1 2"/><path d="M1 34q12 6 30 0t31 0M1 41q12 6 30 0t30 0M1 48q12 6 30 0t31 0M1 55q12 6 30 0t33 0M66 36h40M66 50h40M78 44l4-1 4-5 3 5 5 1-5 1-3 4-4-4z"/></g></svg>'
+  imprint.append(sketch(artwork)||monogram('stampType'))
   row.append(name,imprint);face.append(row)
   if(note){
    const ps=el('div','postscript',note)
@@ -98,7 +109,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   flap.append(el('span',to.length>17?'mailTo longAddress':'mailTo',to))
   const pocket=el('span','pocket'),mark=sketch()
   if(mark)pocket.append(mark)
-  mail.append(el('span','lining'),el('span','insert'),pocket,flap,el('span','wax','♥'))
+  mail.append(el('span','lining'),el('span','insert'),pocket,flap,monogram('wax'))
   leaf.replaceChildren(mail)
   root.classList.add('sealed')
   prev.hidden=true;where.hidden=true;next.textContent=label
@@ -159,6 +170,10 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
     sheet.classList.add('illustrated')
     sheet.append(printPhoto(p.pics[0],0))
    }
+   if(!drawing&&!hasPrint){
+    sheet.classList.add('letterpress')
+    sheet.append(monogram('headpiece'))
+   }
    if(drawing){
     if(!hasPrint){
      sheet.classList.add('illustrated')
@@ -214,8 +229,9 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
    if(album)sheet.classList.add('collection-'+album)
   }else if(album&&i>1&&!p.pics.length){
    sheet.classList.add('storyLeaf')
-   const mark=sketch()
-   if(mark)sheet.prepend(mark)
+   // Let the last line echo the cover. Intermediate pages leave space
+   // for the story rather than stamping every page with the same icon.
+   if(i===card.pages.length-1)sheet.prepend(sketch(artwork)||monogram('headpiece'))
   }
  }
  // Rotate the front and back about one diagonal, keeping their centres

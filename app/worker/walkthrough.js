@@ -3,10 +3,10 @@ import app from './index.js'
 import {requestLanguage} from '../public/make/locale.js'
 import {googleButton} from '../public/make/google-button.js'
 
-// No gallery data, account details, scripts or project configuration before sign-in.
+// The separate recipient reader is handled before this invitation gate.
 const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal.woff2',
  '/media/dm-sans-400-normal.woff2','/media/instrument-serif-400-italic.woff2'])
-const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/realtime','/api/voice','/api/diagnostic','/api/feedback'])
+const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/realtime','/api/voice','/api/diagnostic','/api/feedback','/api/share','/api/revoke'])
 const translate=lang=>(english,german)=>lang==='de'?german:english
 function signIn(env,request){
  const lang=requestLanguage(request),t=translate(lang)

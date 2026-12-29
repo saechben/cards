@@ -7,7 +7,7 @@ The site and checkout use **Dear Memori**. Existing Cloudflare resources, enviro
 | Worker `dearly-cards` and static assets | UI, API and engine | Code deployment |
 | D1 `dearly-orders` | Orders, access tokens and generation counters | SQL migrations and Worker |
 | Private R2 `dearly-samples` | Gallery catalog, artwork and films under `v1/` | Separate operator upload |
-| Private R2 `dearly-private-cards` | Completed card data including user photos under `cards/` | Worker checkout and deletion |
+| Private R2 `dearly-private-cards` | Purchased cards under `cards/` and encrypted preview copies under `shares/` | Worker checkout, explicit sharing and deletion |
 
 Keep both buckets private with no public domain. The sample handler only serves known gallery and homepage filenames. The uploader targets only the sample bucket. A code deployment never needs a local copy of either bucket.
 
@@ -58,7 +58,11 @@ To check actual generation on a private deployment, manually run `npm run check:
 
 Use this before setting up Stripe. Provision the Google web client with the exact callback `https://<host>/auth/callback` and configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TESTER_EMAILS` and `OPENAI_API_KEY` as Worker secrets. Use a comma-separated list of invited Google email addresses. Set only the Actions variable `DEARLY_PREVIEW_HOSTNAME` to the approved bare hostname. Keep `DEARLY_HOSTNAME` unset. Deploy main after checking the zone and existing DNS records. The generated configuration chooses `DEARLY_MODE=walkthrough` and rejects simultaneous preview and public hosts.
 
-Anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, orders, sharing, recipient access and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+Anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, paid orders, paid delivery and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+
+The optional **Create a share link** action uses `0005_shares.sql`. The client sends an AES-GCM encrypted snapshot of only the finished card and used images to `POST /api/share`. The sender must have composed the card under the same account. Each account can create ten links per UTC day. D1 stores the UUID, sender scope and expiry. The link fragment carries the UUID and the per-copy key. Avoid sharing links in diagnostics or support tickets.
+
+Anyone with the full link can open the isolated `/card` reader. It posts only the UUID to `/api/shared`. The reader, its static dependencies and this read endpoint are available without signing in. Check that the editor, gallery, config and generation routes remain gated. After edits, the old link still shows the earlier snapshot. The sender can disable it from the preview with `POST /api/revoke` and create another. Revoke before losing access to a guest session or local storage. Reads stop on revocation or after 30 days, and the scheduled Worker retries expired object removal. Links keep working in public mode until expiry, while creation of new free links is limited to the walkthrough.
 
 The additive migration `0003_templates.sql` enables a shared collection of design choices. Verify `GET /api/templates` requires a session and returns only theme, lettering, motion and the four design settings. Create two synthetic cards with the same design and check they share a single entry. Opening a template must always start with the current sender’s own photos and interview. No older browser drafts are imported.
 
@@ -123,7 +127,8 @@ In both the walkthrough and public modes, `worker/budget.js` reserves usage in D
 
 | Daily operation | Per account | Across all accounts |
 | --- | ---: | ---: |
-| New cards | 2 | 8 |
+| New cards during the invite-only walkthrough | 5 | 20 |
+| New cards in public mode | 2 | 8 |
 | Writer attempts including edits and corrections | 12 | 40 |
 | Text interview turns | 30 | 150 |
 | Voice sessions | 2 | 8 |

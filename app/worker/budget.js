@@ -1,11 +1,14 @@
 import {storefront} from './storefront.js'
 
-// The first limit is per verified account, the second is for the entire site.
+// The first limit is per account or preview guest, the second is for the entire site.
 // Card slots count completed drafts. The other counters include failed calls
 // and provider retries because they can still be billable.
 const budgets={
  cards:[2,8],composition:[12,40],conversation:[30,150],realtime:[2,8],transcription:[8,32]
 }
+// The invite-only trial allows more finished drafts without raising call caps.
+const trialBudgets={...budgets,cards:[5,20]}
+const dailyLimits=env=>env.DEARLY_MODE==='walkthrough'?trialBudgets:budgets
 const messages={
  cards:'You’ve used today’s new cards. You can still edit an existing card.',
  composition:'You’ve reached today’s writing limit. Your draft is saved.',
@@ -30,7 +33,7 @@ export function release(env,owner,draft,kind){
   owner,draft,kind).run()
 }
 async function reserveDaily(env,owner,kind,date){
- const [personal,global]=budgets[kind]
+ const [personal,global]=dailyLimits(env)[kind]
  await reserve(env,owner,date,kind,personal,messages[kind],reset(date))
  try{
   await reserve(env,total,date,kind,global,'The studio has reached its daily limit. Your draft is saved.',reset(date))
@@ -44,9 +47,10 @@ export async function chargeAI(env,owner,kind){
  // Don’t start a paid interview for a card we already know cannot be written.
  // The final reservation is still atomic even if two devices saw a free slot.
  if(storefront(env)&&(kind==='conversation'||kind==='realtime')){
+  const [personal,global]=dailyLimits(env).cards
   const row=await sql(env,`SELECT owner FROM creator_budget WHERE draft=? AND kind='cards'
    AND ((owner=? AND calls>=?) OR (owner=? AND calls>=?)) LIMIT 1`,
-   date,owner,budgets.cards[0],total,budgets.cards[1]).first()
+   date,owner,personal,total,global).first()
   if(row)throw Object.assign(Error(row.owner===total?'The studio has reached its daily limit. Your draft is saved.':messages.cards),{status:429,resetAt:reset(date)})
  }
  await reserve(env,owner,date,'daily',50,'You’ve reached today’s studio limit. Your draft is saved.',reset(date))
@@ -65,13 +69,14 @@ export async function reserveVoice(env,owner,draft){
   return chargeAI(env,owner,'realtime')
  }
  const date=today()
+ const {cards,realtime}=dailyLimits(env)
  const caps=[
   [owner,draft,'realtime',3,1],
   [owner,date,'daily',50,1],
-  [owner,date,'realtime',budgets.realtime[0],1],
-  [total,date,'realtime',budgets.realtime[1],1],
-  [owner,date,'cards',budgets.cards[0],0],
-  [total,date,'cards',budgets.cards[1],0]
+  [owner,date,'realtime',realtime[0],1],
+  [total,date,'realtime',realtime[1],1],
+  [owner,date,'cards',cards[0],0],
+  [total,date,'cards',cards[1],0]
  ]
  const limits='WITH caps(owner,draft,kind,cap,charge) AS (VALUES '+caps.map(()=>'(?,?,?,?,?)').join(',')+'), '+
   'blocked AS (SELECT owner,draft,kind FROM caps JOIN creator_budget USING(owner,draft,kind) WHERE calls>=cap)'
@@ -98,7 +103,7 @@ export async function usageLimits(env,owner){
  const {results}=await sql(env,`SELECT kind,calls FROM creator_budget
   WHERE owner=? AND draft=? AND kind IN ('cards','realtime')`,owner,date).all()
  function balance(kind){
-  const limit=budgets[kind][0]
+  const limit=dailyLimits(env)[kind][0]
   const used=results.find(row=>row.kind===kind)?.calls??0
   return {limit,remaining:Math.max(0,limit-used)}
  }

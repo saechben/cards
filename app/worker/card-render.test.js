@@ -5,7 +5,7 @@ import {standalone} from '../public/make/card.js'
 
 // Exercise the actual offline script, which has no imports or browser globals
 // beyond the DOM. A static text assertion would miss a misplaced dependency.
-function readCard(design,artwork,reverse){
+function readCard(design,artwork,reverse,{name='Nina',front}={}){
  function element(tag){
   const node={tag,className:'',children:[],dataset:{},style:{setProperty(key,value){this[key]=value}},
    setAttribute(key,value){this[key==='class'?'className':key]=value},
@@ -31,12 +31,12 @@ function readCard(design,artwork,reverse){
  const host=element('main')
  const document={querySelector:()=>host,createElement:element,createElementNS:(_,tag)=>element(tag)}
  const pages=[
-  {type:'cover',html:'{{title}}{{1}}',title:'Lavender',text:'',pics:[0]},
+  front||{type:'cover',html:'{{title}}{{1}}',title:'Lavender',text:'',pics:[0]},
   reverse||{type:'note',html:'{{text}}',text:'The sky over the lake.',pics:[],effect:'none'},
   {type:'album',html:'{{1}}{{2}}',pics:[1,2],captions:['Dawn','Dusk']},
   {type:'end',html:'{{text}}',text:'Bis bald',pics:[],effect:'none'}
  ]
- const delivery={name:'Nina',language:'de',stationery:'postcard-v1',design,artwork,pages,photos:['a','b','c']}
+ const delivery={name,language:'de',stationery:'postcard-v1',design,artwork,pages,photos:['a','b','c']}
  const html=standalone(delivery,[],'','')
  runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,matchMedia:()=>({matches:true})})
  return host
@@ -48,19 +48,58 @@ test('standalone cards carry their own cover illustration, albums and text-only 
   const host=readCard({cover,album,motif:'waves',turn:'fold'},art)
   const next=host.querySelector('.advance')
   assert.equal(next.textContent,'Umschlag öffnen')
+  assert.equal(host.querySelector('.wax').textContent,'N')
   assert.notEqual(host.querySelector('.paperDrawing').firstElementChild.d,art)
   await next.onclick()
   assert.equal(host.querySelector('.paperDrawing').firstElementChild.d,art)
   assert.ok(host.querySelector('.front-'+cover))
   assert.equal(host.querySelector('.printPhoto').firstElementChild.src,'a')
   next.onclick()
-  assert.ok(host.querySelector('.postalAddress'))
+  assert.equal(host.querySelector('.imprint').querySelector('.paperDrawing').firstElementChild.d,art)
   next.onclick()
   const group=host.querySelector('.collection-'+album).querySelector('.printGroup')
   assert.deepEqual(group.children.map(photo=>photo.lastElementChild.textContent),['Dawn','Dusk'])
   next.onclick()
   assert.equal(host.querySelector('.storyLeaf').querySelector('.setText').textContent,'Bis bald')
+  assert.equal(host.querySelector('.storyLeaf').querySelector('.paperDrawing').firstElementChild.d,art)
  }
+})
+
+test('type-only covers and stamps use a safe initial and the hidden note remains optional',async()=>{
+ const front={type:'cover',title:'Vierundzwanzig Stunden in der Stadt, in der wir uns zum ersten Mal begegnet sind',html:'{{title}}',text:'',pics:[]}
+ const reverse={type:'note',html:'{{text}}',text:'Erinnerst du dich?',pics:[],egg:'Am Hintereingang.',effect:'none'}
+ for(const [cover,name,mark] of [['print','«élise»','É'],['poster','dich','✦'],['split','🌿 美','美']]){
+  const host=readCard({cover,motif:'none'},'',reverse,{front,name})
+  const next=host.querySelector('.advance')
+  assert.equal(host.querySelector('.wax').textContent,mark)
+  await next.onclick()
+  const sheet=host.querySelector('.letterpress')
+  assert.ok(sheet.classList.contains('front-'+cover))
+  assert.ok(sheet.classList.contains('fine'))
+  assert.equal(sheet.querySelector('.setTitle').textContent,front.title)
+  assert.equal(sheet.querySelector('.headpiece').textContent,mark)
+  assert.equal(sheet.querySelector('.paperDrawing'),undefined)
+  next.onclick()
+  const stamp=host.querySelector('.imprint'),ps=host.querySelector('.postscript')
+  assert.equal(stamp.querySelector('.stampType').textContent,mark)
+  assert.equal(stamp.tag,'button')
+  assert.equal(ps.hidden,true)
+  stamp.onclick()
+  assert.equal(ps.hidden,false)
+  assert.equal(ps.textContent,reverse.egg)
+  stamp.onclick()
+  assert.equal(ps.hidden,true)
+ }
+})
+
+test('without a cover photo, the panel uses the actual illustration ahead of the stock motif',async()=>{
+ const artwork='M 10 5 L 79 24 Q 35 50 25 40 Z'
+ const front={type:'cover',title:'Deine Serviettenskizze',html:'{{title}}',text:'',pics:[]}
+ const host=readCard({cover:'poster',motif:'route'},artwork,undefined,{front})
+ await host.querySelector('.advance').onclick()
+ assert.equal(host.querySelector('.inkPanel').firstElementChild.firstElementChild.d,artwork)
+ assert.equal(host.querySelector('.headpiece'),undefined)
+ assert.equal(host.querySelector('.printPhoto'),undefined)
 })
 
 test('legacy cards retain their original cover and unsupported artwork never becomes a path',async()=>{

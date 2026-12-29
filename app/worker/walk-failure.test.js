@@ -44,7 +44,7 @@ async function workshop(t,initial={},other){
  }}
  install(t,'indexedDB',{open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req}})
  install(t,'IDBKeyRange',{bound(){}})
- const node=()=>({dataset:{},style:{},value:'',classList:{add(){},remove(){},toggle(){}},
+ const node=()=>({dataset:{},style:{setProperty(){}},value:'',classList:{add(){},remove(){},toggle(){}},
   append(){},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
   addEventListener(name,fn){this[name]=fn}})
  const host=node(),elements=new Map(),listeners=new Map()
@@ -63,8 +63,7 @@ async function workshop(t,initial={},other){
  Object.defineProperty(host,'innerHTML',{get:()=>html,set:value=>{html=value;elements.clear()}})
  const doc={...node(),body:node(),createElement:node,querySelector:select,getElementById:select,querySelectorAll:()=>[]}
  install(t,'document',doc);install(t,'window',win);install(t,'addEventListener',win.addEventListener.bind(win))
- // The gallery may still be loading when a sender starts an interview.
- install(t,'scrollTo',()=>{});install(t,'stories',[]);install(t,'sampleCatalog',new Promise(()=>{}))
+ install(t,'scrollTo',()=>{})
  const location=new URL('https://preview.test/#create/'+(initial.pages?'preview':'chat'))
  location.replace=path=>{state.redirect=path}
  install(t,'location',location)
@@ -81,6 +80,7 @@ async function workshop(t,initial={},other){
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
   state.requests.push(path)
+  if(path==='/api/realtime')return Response.json({answer:'test'})
   if(path==='/api/studio'||path==='/api/feedback')return state.respond(JSON.parse(options.body))
   throw Error('Unexpected request')
  })
@@ -203,6 +203,95 @@ test('a malformed first card response keeps the original prompt available for on
 
 const original='data:image/jpeg;base64,/9j/QUJDREVGR0g='
 const small='data:image/jpeg;base64,/9j/QQ==',crop='data:image/jpeg;base64,/9j/QUJD'
+
+test('Interview in the Photos menu returns directly to the active chat with edits intact',async t=>{
+ const turns=['Who?','Mia']
+ const {host,click,navigate,type,saved,state}=await workshop(t,{turns,question:'Which beach?',photos:[original,small],ratios:[1,2]})
+ await click('begin')
+ const choice=host.innerHTML.match(/data-act="(template:[^"]+)"/)[1]
+ await click(choice)
+ type('prompt','The little cove')
+ await click('step:photos');await navigate(location.hash)
+ assert.match(host.innerHTML,/data-act="step:chat"\s*>Interview/)
+ assert.match(host.innerHTML,/Back to interview/)
+ assert.match(host.innerHTML,/data-act="step:preview"[^>]*disabled/)
+ await click('removePhoto:0')
+ await click('step:chat');await navigate(location.hash)
+ assert.equal(location.hash,'#create/chat')
+ assert.match(host.innerHTML,/Which beach\?/)
+ assert.match(host.innerHTML,/The little cove<\/textarea>/)
+ assert.ok(host.innerHTML.includes('data-act="'+choice+'" aria-pressed="true"'))
+ assert.deepEqual(saved().turns,turns)
+ assert.deepEqual(saved().photos,[small])
+ assert.deepEqual(saved().ratios,[2])
+ await navigate('#create/photos')
+ await click('story');await navigate(location.hash)
+ assert.match(host.innerHTML,/The little cove<\/textarea>/)
+ await navigate('#create/photos')
+ install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
+ await click('reset');await navigate(location.hash)
+ assert.doesNotMatch(host.innerHTML,/Back to interview/)
+ await click('step:chat');await navigate(location.hash)
+ assert.match(host.innerHTML,/Start interview/)
+ assert.deepEqual(state.requests,[])
+})
+
+test('Photos to Interview before starting still offers voice or writing, even with no photos',async t=>{
+ install(t,'stories',[{slot:2,id:'ferry'}])
+ install(t,'sampleCatalog',Promise.resolve())
+ const {host,click,navigate,state}=await workshop(t)
+ await click('step:photos');await navigate(location.hash)
+ assert.doesNotMatch(host.innerHTML,/data-act="samples"|small previews|Originals stay/)
+ assert.match(host.innerHTML,/Choose photos/)
+ assert.match(host.innerHTML,/data-act="step:chat"\s*>Interview/)
+ await click('step:chat');await navigate(location.hash)
+ assert.match(host.innerHTML,/Start interview/)
+ assert.match(host.innerHTML,/choose:talk/)
+ assert.deepEqual(state.requests,[])
+})
+
+test('a photo detour waits for the last voice transcript, then requires a tap to reconnect',async t=>{
+ const {host,click,navigate,state,select,saved}=await workshop(t,{channel:'talk',photos:[original],ratios:[1]})
+ const channel={send(){},close(){}}
+ const emit=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,item_id:'last',...extra})})
+ let permissions=0
+ class Peer{
+  createDataChannel(){return channel}
+  addTrack(){}
+  async createOffer(){return {sdp:'offer'}}
+  async setLocalDescription(){}
+  async setRemoteDescription(){channel.onopen()}
+  close(){}
+ }
+ install(t,'RTCPeerConnection',Peer)
+ install(t,'RTCPeerConnection',Peer,window)
+ install(t,'Audio',class{pause(){}})
+ navigator.mediaDevices.getUserMedia=async()=>{
+  permissions++
+  const track={stop(){state.stopped++}}
+  return {getTracks:()=>[track],getAudioTracks:()=>[track]}
+ }
+ await click('begin')
+ emit('input_audio_buffer.speech_started')
+ emit('input_audio_buffer.speech_stopped')
+ await click('step:photos')
+ t.mock.timers.tick(500)
+ assert.equal(location.hash,'#create/chat')
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'For Mia'})
+ await settle()
+ assert.equal(location.hash,'#create/photos')
+ await navigate(location.hash)
+ assert.equal(state.stopped,1)
+ assert.equal(saved().turns.at(-1),'For Mia')
+ await click('step:chat');await navigate(location.hash)
+ assert.match(host.innerHTML,/class="voiceRoom"/)
+ assert.match(select('#phase').textContent,/tap to resume/i)
+ assert.equal(permissions,1)
+ assert.deepEqual(state.requests,['/api/realtime'])
+ await click('orb')
+ assert.equal(permissions,2)
+ assert.deepEqual(state.requests,['/api/realtime','/api/realtime'])
+})
 
 test('switching languages immediately after removing the last photo commits the deletion before reload',async t=>{
  const {state,navigate,click,saved}=await workshop(t,{photos:[original],ratios:[1.5]})

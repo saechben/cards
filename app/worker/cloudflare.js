@@ -1,4 +1,5 @@
 import {accountFor,authRoute,authConfigured,clearExpiredSessions,previewPasswordEnabled} from './auth.js'
+import {reader,cleanupShares} from './shares.js'
 import {observe} from './diagnostics.js'
 import {cleanup} from './payments.js'
 import {storefront} from './storefront.js'
@@ -67,7 +68,7 @@ export default {
   let response
   try{
    const limited=await limitSignIn(request,env)
-   response=limited??await (preview?walkthrough:route)(request,env,ctx)
+   response=limited??await reader(request,env)??await (preview?walkthrough:route)(request,env,ctx)
   }catch{response=unavailable()}
   if(preview&&response.status>=400)response=previewFailure(request,response)
   response=harden(response)
@@ -78,6 +79,6 @@ export default {
   return observe(request,response,started)
  },
  async scheduled(event,env,ctx){
-  ctx.waitUntil(Promise.all([cleanup(env),clearExpiredSessions(env)]))
+  ctx.waitUntil(Promise.all([cleanup(env),clearExpiredSessions(env),cleanupShares(env)]))
  }
 }

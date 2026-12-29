@@ -122,7 +122,7 @@ test('a provider spending error has the same safe code and reference at the stud
  assert.equal(response.headers.get('X-Request-ID'),null)
  const data=await response.json()
  assert.equal(data.code,'provider_quota')
- assert.equal(data.usage.cards.remaining,2)
+ assert.equal(data.usage.cards.remaining,5)
  assert.doesNotMatch(JSON.stringify(data),/private|insufficient_quota|guest:|Bearer/)
  verify(response,'/api/studio',data.code,'composition')
 })

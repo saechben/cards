@@ -40,14 +40,14 @@ test('spending cap releases the first draft and an unsuccessful edit preserves a
  const queue=[failure(429,{code:'insufficient_quota'}),success(),failure(429,{type:'rate_limit_error'}),success(),success(),success()]
  const {post,requests,env}=await setup(t,async()=>queue.shift())
  const card=draft()
- assert.equal((await expectFailure(await post(card),503,'provider_quota')).cards.remaining,2)
+ assert.equal((await expectFailure(await post(card),503,'provider_quota')).cards.remaining,5)
  assert.equal(requests.mock.callCount(),1)
  const initial=await post(card)
  assert.equal(initial.status,200)
  const current=await initial.json()
- assert.equal(current.usageLimits.cards.remaining,1)
+ assert.equal(current.usageLimits.cards.remaining,4)
  const edit=()=>post({...card,current,messages:['Make it warmer.']})
- assert.equal((await expectFailure(await edit(),429,'provider_rate_limit','17')).cards.remaining,1)
+ assert.equal((await expectFailure(await edit(),429,'provider_rate_limit','17')).cards.remaining,4)
  assert.equal(requests.mock.callCount(),3)
  for(const remaining of [2,1,0]){
   const edited=await edit()
@@ -65,7 +65,7 @@ test('key spending caps and exhausted credits pause AI without consuming a card'
  const {post,requests}=await setup(t,async()=>failure(429,{code:queue.shift()}))
  for(let i=0;i<3;i++){
   const usage=await expectFailure(await post(draft()),503,'provider_quota')
-  assert.equal(usage.cards.remaining,2)
+  assert.equal(usage.cards.remaining,5)
  }
  assert.equal(requests.mock.callCount(),3)
 })
@@ -90,7 +90,7 @@ test('service, network and malformed response errors are safe, single-attempt fa
  for(const [index,[reply,status,code,retry]] of cases.entries()){
   next=reply
   const usage=await expectFailure(await post(draft()),status,code,retry)
-  assert.equal(usage.cards.remaining,2)
+  assert.equal(usage.cards.remaining,5)
   assert.equal(requests.mock.callCount(),index+1)
  }
 })

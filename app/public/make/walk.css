@@ -40,7 +40,6 @@
 .contactSheet>div:nth-child(even){transform:rotate(3deg)}
 .contactSheet img,.assign img{display:block;aspect-ratio:1;width:100%;object-fit:cover}
 .cross{position:absolute;background:var(--ink);color:white;font-size:20px;width:27px;height:27px;top:-7px;right:-7px;border-radius:50%}
-.underPhotos{margin-top:20px;gap:20px}
 .mkField{display:block;font:bold 15px DM;margin:16px 0;min-width:0}
 .mkField input,.mkField textarea{font:400 17px/1.45 DM;color:var(--inkblue);padding:11px 14px;display:block;width:100%;margin-top:7px;background:#fffefb;border:1px solid #d5cdbe;border-radius:9px;resize:vertical}
 .mkField input:focus,.mkField textarea:focus{outline:2px solid #184f83;outline-offset:2px}
@@ -58,9 +57,9 @@
 .chat:has(#mkStatus:not([hidden]),#mkStorage:not([hidden])) .thread{height:clamp(335px,calc(100dvh - 286px),760px)}
 #maker:has(.recipientBook>.postal){display:grid;align-items:center}
 
-.stepNav,.underPhotos,.composeBar,.bill,.proofActions,.draftTools,.startActions{display:flex;align-items:center;gap:14px}
-.stepNav,.underPhotos,.composeBar,.bill{justify-content:space-between}
-.workshop small,.asideLine,.demoEdits,.quiet,.underPhotos{font:14px/1.45 DM,sans-serif;color:var(--gray)}
+.stepNav,.composeBar,.bill,.proofActions,.draftTools,.startActions{display:flex;align-items:center;gap:14px}
+.stepNav,.composeBar,.bill{justify-content:space-between}
+.workshop small,.asideLine,.demoEdits,.quiet{font:14px/1.45 DM,sans-serif;color:var(--gray)}
 .workshop small{margin-top:8px}
 .quiet{text-decoration:underline;text-underline-offset:4px;padding-block:10px}
 .upload,.chatDesk{max-width:740px;margin:auto;text-align:center}
@@ -72,7 +71,7 @@
 .miniRoll{display:flex;justify-content:center;align-items:center;margin-bottom:20px}
 .miniRoll img{width:clamp(86px,11vw,120px);aspect-ratio:1/1.14;object-fit:cover;padding:6px 6px 18px;background:white;box-shadow:0 6px 14px #53230b30;transform:rotate(-12deg);transition:transform .35s}
 .miniRoll img+img{margin-left:-17px}
-.underPhotos{margin-block:14px}
+.workshop .photoCount{margin:14px auto}
 .startActions,.draftTools{justify-content:center;flex-wrap:wrap;margin-top:22px}
 .startActions button,.record{display:inline-flex;align-items:center;gap:9px}
 .contactSheet{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:22px;margin:36px 0}
@@ -123,7 +122,6 @@
  .workshop,.workshop.preview{margin:24px auto 42px;width:91%}
  .workshop h1{font-size:clamp(41px,10.6vw,58px)}
  .workshop p{font-size:16px;margin:10px auto 21px}
- .underPhotos{flex-direction:column;gap:4px}
  .contactSheet{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
  .contactSheet>div{padding:4px 4px 12px}
  .proof{display:flex;flex-direction:column;align-items:stretch;gap:25px}
@@ -150,9 +148,11 @@
  .desk #mock{width:min(100%,520px)}
  .desk .leafControls{margin-top:14px}
 }
-.underPhotos small{text-wrap:balance}
 
 /* Interview */
+.limitActions{display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:28px}
+.limitActions .quiet{margin:0;min-height:44px}
+.limitActions .pill{max-width:100%;height:auto;min-height:52px;padding-block:12px;white-space:normal}
 .welcome p{max-width:26em;text-wrap:balance}
 .methods{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;max-width:530px;margin:0 auto 30px}
 .method{display:flex;align-items:center;text-align:left;gap:14px;border:1px solid #d9cdbf;border-radius:20px;padding:20px 16px;background:#fffefa;transition:border-color .2s,background .2s}
@@ -241,9 +241,6 @@
 .savedList summary{cursor:pointer}
 .savedList>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #6b40202b}
 .savedList .link{font-size:14px;text-align:left}
-:lang(de) .underPhotos small{max-width:49ch}
-html[lang=de] .underPhotos span{white-space:nowrap}
-html[lang=de] .underPhotos button{flex-shrink:0}
 html[lang=de] .workshop h1{text-wrap:balance}
 @media(max-width:560px){
  html[lang=de] .makerBar{gap:4px;width:94%}
@@ -277,3 +274,13 @@ html[lang=de] .workshop h1{text-wrap:balance}
  .feedbackOptions span{padding:0 10px;gap:5px}
  .feedbackOptions{gap:6px}
 }
+
+.shareCard{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:20px auto 0;text-align:left}
+.shareCard small{display:block;color:var(--gray);line-height:1.45}
+.shareCard [role=status]:empty{display:none}
+.shareCard strong,.shareCard [role=status]{color:var(--red);font-size:14px}
+.shareCard input{width:100%;border:1px solid var(--stroke);border-radius:8px;color:var(--gray);background:#fffefa;padding:9px 12px;font:15px DM,sans-serif}
+.shareCard .shareMeta,.shareActions{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.shareCard .link{font-size:14px;min-height:36px}
+.shareActions .pill,.shareActions .minor{padding:0 20px;flex:1 0 auto;min-height:48px;height:auto}
+.shareActions .link{margin:auto;display:inline-flex;align-items:center}

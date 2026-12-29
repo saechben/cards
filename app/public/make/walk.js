@@ -1,13 +1,14 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
-import {agreement,gate,shopHome,policy} from './shop.js?v=23'
+import {agreement,gate,shopHome,policy} from './shop.js?v=24'
 import {readReply,report,reportStartup} from './recovery.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=19'
 import {building} from './building.js?v=1'
 import {dictation} from './voice.js?v=18'
-import {mountKeepsake,standalone} from './card.js?v=19'
+import {mountKeepsake,standalone} from './card.js?v=20'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
+import {activeLink,sharePanel,share} from './sharing.js?v=1'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -17,7 +18,7 @@ const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const newId=()=>crypto.randomUUID()
 const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
-let writing,creating=false,trayOpen,importing,feedbackRequest,storageFailed=false,storageConflict=false
+let sharing,writing,creating=false,trayOpen,importing,feedbackRequest,storageFailed=false,storageConflict=false
 function issue(stage){if(isWalkthrough(config))report(stage)}
 addEventListener('error',()=>issue('runtime'))
 addEventListener('unhandledrejection',()=>issue('promise'))
@@ -253,7 +254,7 @@ function languageSwitch(){
 function header(active,building=false){
  const steps=flow(),current=steps.indexOf(active)
  return '<div class="makerBar"><a class="logo" href="#story" aria-label="'+t('Dear Memori home','Dear Memori Startseite')+'"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
- (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(building||i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(building||interviewActive?'':languageSwitch()+accountControls())+'</div>'
+ (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(building||i===current||s==='preview'||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(building||interviewActive?'':languageSwitch()+accountControls())+'</div>'
 }
 function lastOrder(){
  if(config.public||config.service==='demo'&&!data.order)return ''
@@ -271,25 +272,16 @@ function limitNotice(){
  else if(data.step==='chat'&&config.realtime&&usage?.voice.remaining===0)hint=t('No voice sessions left today. You can still chat by text.','Du hast heute alle Sprachinterviews genutzt. Du kannst im Chat weiterschreiben.')
  return hint?'<small class="draftNotice">'+hint+'<br>'+resetLabel(usage)+'</small>':''
 }
-const sampleButton=()=>btn('samples',t('Try sample photos','Mit Beispielfotos testen'),'link')
-// The optional gallery can take several seconds. Never block draft recovery,
-// microphone setup or typing on its availability.
-if(typeof sampleCatalog!=='undefined')sampleCatalog.then(()=>{
- if(typeof stories==='undefined'||!stories.length)return
- const target=$('.underPhotos')
- if(target&&target.children.length===1)target.insertAdjacentHTML('afterbegin',sampleButton())
-})
 function photos(){
- const has=data.photos.length,old=!!data.pages.length
- const framing=config.writer?.name==='OpenAI'?t('We send small previews to OpenAI to fit your photos automatically.','Für den automatischen Bildausschnitt senden wir kleine Vorschaubilder an OpenAI.'):t('Photos fit the layout automatically.','Deine Fotos passen sich automatisch der Karte an.')
+ const has=data.photos.length,old=!!data.pages.length,returning=reviewDraft===data.id
  return '<section class="upload">'+intro(t('Start with <em>your photos.</em>','Zuerst <em>deine Fotos.</em>'),t('Pick up to 12 favourites. We’ll turn them into a card together.','Wähle bis zu 12 Lieblingsfotos aus. Gemeinsam machen wir daraus eine Karte.'))+
  '<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
  (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="'+t('Photo ','Foto ')+(i+1)+'"><button class="cross" aria-label="'+t('Remove photo ','Foto entfernen · ')+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files',t('+ Add photos','+ Fotos hinzufügen'),'morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">'+t('Choose photos ','Fotos auswählen ')+arrow+'</span><span>'+t('or drop them here','oder hier ablegen')+'</span></button>')+
- '<div class="underPhotos">'+(has?'<span>'+has+t(' / 12 photos',' / 12 Fotos')+'</span>':typeof stories!=='undefined'&&stories.length?sampleButton():'')+'<small>'+framing+t(' Originals stay on this device.',' Die Originale bleiben auf diesem Gerät.')+'</small></div>'+
+ (has?'<small class="photoCount">'+has+t(' / 12 photos',' / 12 Fotos')+'</small>':'')+
  templatePicker(data.template)+
- '<div class="startActions">'+btn('story',has?t('Tell me your story ','Erzähl mir davon ')+arrow:t('Continue without photos ','Ohne Fotos weiter ')+arrow,has?'pill':'link')+'</div>'+
+ '<div class="startActions">'+btn('story',(returning?t('Back to interview ','Zurück zum Interview '):has?t('Tell me your story ','Erzähl mir davon '):t('Continue without photos ','Ohne Fotos weiter '))+arrow,has||returning?'pill':'link')+'</div>'+
  limitNotice()+'<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+'</section>'
 }
 const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
@@ -317,8 +309,8 @@ function interviewEntry(){
  const usage=accountUsage(),left=usage?.voice.remaining
  if(usage?.cards.remaining===0)return '<section class="chatDesk welcome">'+
   intro(t('Your <em>next card.</em>','Deine <em>nächste Karte.</em>'))+limitNotice()+
-  btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
-  btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</section>'
+  '<div class="limitActions">'+btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
+  btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</div></section>'
  const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
  const notice=data.channel==='talk'?(usage?t('Live AI voice · Up to 5 minutes · Audio streams to OpenAI.','KI-Gespräch · Bis zu 5 Minuten · Audio wird an OpenAI übertragen.'):t('Live AI voice · Audio streams to OpenAI.','KI-Gespräch · Audio wird an OpenAI übertragen.')):t('Your answers go to ','Deine Antworten gehen an ')+h(config.writer.name)+'.'
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
@@ -388,7 +380,7 @@ function preview(){
  checkoutPanel()+feedbackPanel(data.feedbackSent)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
- if(isWalkthrough(config))return ''
+ if(isWalkthrough(config))return sharePanel(data.shared)
  const test=config.service==='demo',available=config.service==='test'||config.service==='live'
  return '<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
@@ -527,6 +519,9 @@ async function download(){
  const a=document.createElement('a');a.href=url;a.download='dearmemori-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 async function route(){
+ // Only a detour to Photos in this tab should bypass the interview mode picker.
+ if(location.hash==='#create/photos'&&interviewActive&&!creating)reviewDraft=data.id
+ else if(location.hash!=='#create/photos'&&location.hash!=='#create/chat')reviewDraft=undefined
  stopVoice();interviewActive=false
  const seq=++epoch
  const [root,arg]=location.hash.slice(1).split('/')
@@ -556,6 +551,7 @@ async function route(){
   opened??=storage()
   await opened
   if(root==='create'){
+   if(sharing)await sharing.catch(()=>{})
    if((!arg||arg==='new')&&feedbackRequest)asPage(intro(t('Saving your feedback…','Dein Feedback wird gespeichert …')))
    if(writing){
     if(creating)showBuilding()
@@ -575,7 +571,16 @@ async function route(){
   if(data.pages.length&&valid())step='preview'
   else if(step==='preview')step='chat'
   data.step=step
+  if(step==='chat'&&reviewDraft===data.id){
+   reviewDraft=undefined
+   const usage=accountUsage()
+   interviewActive=config.ai&&usage?.cards.remaining!==0&&(data.channel==='write'||config.realtime&&usage?.voice.remaining!==0)
+  }
   draw()
+  if(interviewActive){
+   if(data.channel==='talk')phase('idle',t('Paused · Tap to resume','Pausiert · Zum Fortsetzen tippen'))
+   else $('.messageLine textarea')?.focus({preventScroll:true})
+  }
   if(writeError&&step==='preview')showFailure(writeError)
  }catch(e){
   if(seq!==epoch)return
@@ -600,9 +605,9 @@ async function locked(fn){
   }
  }finally{busy=false;host.removeAttribute('aria-busy')}
 }
-let live,voice,writeAfterVoice=false,recording=false,interviewActive=false,ending=false,pending=false
+let live,voice,afterVoice,reviewDraft,recording=false,interviewActive=false,ending=false,pending=false
 function stopVoice(){
- live?.close();live=null;writeAfterVoice=false
+ live?.close();live=null;afterVoice=undefined
  voice?.cancel();voice=null;recording=false;ending=false
 }
 function phase(state,label){
@@ -618,7 +623,7 @@ function phase(state,label){
   return
  }
  orb.disabled=['waiting','thinking'].includes(state)
- orb.setAttribute('aria-label',({speaking:t('Skip question and listen','Frage überspringen und zuhören'),listening:t('Send answer','Antwort senden'),idle:t('Tap to speak','Zum Sprechen tippen')})[state]||label)
+ orb.setAttribute('aria-label',({speaking:t('Skip question and listen','Frage überspringen und zuhören'),listening:t('Send answer','Antwort senden')})[state]||label)
 }
 function startLive(){
  note('')
@@ -635,12 +640,14 @@ function startLive(){
    data.turns=turns;data.prompt='';$('#heard').textContent=turns.at(-1);save()
   },
   onFinish:()=>{
-   live=null
-   if(writeAfterVoice){writeAfterVoice=false;data.channel='write';save();draw(false);startQuestion();return}
+   const next=afterVoice
+   live=null;afterVoice=undefined
+   if(next==='photos')return move('photos')
+   if(next==='write'){data.channel='write';save();draw(false);startQuestion();return}
    locked(endInterview)
   },
   onError:(message,error)=>{
-   live=null;writeAfterVoice=false;data.channel='write';save();draw(false);showFailure(error||Error(message),'voice')
+   live=null;afterVoice=undefined;data.channel='write';save();draw(false);showFailure(error||Error(message),'voice')
   }
  })
  live.start()
@@ -816,6 +823,7 @@ async function sendDraft(finish,compose){
  data.layoutOnly=!!result.layoutOnly
  const hidden=edit?data.pages.map(p=>({egg:p.egg,surprise:p.surprise})):[]
  data.pages=result.pages
+ if(data.shared)data.shared.changed=true
  if(edit){
   hidden.forEach(({egg,surprise},i)=>{
    const target=data.pages[Math.min(i,data.pages.length-1)]
@@ -891,7 +899,24 @@ async function act(action){
    t('Card writing is still offline. Please try again later.','Wir können deine Karte gerade nicht schreiben. Versuche es später erneut.'))
   return
  }
+ if(a==='share'&&isWalkthrough(config)&&data.step==='preview'&&!data.layoutOnly){
+  if(recording||writing||sharing)return
+  if(k==='create'&&!valid())throw Error(t('Finish the card before creating a link.','Vervollständige die Karte, bevor du den Link erstellst.'))
+  const panel=$('.shareCard')
+  sharing=share(k,data,approvedCard,config.account?.scope,save)
+  try{await sharing}finally{
+   sharing=null
+   if(storageFailed)$('#mkStorage')?.scrollIntoView({block:'nearest'})
+   if(panel?.isConnected){
+    const status=panel.querySelector('[role=status]')
+    if(k==='create'||k==='disable')panel.outerHTML=sharePanel(data.shared)
+    else if(status)status.scrollIntoView({block:'nearest'})
+   }
+  }
+  return
+ }
  if(a==='uncrop'&&data.crops?.[i]){
+  if(data.shared)data.shared.changed=true
   data.crops[i]=null;data.frames[i]=null;data.order='';save()
   draw(false,data.pages.findIndex(p=>p.pics.includes(i)));return
  }
@@ -906,7 +931,7 @@ async function act(action){
   startQuestion();return
  }
  if(a==='switch'&&config.realtime){
-  if(live){writeAfterVoice=true;live.finish();return}
+  if(live){afterVoice='write';live.finish();return}
   data.channel=data.channel==='talk'?'write':'talk';save();draw(false);startQuestion();return
  }
  if(a==='finish')return endInterview()
@@ -930,6 +955,10 @@ async function act(action){
   return
  }
  if(a==='forget'&&savedCards.has(k)&&k!==data.id){
+  if(activeLink((await readDraft('card:'+k))?.shared)){
+   note(t('Resume this card and disable its share link before deleting it.','Öffne diese Karte und deaktiviere vor dem Löschen den Link in der Vorschau.'))
+   return
+  }
   if(!confirm(t('Delete this saved draft and its photos from this device?','Diesen Entwurf und seine Fotos von diesem Gerät löschen?')))return
   const result=await commitDraft(savedCards.get(k),true)
   if(result!=='failed')draw(false)
@@ -937,21 +966,10 @@ async function act(action){
   if(result==='failed')note(t('Could not delete the draft.','Der Entwurf konnte nicht gelöscht werden.'))
   return
  }
+ if(a==='step'&&k==='photos'&&live){afterVoice='photos';live.finish();return}
  if(a==='step')return move(k)
  if(a==='story')return move('chat')
  if(a==='files')return $('#mkFiles').click()
- if(a==='samples'){
-  const draft=data.id
-  const sample=stories.find(s=>s.slot===2)||stories[0]
-  if(!sample)return
-  const files=await Promise.all([0,1,2,3].map(async n=>{
-   const response=await fetch('gallery/'+sample.id+'/photo'+n+'.webp')
-   if(!response.ok)throw Error(t('Sample photos unavailable. Try your own photos.','Die Beispielfotos sind nicht verfügbar. Versuch es mit eigenen Fotos.'))
-   return response.blob()
-  }))
-  if(draft===data.id)return addPhotos(files)
-  return
- }
  if(a==='removePhoto'){
   data.photos.splice(i,1);data.ratios.splice(i,1)
   data.order=''

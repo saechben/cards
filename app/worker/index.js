@@ -12,6 +12,7 @@ import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
 import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
+import {manageShare} from './shares.js'
 import {saveFeedback} from './feedback.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
@@ -179,6 +180,7 @@ async function api(request,env,ctx,url,owner,account){
   }
   if(['voice','studio','realtime','checkout'].includes(action))check(mode!=='disabled','New cards are temporarily unavailable.',503)
  }
+ if(action==='share'||action==='revoke')return manageShare(request,env,owner,action)
  if(action==='feedback'){
   check(owner,'Sign in to continue.',401)
   check(request.headers.get('Origin')===url.origin,'Invalid origin',403)
