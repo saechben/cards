@@ -56,7 +56,7 @@ The loopback-only dev server uses an in-memory database for demo orders. Never e
 
 1. Confirm the name, seller, publishable business address, support inbox, total CHF price, refund process, sales territories and customer terms. Review the privacy and terms drafts, processor arrangements, tax treatment and rights to the gallery content before publishing. The displayed CHF 10 is the full one-time price. Hosted access lasts 30 days. A downloaded copy is independent of the hosted link.
 2. Use a dedicated hostname in an active Cloudflare zone that you control. Check for conflicts with existing DNS records. Keep the private R2 buckets off public domains. An owner-only Cloudflare Access application must not cover the public site, Google callback, recipient or Stripe routes.
-3. Create a Google OAuth web client. Authorize the exact URI `https://<host>/auth/callback`. Configure the consent screen, support contact, privacy and terms pages, and initially restrict access to your testers. Sign-in uses verified Google identity. Customers never need a model API key. Server sessions expire after seven days. The browser keeps account-scoped drafts until deleted. Completed orders are accessible on other devices through My cards.
+3. Create a Google OAuth web client. Authorize the exact URI `https://<host>/auth/callback`. Configure the consent screen, support contact, privacy and terms pages, and initially restrict access to your testers. These basic identity scopes are exempt from the [Google test user restriction](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview). The Worker checks the invitation list after Google verifies the email and on each session lookup. Sign-in uses verified Google identity. Customers never need a model API key. Server sessions expire after seven days. The browser keeps account-scoped drafts until deleted. Completed orders are accessible on other devices through My cards.
 4. Configure Stripe in a sandbox first. Add the signed snapshot webhook `https://<host>/api/stripe-hook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` and `charge.refunded`. Complete the Stripe business profile, customer support and receipt branding. Verify the business address Stripe displays. Keep test and live endpoint secrets separate.
 
 ### Provision server settings
@@ -67,13 +67,14 @@ Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put
 | --- | --- |
 | `OPENAI_API_KEY` | Server project for chat, realtime audio, transcription and card generation |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client |
+| `TESTER_EMAILS` | Comma-separated verified Google email addresses, including the owner. Use a Worker secret. Until `STRIPE_MODE=live`, an empty list denies all public creator sign-ins. Invitations never restrict signed Stripe notifications or opening a card with its share token. |
 | `STRIPE_MODE` | Start with `test` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
 | `SUPPORT_EMAIL` | Dedicated public inbox for the footer, account help, privacy and terms pages, and Stripe Checkout. It can be configured before opening sales. |
 | `SELLER_NAME`, `SELLER_ADDRESS` | Only enter approved public details. Live checkout requires both and a valid support inbox. Test and paused storefronts omit the seller name and address. |
 | `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
 
-Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Keep the OAuth audience restricted until launch.
+Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Verify that an unlisted Google account cannot sign in and a removed tester loses creator access. Keep Stripe in test mode throughout this trial.
 
 ### Verify with test users
 

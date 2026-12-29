@@ -12,6 +12,11 @@ export class StudioPreview extends WorkerEntrypoint {
 // Cloudflare's authenticated Workflows API invokes this without an HTTP route.
 export class ModelCheck extends WorkflowEntrypoint {
  async run(_event,step){
-  return step.do('Model availability',()=>inspectModels(this.env))
+  // Wrangler interprets a property named "status" as a workflow state.
+  // Keep the HTTP response code distinct from Cloudflare's own status.
+  return step.do('Model availability',async()=>{
+   const {status,...report}=await inspectModels(this.env)
+   return {...report,httpStatus:status??0}
+  })
  }
 }

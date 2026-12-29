@@ -20,6 +20,15 @@ export function authConfigured(env){
  }catch{return false}
 }
 
+// Google permits any account to grant basic identity scopes even in Testing.
+// Check invitations again on each request so removing one takes effect at once.
+function allowed(env,email){
+ if(env.DEARLY_MODE!=='public'||env.STRIPE_MODE==='live')return true
+ if(typeof email!=='string'||!email.includes('@'))return false
+ const wanted=email.trim().toLowerCase()
+ return (env.TESTER_EMAILS||'').split(/[,\s]+/).some(value=>value.toLowerCase()===wanted)
+}
+
 function cookieName(env,kind){
  return (env.APP_ORIGIN.startsWith('https:')?'__Host-':'')+'dearly-'+kind
 }
@@ -90,7 +99,7 @@ async function complete(request,env,url){
  const code=params.get('code')
  if(!login||login.expires<=Date.now()||!code||code.length>4096||params.has('error'))return null
  const account=await googleAccount(env,code,verifier,login.nonce)
- if(!account)return null
+ if(!account||!allowed(env,account.email))return null
  await revoke(request,env)
  const session=random()
  await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
@@ -107,7 +116,7 @@ export async function accountFor(request,env){
  if(!session)return null
  const result=await sql(env,'SELECT owner AS id,email,name FROM customer_sessions WHERE token_hash=? AND expires>?',
   await digest(session),Date.now()).first()
- return result||null
+ return result&&allowed(env,result.email)?result:null
 }
 
 export async function authRoute(request,env){

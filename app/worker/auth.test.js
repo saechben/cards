@@ -149,6 +149,7 @@ test('ambiguous callback fields or another issuer are rejected before contacting
 test('the public callback restores an order and signing out from a stale tab leaves the current account alone',async t=>{
  const {env,exchange}=await setup(t)
  env.DEARLY_MODE='public'
+ env.TESTER_EMAILS='alice@example.test'
  const order='/#order/'+crypto.randomUUID()
  const redirect=await worker.fetch(request('/auth/login?returnTo='+encodeURIComponent(order)),env,{})
  const params=new URL(redirect.headers.get('location')).searchParams
@@ -220,4 +221,28 @@ test('configuration and request origins must match before redirecting to Google'
  assert.equal(await authRoute(request('/api/config'),env),null)
  assert.equal((await authRoute(new Request('https://other.example/auth/login'),env)).status,403)
  assert.equal((await authRoute(request('/auth/login'),{...env,GOOGLE_CLIENT_SECRET:''})).status,503)
+})
+
+test('only invited Google accounts can start a sandbox session',async t=>{
+ const {env,begin}=await setup(t)
+ Object.assign(env,{DEARLY_MODE:'public',STRIPE_MODE:'test'})
+ async function login(){
+  const start=await begin()
+  return authRoute(request(start.callback,start.login),env)
+ }
+ for(const list of [undefined,' , ','notalice@example.test','alice@example.test.invalid','*@example.test']){
+  env.TESTER_EMAILS=list
+  const refused=await login()
+  assert.equal(refused.headers.get('location'),origin+'/#login-error')
+  assert.equal(cookie(refused,sessionCookie),undefined)
+ }
+ assert.equal((await db(env,'SELECT COUNT(*) AS n FROM customer_sessions').first()).n,0)
+ env.TESTER_EMAILS='other@example.test, ALICE@EXAMPLE.TEST\nthird@example.test'
+ const session=cookie(await login(),sessionCookie)
+ assert.ok(session)
+ assert.ok(await accountFor(request('/api/config',session),env))
+ delete env.TESTER_EMAILS
+ assert.equal(await accountFor(request('/api/config',session),env),null)
+ env.STRIPE_MODE='live'
+ assert.ok(cookie(await login(),sessionCookie))
 })

@@ -57,7 +57,8 @@ function showAccount(failed=false){
    '<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>'+
    '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
    '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+
-   '<p>'+(failed?'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.':
+   '<p>'+(failed?(config.service==='test'?'The preview is invite-only. Try signing in with the Google account that was invited.':
+    'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.'):
     'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+

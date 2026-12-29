@@ -16,6 +16,8 @@ async function wrangler(...args){
  }
 }
 async function check(){
+ // Allow time for the new Workflow version to propagate on deployment.
+ if(process.env.GITHUB_ACTIONS)await delay(10000)
  const {id}=await wrangler('trigger',workflow)
  if(typeof id!=='string'||!id)throw Error('Cloudflare did not return a workflow instance ID.')
  for(let i=0;i<12;i++){
@@ -23,11 +25,12 @@ async function check(){
   const instance=await wrangler('instances','describe',workflow,id)
   if(['queued','running','waiting','waitingForPause'].includes(instance.status))continue
   if(instance.status!=='complete')throw Error('The model check did not complete on Cloudflare.')
-  const record=instance.steps?.find(s=>s.name==='Model availability')?.output??instance.output
+  const record=instance.output
   const report=typeof record==='string'?JSON.parse(record):record
   if(typeof report?.configured!=='boolean')throw Error('No model report received from Cloudflare.')
-  const {configured,status,chat,writer,voice,transcription}=report
+  const {configured,httpStatus:status,chat,writer,voice,transcription,reason}=report
   const http=Number.isInteger(status)?status:0
+  if(['request-type','timeout','transport','invalid-response'].includes(reason))console.log('OpenAI check failed: '+reason)
   console.log('OpenAI configured='+configured+' status='+http+' chat='+(chat===true)+' writer='+(writer===true)+
    ' voice='+(voice===true)+' transcription='+(transcription===true))
   if(http!==200||![chat,writer,voice,transcription].every(flag=>flag===true))process.exitCode=1

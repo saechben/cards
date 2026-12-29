@@ -39,6 +39,7 @@ async function setup(){
  }
  async function signIn(name){
   const token=hash(uuid()),owner='google:'+hash(name),email=name+'@example.test'
+  env.TESTER_EMAILS=[env.TESTER_EMAILS,email].filter(Boolean).join(',')
   await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
    hash(token),owner,email,name,Date.now()+3600000).run()
   const cookie='__Host-dearly-session='+token
@@ -222,4 +223,20 @@ test('scheduled cleanup revokes expired sessions and cards while preserving curr
  assert.equal((await post('orders',{},earlier)).status,401)
  assert.equal((await post('orders',{},current)).status,200)
  assert.equal((await post('open',{token:kept.token})).status,200)
+})
+
+test('removing a tester stops creator access without breaking delivery',async t=>{
+ const {env,signIn,config,post,seed}=await setup()
+ const sender=await signIn('invited')
+ const {token}=await seed(sender['X-Dearly-Account'])
+ env.TESTER_EMAILS='other@example.test'
+ const publicConfig=await config(sender.cookie)
+ assert.equal(publicConfig.account,null)
+ assert.doesNotMatch(JSON.stringify(publicConfig),/other@example\.test/)
+ const external=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected provider request')})
+ for(const path of ['orders','order','delete','checkout','studio','voice','realtime']){
+  assert.equal((await post(path,{},sender)).status,401,path)
+ }
+ assert.equal((await post('open',{token})).status,200)
+ assert.equal(external.mock.callCount(),0)
 })

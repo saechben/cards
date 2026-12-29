@@ -35,5 +35,15 @@ test('the deployed model check never returns provider payloads or keys',async t=
  t.mock.method(globalThis,'fetch',async()=>responses.shift())
  assert.deepEqual(await inspectModels(env),{configured:true,status:401})
  assert.deepEqual(await inspectModels(env),{configured:true,status:200,chat:true,writer:true,voice:true,transcription:true})
- assert.deepEqual(await inspectModels(env),{configured:true,status:503})
+ assert.deepEqual(await inspectModels(env),{configured:true,status:503,reason:'invalid-response'})
+})
+
+test('the inventory reports only an allowlisted failure reason on transport errors',async t=>{
+ const {inspectModels}=await import('./readiness.js')
+ const env={OPENAI_API_KEY:'fake'}
+ const errors=[new TypeError('secret'),new DOMException('secret','TimeoutError'),new Error('secret')]
+ t.mock.method(globalThis,'fetch',async()=>{throw errors.shift()})
+ for(const reason of ['request-type','timeout','transport']){
+  assert.deepEqual(await inspectModels(env),{configured:true,status:503,reason})
+ }
 })
