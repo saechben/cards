@@ -44,7 +44,7 @@ test('studio avoids sample counts and can clarify a standalone brief before gene
  assert.equal(input.referenceMeasurements,undefined)
  assert.equal(input.styleHint,undefined)
  assert.equal(calls[0].model,'gpt-6.3-astra')
- assert.equal(calls[0].reasoning.effort,'xhigh')
+ assert.equal(calls[0].reasoning.effort,'max')
  assert.equal(calls[0].store,false)
  assert.doesNotMatch(calls[0].instructions,/cqw|inline CSS|HTML/)
  assert.equal((await send()).status,429)

@@ -119,7 +119,9 @@ function arrange(b){
  pages.push(page('end','',closing,photos.splice(0,4),gift?'':b.reveal))
  return pages
 }
-async function complete(env,instructions,input,schema,maxTokens,creative=false,previews=[]){
+async function complete(env,instructions,input,schema,maxTokens,{
+ creative=false,previews=[],effort='max',timeoutMs=creative?100000:45000
+}={}){
  const active=provider(env)
  requirePlan(active,'AI writing is unavailable.',503)
  const claude=active.name==='Anthropic'
@@ -132,7 +134,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
  }
  if(creative&&!claude){
   payload.model=env.DEARLY_CREATIVE_MODEL||'gpt-6.3-astra'
-  payload.reasoning={effort:payload.model==='gpt-6.3-astra'?'xhigh':'high'}
+  payload.reasoning={effort:payload.model==='gpt-6.3-astra'?effort:'high'}
   if(previews.length)payload.input=[{role:'user',content:[
    {type:'input_text',text:JSON.stringify(input)},
    ...previews.map(image_url=>({type:'input_image',image_url,detail:'low'}))
@@ -140,7 +142,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
  }
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  const result=await aiRequest(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
-  method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
+  method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeoutMs)})
  const content=claude?result.content:Array.isArray(result.output)&&result.output.flatMap(o=>o?.content||[])
  const raw=Array.isArray(content)&&content.find(p=>p?.type===(claude?'text':'output_text'))?.text
  if(typeof raw!=='string'||!raw.trim()||result.status==='incomplete'||result.stop_reason==='max_tokens')throw new ProviderError()

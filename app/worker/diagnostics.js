@@ -11,8 +11,11 @@ const details=new WeakMap()
 export function track(request,stage){
  if(stages.has(stage))details.set(request,{...details.get(request),stage})
 }
-export function failure(request,code){
- if(codes.has(code))details.set(request,{...details.get(request),code})
+export function failure(request,code,timeoutSource){
+ if(!codes.has(code))return
+ const issue={...details.get(request),code}
+ if(code==='provider_timeout'&&['deadline','upstream'].includes(timeoutSource))issue.timeoutSource=timeoutSource
+ details.set(request,issue)
 }
 export async function browserIssue(request,env,owner){
  // No browser-provided text, bodies, stack traces or arbitrary log fields.
@@ -51,6 +54,7 @@ export function observe(request,response,started){
    status>=500?'service_error':status>=400?'request_rejected':'ok')
   if(failed||route==='/api/realtime')response.headers.set('X-Dearly-Ref',ref)
   const event={message:'dearmemori',ref,route,status,code,stage:issue?.stage,ms:Math.max(0,Date.now()-started)}
+  if(issue?.timeoutSource)event.timeoutSource=issue.timeoutSource
   if(issue?.stage==='voice_startup')event.startupMs=issue.startupMs
   if(failed)console.warn(event)
   else console.log(event)

@@ -33,13 +33,13 @@ async function setup(t){
   logs.length=0
   return {cookie,scope:account.scope}
  }
- function verify(response,route,code,stage){
+ function verify(response,route,code,stage,extra={}){
   const ref=response.headers.get('X-Dearly-Ref')
   assert.match(ref,/^[a-f0-9]{12}$/)
   assert.equal(logs.length,1)
   const {ms}=logs[0].args[0]
   assert.ok(Number.isFinite(ms)&&ms>=0)
-  assert.deepEqual(logs.pop(),{level:'warn',args:[{message:'dearmemori',ref,route,status:response.status,code,stage,ms}]})
+  assert.deepEqual(logs.pop(),{level:'warn',args:[{message:'dearmemori',ref,route,status:response.status,code,stage,ms,...extra}]})
   return ref
  }
  return {env,post,login,signIn,provider,limits,verify,logs}
@@ -106,6 +106,28 @@ test('untrusted issue labels, request bodies and unauthenticated reports cannot 
   verify(rejected,'/api/diagnostic',code)
  }
  assert.deepEqual(limits,[])
+})
+
+test('only logs distinguish a local studio deadline from upstream HTTP timeouts',async t=>{
+ const {post,signIn,verify,provider}=await setup(t)
+ const {cookie,scope}=await signIn()
+ const draft=crypto.randomUUID()
+ const send=()=>post('/api/studio',{cookie,'Content-Type':'application/json','X-Dearly-Account':scope},
+  JSON.stringify({draft,finish:true,ratios:[],messages:['private text']}))
+ for(const status of [408,504,null]){
+  if(status)provider.mock.mockImplementationOnce(async()=>Response.json({error:{message:'private',timeoutSource:'private'}},{status}))
+  else{
+   t.mock.method(AbortSignal,'timeout',()=>AbortSignal.abort(new DOMException('private','TimeoutError')))
+   provider.mock.mockImplementationOnce(async(_url,{signal})=>signal.throwIfAborted())
+  }
+  const response=await send()
+  assert.equal(response.status,504)
+  const body=await response.json()
+  assert.equal(body.code,'provider_timeout')
+  assert.doesNotMatch(JSON.stringify(body),/private|timeoutSource|deadline|upstream/)
+  verify(response,'/api/studio',body.code,'composition',{timeoutSource:status?'upstream':'deadline'})
+ }
+ assert.equal(provider.mock.callCount(),3)
 })
 
 test('a provider spending error has the same safe code and reference at the studio edge and in logs',async t=>{

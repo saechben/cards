@@ -11,11 +11,12 @@ const failures={
  provider_unavailable:[502,'The studio couldn’t finish that request. Please try again later.','Voice is temporarily unavailable. You can type instead.']
 }
 export class ProviderError extends Error{
- constructor(code='provider_unavailable',voice=false){
+ constructor(code='provider_unavailable',voice=false,timeoutSource){
   const [status,message,voiceMessage]=failures[code]
   super(voice&&voiceMessage||message)
   this.status=status
   this.code=code
+  if(code==='provider_timeout'&&timeoutSource)this.timeoutSource=timeoutSource
  }
 }
 
@@ -35,7 +36,7 @@ function classify(response,error,voice){
   failure.retryAfter=/^[1-9]\d{0,4}$/.test(seconds)&&Number(seconds)<=86400?Number(seconds):60
   return failure
  }
- if([408,504].includes(response.status))return new ProviderError('provider_timeout',voice)
+ if([408,504].includes(response.status))return new ProviderError('provider_timeout',voice,'upstream')
  return new ProviderError('provider_unavailable',voice)
 }
 
@@ -55,7 +56,9 @@ export async function aiRequest(url,options,kind='writing'){
   return data
  }catch(error){
   if(error instanceof ProviderError)throw error
-  const timeout=['TimeoutError','AbortError'].includes(error?.name)||options.signal?.aborted
+  // Only an expired request signal proves the local deadline fired.
+  if(options.signal?.aborted)throw new ProviderError('provider_timeout',voice,'deadline')
+  const timeout=['TimeoutError','AbortError'].includes(error?.name)
   throw new ProviderError(timeout?'provider_timeout':'provider_unavailable',voice)
  }
 }

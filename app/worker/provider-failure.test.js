@@ -36,6 +36,63 @@ async function expectFailure(response,status,code,delay=null){
  return data.usage
 }
 
+function studioClock(t){
+ let now=Date.now()
+ const timeouts=[]
+ t.mock.method(Date,'now',()=>now)
+ t.mock.method(AbortSignal,'timeout',ms=>{
+  timeouts.push(ms)
+  return new AbortController().signal
+ })
+ return {timeouts,advance:ms=>{now+=ms}}
+}
+
+test('slow card creation and edits use max effort and share the remaining time with repairs',async t=>{
+ const {timeouts,advance}=studioClock(t)
+ const payloads=[]
+ const {post}=await setup(t,async(_url,{body})=>{
+  payloads.push(JSON.parse(body))
+  if(payloads.length===1){
+   advance(125000)
+   return Response.json({output:[{content:[{type:'output_text',text:'{}'}]}]})
+  }
+  return success()
+ })
+ const card=draft()
+ const created=await post(card)
+ assert.equal(created.status,200)
+ const edited=await post({...card,current:await created.json(),messages:['Change the sign-off']})
+ assert.equal(edited.status,200)
+ assert.deepEqual(timeouts,[180000,85000,180000])
+ assert.ok(payloads[1].input.includes('"correction"'))
+ for(const p of payloads){
+  assert.equal(p.model,'gpt-6.3-astra')
+  assert.equal(p.reasoning.effort,'max')
+  assert.equal(p.max_output_tokens,18000)
+ }
+})
+
+test('a late interview handoff skips a repair with too little time left and allows a manual retry',async t=>{
+ const {timeouts,advance}=studioClock(t)
+ const {post,requests,env}=await setup(t,async()=>{
+  if(timeouts.length>2)return success()
+  advance(timeouts.length===1?40000:150000)
+  const text=timeouts.length===1?'{"action":"finish","message":""}':'{}'
+  return Response.json({output:[{content:[{type:'output_text',text}]}]})
+ })
+ const card={...draft(),interview:true,messages:['Who?','N']}
+ const usage=await expectFailure(await post({...card,finish:false}),504,'provider_timeout')
+ assert.equal(usage.cards.remaining,5)
+ assert.deepEqual(timeouts,[45000,170000])
+ assert.equal(JSON.parse(requests.mock.calls[0].arguments[1].body).reasoning,undefined)
+ const retry=await post(card)
+ assert.equal(retry.status,200)
+ assert.equal((await retry.json()).usageLimits.cards.remaining,4)
+ assert.deepEqual(timeouts,[45000,170000,180000])
+ const row=await env.DB.prepare("SELECT sum(calls) AS calls FROM creator_budget WHERE owner=? AND kind='composition'").bind(owner).first()
+ assert.equal(row.calls,2)
+})
+
 test('spending cap releases the first draft and an unsuccessful edit preserves all three changes',async t=>{
  const queue=[failure(429,{code:'insufficient_quota'}),success(),failure(429,{type:'rate_limit_error'}),success(),success(),success()]
  const {post,requests,env}=await setup(t,async()=>queue.shift())

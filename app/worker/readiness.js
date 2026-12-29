@@ -42,7 +42,7 @@ export async function checkGeneration(env){
  const schema={type:'object',properties:{result:{type:'string',enum:['ok']}},required:['result'],additionalProperties:false}
  async function probe(creative){
   try{
-   const {raw}=await engine.complete(env,'Return ok in the result field.',{task:'connectivity check'},schema,600,creative)
+   const {raw}=await engine.complete(env,'Return ok in the result field.',{task:'connectivity check'},schema,600,{creative})
    const reply=JSON.parse(raw)
    return reply?.result==='ok'&&Object.keys(reply).length===1
   }catch{return false}
