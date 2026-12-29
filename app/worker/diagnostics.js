@@ -18,8 +18,12 @@ export async function browserIssue(request,env,owner){
  // No browser-provided text, bodies, stack traces or arbitrary log fields.
  const event=request.headers.get('X-Dearly-Issue')
  if(env.DEARLY_MODE!=='walkthrough'||!owner||request.method!=='POST'||
-    request.headers.get('Origin')!==env.APP_ORIGIN||request.body||!clientEvents.has(event))
+    request.headers.get('Origin')!==env.APP_ORIGIN||!clientEvents.has(event)||
+    Number(request.headers.get('Content-Length'))>0)
   return new Response(null,{status:400})
+ // Workers can represent a zero-byte POST as a stream. Reject the first
+ // byte of a payload even when the sender omitted the length header.
+ for await(const chunk of request.body||[])if(chunk.byteLength)return new Response(null,{status:400})
  if(!env.CREATOR_LIMITER||!(await env.CREATOR_LIMITER.limit({key:'issues:'+owner})).success)
   return new Response(null,{status:429})
  details.set(request,{stage:event,code:'browser_error'})
