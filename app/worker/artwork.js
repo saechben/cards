@@ -1,0 +1,18 @@
+// One private pen stroke drawing in a 160 x 80 frame. No markup, text, URL,
+// relative commands, transforms, or external resources can pass through.
+export function inkDrawing(value){
+ if(typeof value!=='string'||value.length>1400||!/^M[MLQCZ0-9.,\s]+$/.test(value))return ''
+ const arity={M:2,L:2,Q:4,C:6,Z:0}
+ const parts=value.replace(/([MLQCZ])/g,' $1 ').trim().split(/[\s,]+/)
+ let segment=false
+ for(let i=0;i<parts.length;){
+  const command=parts[i++]
+  if(!Object.hasOwn(arity,command))return ''
+  for(let n=0;n<arity[command];n++){
+   const token=parts[i++]
+   if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(token)||Number(token)>(n%2?80:160))return ''
+  }
+  if(['C','L','Q'].includes(command))segment=true
+ }
+ return segment?value:''
+}

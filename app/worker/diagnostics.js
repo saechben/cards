@@ -1,10 +1,10 @@
 // Only fixed labels and numeric measurements belong in application logs.
 // In particular, do not log a Request, URL, exception or provider response.
 const routes=new Set(['/', '/auth/preview','/auth/login','/auth/logout','/auth/callback',
- '/api/config','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
+ '/api/config','/api/templates','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
  '/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
 const clientEvents=new Set(['runtime','promise','storage','photo','voice','dictation',
- 'chat','generate','edit','reader','network'])
+ 'chat','generate','edit','reader','network','voice_startup'])
 const stages=new Set(['interview','create','edit','conversation','composition','transcription','realtime'])
 const codes=new Set(['provider_timeout','provider_quota','provider_rate_limit','provider_unavailable','local_limit'])
 const details=new WeakMap()
@@ -26,7 +26,11 @@ export async function browserIssue(request,env,owner){
  for await(const chunk of request.body||[])if(chunk.byteLength)return new Response(null,{status:400})
  if(!env.CREATOR_LIMITER||!(await env.CREATOR_LIMITER.limit({key:'issues:'+owner})).success)
   return new Response(null,{status:429})
- details.set(request,{stage:event,code:'browser_error'})
+ if(event==='voice_startup'){
+  const ms=request.headers.get('X-Dearly-Ms')
+  if(!/^\d{1,5}$/.test(ms)||Number(ms)>60000)return new Response(null,{status:400})
+  details.set(request,{stage:event,code:'ok',startupMs:Number(ms)})
+ }else details.set(request,{stage:event,code:'browser_error'})
  return new Response(null,{status:204})
 }
 
@@ -47,6 +51,7 @@ export function observe(request,response,started){
    status>=500?'service_error':status>=400?'request_rejected':'ok')
   if(failed||route==='/api/realtime')response.headers.set('X-Dearly-Ref',ref)
   const event={message:'dearmemori',ref,route,status,code,stage:issue?.stage,ms:Math.max(0,Date.now()-started)}
+  if(issue?.stage==='voice_startup')event.startupMs=issue.startupMs
   if(failed)console.warn(event)
   else console.log(event)
  }catch{

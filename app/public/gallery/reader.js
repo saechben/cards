@@ -3,8 +3,13 @@ await sampleCatalog
 const $=q=>document.querySelector(q),shelf=$('.shelf'), reader=$('#reader'),zoom=$('#detailView')
 const leaf=$('#leaf'), picture=leaf.querySelector('img'),spots=$('#spots'), switcher=$('#switchView'),playback=$('#playback'),pager=$('#pager')
 const next=$('#nextLeaf'),previous=$('#prevLeaf'),dots=$('.leafDots'),hint=$('#filmStatus')
-const labels=['Cover','First gift','Opening the first gift','Second gift','Invitation','Photo album','Letter']
-const prompts=['Open card','Unwrap','Next gift','Unwrap','See photos','Read the letter','Open again']
+const de=document.documentElement.lang==='de'
+const labels=de?['Titelseite','Erstes Geschenk','Erstes Geschenk auspacken','Zweites Geschenk','Einladung','Fotoalbum','Brief']:
+ ['Cover','First gift','Opening the first gift','Second gift','Invitation','Photo album','Letter']
+const prompts=de?['Karte öffnen','Auspacken','Nächstes Geschenk','Auspacken','Fotos ansehen','Brief lesen','Erneut öffnen']:
+ ['Open card','Unwrap','Next gift','Unwrap','See photos','Read the letter','Open again']
+const categories=new Map([['Travel','Reise'],['Christmas','Weihnachten'],['Birthday','Geburtstag'],['Thank you','Dankeschön'],['Funny','Lustig'],['Heartfelt','Von Herzen']])
+const category=value=>de?categories.get(value)||value:value
 const prefers=matchMedia('(prefers-reduced-motion: reduce)')
 let story,page=0,player,swipe,ignoreClick=false
 const url=file=>'gallery/'+story.id+'/'+file
@@ -19,16 +24,16 @@ for(const [i,s] of stories.entries()){
  const tile=document.createElement('div')
  tile.className='shelfItem';tile.dataset.tone=s.tone
  tile.style.setProperty('--angle',[-3.4,2.4,-2.3,3.2][s.slot]+'deg')
- const cover=button('','Open '+s.title,'jacket',()=>open(s,false))
+ const cover=button('',de?s.title+' öffnen':'Open '+s.title,'jacket',()=>open(s,false))
  cover.innerHTML='<img alt="" width="800" height="1000" loading="lazy" src="gallery/'+s.id+'/0.webp">'
  const info=document.createElement('div')
  const tag=document.createElement('span'),title=document.createElement('h3')
- tag.className='shelfTag';tag.textContent=s.occasion+' · '+s.tone
+ tag.className='shelfTag';tag.textContent=category(s.occasion)+' · '+category(s.tone)
  title.textContent=s.title;info.append(tag,title)
  const actions=document.createElement('div');actions.className='tileActions'
- const watch=button('Watch','Watch '+s.title+' · '+clock(s.seconds),'watchButton',()=>open(s,true))
+ const watch=button(de?'Video':'Watch',(de?s.title+' ansehen':'Watch '+s.title)+' · '+clock(s.seconds),'watchButton',()=>open(s,true))
  watch.insertAdjacentHTML('beforeend','<span>'+clock(s.seconds)+'</span>')
- actions.append(watch,button('Open card','Read '+s.title,'link',()=>open(s,false)))
+ actions.append(watch,button(prompts[0],de?s.title+' lesen':'Read '+s.title,'link',()=>open(s,false)))
  tile.append(cover,info,actions);shelf.append(tile)
 }
 const filters=[...document.querySelectorAll('button[data-tone]')]
@@ -65,8 +70,9 @@ function display(index,animate=true){
  reader.classList.remove('watching')
  page=index
  leaf.hidden=pager.hidden=false;playback.hidden=true
- switcher.textContent=page?'Watch from here':'Watch the film · '+clock(story.seconds)
- hint.textContent=page===5?'Tap a photo to see it up close.':page===6?'One last thing… try the heart.':''
+ switcher.textContent=page?(de?'Ab hier ansehen':'Watch from here'):(de?'Video ansehen · ':'Watch the film · ')+clock(story.seconds)
+ hint.textContent=page===5?(de?'Tippe auf ein Foto, um es zu vergrössern.':'Tap a photo to see it up close.'):
+  page===6?(de?'Noch eine Kleinigkeit … tipp auf das Herz.':'One last thing… try the heart.'):''
  const old=picture.src
  picture.src=url(page+'.webp');picture.alt=story.text[page]
  if(page<6){const preload=new Image();preload.src=url((page+1)+'.webp')}
@@ -95,11 +101,11 @@ function display(index,animate=true){
  }))
  spots.replaceChildren()
  if(page===5)story.captions.forEach((v,i)=>{
-  let b=button('','Enlarge '+v,'photo',()=>photograph(i))
+  let b=button('',de?v+' vergrössern':'Enlarge '+v,'photo',()=>photograph(i))
   b.style.left=i%2?'52%':'8%';b.style.top=i<2?'17%':'56%';spots.append(b)
  })
- else if(page===6)spots.append(button('','A hidden note','petal',secret))
- else spots.append(button('',prompts[page]+' on the card',page===1||page===3?'parcel':'whole',()=>advance()))
+ else if(page===6)spots.append(button('',de?'Versteckte Nachricht':'A hidden note','petal',secret))
+ else spots.append(button('',de?prompts[page]:prompts[page]+' on the card',page===1||page===3?'parcel':'whole',()=>advance()))
 }
 function advance(){display((page+1)%7)}
 function back(){if(page)display(page-1)}
@@ -114,17 +120,18 @@ function current(){
 function movie(){
  reader.classList.add('watching')
  leaf.hidden=pager.hidden=true;playback.hidden=false
- hint.textContent='';switcher.textContent='Open this page'
+ const here=de?'Diese Seite öffnen':'Open this page'
+ hint.textContent='';switcher.textContent=here
  const video=document.createElement('video');player=video
- video.setAttribute('aria-label',story.title+' · silent card film')
+ video.setAttribute('aria-label',story.title+(de?' · Video ohne Ton':' · silent card film'))
  video.controls=true;video.playsInline=true;video.muted=true
  video.poster=url(page+'.webp')
  video.src=url('watch.mp4')
  playback.append(video)
  if(page)video.currentTime=timeOf(page)+.86
- video.addEventListener('ended',()=>{if(player===video)switcher.textContent='Read the last page'})
- video.addEventListener('play',()=>{if(player===video)switcher.textContent='Open this page'})
- video.play().catch(e=>{if(player===video&&e.name!=='AbortError')hint.textContent='Use the play control or open this page to read at your own pace.'})
+ video.addEventListener('ended',()=>{if(player===video)switcher.textContent=de?'Letzte Seite lesen':'Read the last page'})
+ video.addEventListener('play',()=>{if(player===video)switcher.textContent=here})
+ video.play().catch(e=>{if(player===video&&e.name!=='AbortError')hint.textContent=de?'Starte das Video oder öffne diese Seite, um in Ruhe zu lesen.':'Use the play control or open this page to read at your own pace.'})
 }
 switcher.onclick=()=>player?display(current(),false):movie()
 $('#showText').onclick=()=>{

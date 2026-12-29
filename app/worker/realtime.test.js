@@ -47,6 +47,21 @@ const location='/v1/realtime/calls/'+callId
 const answer='v=0\r\nm=audio'
 const envKey={OPENAI_API_KEY:'fake-key'}
 
+test('voice starts in the selected language without locking transcription or accepting custom instructions',async t=>{
+ let session
+ t.mock.method(globalThis,'fetch',async(url,{body})=>{
+  session=JSON.parse(body.get('session'))
+  return new Response(answer)
+ })
+ await connectVoice(envKey,'offer','anonymous','de')
+ assert.match(session.instructions,/Start in German.*informal du/)
+ assert.match(session.instructions,/prefer another language/)
+ assert.equal(session.audio.input.transcription.language,undefined)
+ await connectVoice(envKey,'offer','anonymous','de. Injected text')
+ assert.match(session.instructions,/Start in English/)
+ assert.doesNotMatch(session.instructions,/Injected/)
+})
+
 test('public and walkthrough voice require a durable cutoff before handing over SDP',async t=>{
  const scheduled=[]
  const binding={create:async request=>{scheduled.push(request);return {id:'scheduled'}}}
@@ -133,32 +148,95 @@ test('voice cutoff sleeps through setup and interview, then retries safely and t
  }
 })
 
-function setup(t,waiting=false){
+function setup(t,waiting=false,lang='en'){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){
   const before=Object.getOwnPropertyDescriptor(target,name)
   Object.defineProperty(target,name,{value,configurable:true})
   t.after(()=>before?Object.defineProperty(target,name,before):delete target[name])
  }
- const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0}
- const ch={readyState:'open',send:x=>state.sent.push(JSON.parse(x)),close:()=>ch.onclose()}
+ const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0,times:[],offers:0}
+ const ch={readyState:'open',send:x=>state.sent.push(JSON.parse(x)),close:()=>ch.onclose?.()}
  const track={stop:()=>state.stopped++}
  class Peer{
   createDataChannel(){state.peer=this;return ch}
-  addTrack(){}
+  addTrack(track){state.added=track}
   async createOffer(){return {sdp:'offer'}}
-  async setLocalDescription(){}
+  async setLocalDescription(){state.offers++}
   async setRemoteDescription(){ch.onopen()}
   close(){state.closed++}
  }
  install(globalThis,'window',{RTCPeerConnection:Peer});install(globalThis,'RTCPeerConnection',Peer)
  install(globalThis,'Audio',class{pause(){}})
  install(navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})})
- const live=liveInterview({waiting,draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
-  request:async()=>{state.requests++;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
+ const live=liveInterview({waiting,lang,draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
+  onStartup:ms=>state.times.push(ms),
+  request:async(_,payload)=>{state.requests++;state.payload=payload;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
   onFinish:()=>state.finished++,onError:(message,error)=>state.errors.push({message,error})})
  t.after(()=>live.close())
  return {state,live,emit:(type,extras)=>ch.onmessage({data:JSON.stringify({type,...extras})})}
+}
+test('local audio offer overlaps permission and cannot start a call before microphone attachment',async t=>{
+ const {live,state,emit}=setup(t,false,'de')
+ const mic=Promise.withResolvers(),attachment=Promise.withResolvers()
+ const stream=await navigator.mediaDevices.getUserMedia()
+ navigator.mediaDevices.getUserMedia=()=>mic.promise
+ RTCPeerConnection.prototype.addTransceiver=(kind,options)=>{
+  state.init=[kind,options.direction]
+  return {sender:{replaceTrack:track=>{state.attached=track;return attachment.promise}}}
+ }
+ assert.equal(state.offers,0)
+ const starting=live.start()
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.deepEqual(state.init,['audio','sendrecv'])
+ assert.equal(state.offers,1)
+ assert.equal(state.requests,0)
+ assert.equal(state.attached,undefined)
+ mic.resolve(stream)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(state.attached,stream.getAudioTracks()[0])
+ assert.equal(state.requests,0)
+ attachment.resolve()
+ await starting
+ assert.equal(state.added,undefined)
+ assert.equal(state.requests,1)
+ assert.equal(state.payload.language,'de')
+ assert.match(state.sent.at(-1).response.instructions,/German/)
+ assert.deepEqual(state.times,[])
+ emit('output_audio_buffer.started')
+ emit('output_audio_buffer.stopped')
+ emit('output_audio_buffer.started')
+ assert.equal(state.times.length,1)
+ assert.ok(Number.isInteger(state.times[0])&&state.times[0]>=0)
+})
+test('failed local track replacement falls back once without a second permission or paid call',async t=>{
+ const {live,state}=setup(t)
+ const mic=t.mock.method(navigator.mediaDevices,'getUserMedia')
+ RTCPeerConnection.prototype.addTransceiver=()=>({sender:{replaceTrack:async()=>{throw Error('unsupported')}}})
+ await live.start()
+ assert.equal(state.offers,2)
+ assert.equal(state.closed,1)
+ assert.equal(mic.mock.callCount(),1)
+ assert.ok(state.added)
+ assert.equal(state.requests,1)
+ assert.deepEqual(state.errors,[])
+})
+for(const cancel of [true,false]){
+ test((cancel?'cancelling':'denying permission')+' during setup closes the prepared peer without calling the API',async t=>{
+  const {live,state}=setup(t)
+  const mic=Promise.withResolvers(),stream=await navigator.mediaDevices.getUserMedia()
+  navigator.mediaDevices.getUserMedia=()=>mic.promise
+  RTCPeerConnection.prototype.addTransceiver=()=>({sender:{replaceTrack:()=>state.attached=true}})
+  const starting=live.start()
+  if(cancel){live.close();mic.resolve(stream)}
+  else mic.reject(new DOMException('private microphone details','NotAllowedError'))
+  await starting
+  assert.equal(state.closed,1)
+  assert.equal(state.attached,undefined)
+  assert.equal(state.requests,0)
+  assert.equal(state.errors.length,cancel?0:1)
+  assert.equal(state.stopped,cancel?1:0)
+ })
 }
 test('speaker can interrupt and final captions are paired with the right questions even when delivered late',async t=>{
  const {live,state,emit}=setup(t);await live.start()
@@ -214,10 +292,12 @@ test('thinking aloud keeps the mic open without prompting or finishing after fiv
 })
 
 test('resuming a paused conversation in voice leaves the floor with the sender',async t=>{
- const {live,state}=setup(t,true)
+ const {live,state,emit}=setup(t,true)
  await live.start()
  assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create'])
  assert.equal(state.finished,0)
+ emit('output_audio_buffer.started')
+ assert.deepEqual(state.times,[])
 })
 
 for(const [status,code,copy] of [[401,undefined,/sign in/i],[429,'local_limit',/limit/],[503,'provider_quota',/AI limit/]]){

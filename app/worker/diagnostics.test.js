@@ -42,8 +42,21 @@ async function setup(t){
   assert.deepEqual(logs.pop(),{level:'warn',args:[{message:'dearmemori',ref,route,status:response.status,code,stage,ms}]})
   return ref
  }
- return {env,post,login,signIn,provider,limits,verify}
+ return {env,post,login,signIn,provider,limits,verify,logs}
 }
+
+test('voice startup records bounded timing without a transcript or account identifier',async t=>{
+ const {post,signIn,logs}=await setup(t)
+ const {cookie}=await signIn()
+ const timing=value=>post('/api/diagnostic',{cookie,'X-Dearly-Issue':'voice_startup','X-Dearly-Ms':value})
+ assert.equal((await timing('800')).status,204)
+ const [{level,args:[event]}]=logs
+ assert.equal(level,'log')
+ assert.equal(event.stage,'voice_startup')
+ assert.equal(event.startupMs,800)
+ for(const value of ['60001','1.8','private-text'])assert.equal((await timing(value)).status,400)
+ assert.doesNotMatch(JSON.stringify(logs),/private-|guest:|192\.0\.2\.5/)
+})
 
 test('wrong preview password gets a reference and a fixed denial log without password, IP or query',async t=>{
  const {env,login,verify}=await setup(t)

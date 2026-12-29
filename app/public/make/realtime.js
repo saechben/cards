@@ -1,4 +1,9 @@
-import {voiceFailure} from './voice.js?v=17'
+import {voiceFailure} from './voice.js?v=18'
+import {de} from './locale.js?v=1'
+
+const disconnected=de?'Die Verbindung wurde unterbrochen. Du kannst weiterschreiben.':'Voice disconnected. You can continue in writing.'
+const takeTime=de?'Lass dir Zeit…':'Take your time…'
+const listening=de?'Ich höre zu…':'Listening…'
 
 function sessionFailure(error,ref){
  const has=code=>error?.code===code||error?.type===code
@@ -6,21 +11,22 @@ function sessionFailure(error,ref){
   'credit_balance_exhausted','project_spend_limit_exceeded'].some(has))return voiceFailure(503,'provider_quota',ref)
  if(has('rate_limit_exceeded')||has('rate_limit_error'))return voiceFailure(429,'provider_rate_limit',ref)
  const interrupted=voiceFailure(502,'provider_unavailable',ref)
- interrupted.message='Voice was interrupted. Check your answers and continue in writing.'
+ interrupted.message=de?'Die Verbindung wurde unterbrochen. Prüfe deine Antworten und schreib weiter.':'Voice was interrupted. Check your answers and continue in writing.'
  return interrupted
 }
 
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
-export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait}){
+export function liveInterview({draft,question,turns,photos,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait,lang=de?'de':'en',onStartup}){
  let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
- let current=question,spoken=false,responding=false,ref
+ let current=question,spoken=false,responding=false,ref,connectedAt
+ const language=lang==='de'?'de':'en'
  const items=new Map(),history=[...turns]
  const signal=new AbortController()
  function say(event){
   if(closed)return
-  try{channel.send(JSON.stringify(event))}catch{fail('Voice disconnected. You can continue in writing.')}
+  try{channel.send(JSON.stringify(event))}catch{fail(disconnected)}
  }
  function close(){
   if(closed)return
@@ -49,10 +55,10 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
   ending=true
   stream?.getTracks().forEach(t=>t.enabled=false)
   if(audio)audio.muted=true
-  phase('thinking','Finishing…')
+  phase('thinking',de?'Gleich fertig…':'Finishing…')
   // Let semantic VAD commit the last utterance, even when End was tapped mid-word.
   grace=setTimeout(()=>{grace=null;flush()},400)
-  drain=setTimeout(()=>fail('The last answer didn’t come through. Check the conversation and finish in writing.'),10000)
+  drain=setTimeout(()=>fail(de?'Deine letzte Antwort ist nicht angekommen. Prüfe den Verlauf und schreib den Rest.':'The last answer didn’t come through. Check the conversation and finish in writing.'),10000)
  }
  function capture(id){
   if(!items.has(id))items.set(id,{question:current})
@@ -64,9 +70,9 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
    if(entry.saved||!entry.text)continue
    if(entry.text.length>2200){
     if(interrupted)continue
-    return 'That answer was too long. Please shorten it in writing.'
+    return de?'Deine Antwort war zu lang. Schreib sie bitte etwas kürzer.':'That answer was too long. Please shorten it in writing.'
    }
-   if(history.length>=120)return 'There’s no more room in this interview. Check the answers before finishing.'
+   if(history.length>=120)return de?'Das Gespräch hat die maximale Länge erreicht. Prüfe vor dem Abschluss deine Antworten.':'There’s no more room in this interview. Check the answers before finishing.'
    entry.saved=true
    history.push(entry.question,entry.text)
    onTurns([...history])
@@ -77,12 +83,12 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
   switch(e.type){
    case 'input_audio_buffer.speech_started':
     micActive=true;capture(e.item_id)
-    if(!ending)phase('listening','Listening…')
+    if(!ending)phase('listening',listening)
     break
    case 'input_audio_buffer.speech_stopped':
    case 'input_audio_buffer.committed':
     micActive=false;capture(e.item_id)
-    if(!ending)phase('thinking','Thinking…')
+    if(!ending)phase('thinking',de?'Ich überlege…':'Thinking…')
     break
    case 'conversation.item.input_audio_transcription.completed':{
     const item=capture(e.item_id)
@@ -100,12 +106,17 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
     break
    case 'output_audio_buffer.started':
     spoken=true
-    if(!ending)phase('speaking','Speaking…')
+    if(!ending)phase('speaking',de?'Ich spreche…':'Speaking…')
+    if(!ending&&connectedAt!==undefined){
+     const ms=Math.round(performance.now()-connectedAt)
+     connectedAt=undefined
+     try{onStartup?.(ms)}catch{}
+    }
     break
    case 'output_audio_buffer.cleared':
    case 'output_audio_buffer.stopped':
     spoken=false
-    if(!ending)phase('listening','Listening…')
+    if(!ending)phase('listening',listening)
     break
    case 'response.created':responding=true;break
    case 'response.done':
@@ -117,69 +128,92 @@ export function liveInterview({draft,question,turns,photos,request,phase,onQuest
      if(wait){
       // Acknowledge the call without creating a response. VAD will wake the agent.
       say({type:'conversation.item.create',item:{type:'function_call_output',call_id:wait.call_id,output:'Waiting silently.'}})
-      onWait?.();phase('listening','Take your time…')
+      onWait?.();phase('listening',takeTime)
      }else if(calls.some(o=>o.name==='finish_interview')&&!micActive)finish()
     }
     break
    case 'conversation.item.input_audio_transcription.failed':
-    fail('I missed that answer. You can add it in writing or try voice again.')
+    fail(de?'Ich habe deine Antwort nicht verstanden. Schreib sie auf oder sprich sie noch einmal ein.':'I missed that answer. You can add it in writing or try voice again.')
     break
    case 'error':
     if(e.error?.code==='response_cancel_not_active')break
     fail(sessionFailure(e.error,ref))
   }
  }
+ // Prepare the local SDP while the browser opens the microphone. No audio
+ // or network request leaves the browser until a real track is attached.
+ async function prepare(track){
+  const pc=peer=new RTCPeerConnection()
+  let sender
+  if(track)pc.addTrack(track,stream)
+  else sender=pc.addTransceiver('audio',{direction:'sendrecv'}).sender
+  channel=pc.createDataChannel('oai-events')
+  const offer=await pc.createOffer()
+  if(!closed&&!ending)await pc.setLocalDescription(offer)
+  return {offer,sender}
+ }
  async function start(){
   if(started||closed||ending)return
   started=true
   try{
-   if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return fail('This browser can’t start live voice. Try a browser with microphone support.')
-   phase('waiting','Allow microphone access…')
+   if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return fail(de?'Dieser Browser unterstützt kein Sprachgespräch. Wechsel zum Schreiben oder nutze einen anderen Browser.':'This browser can’t start live voice. Try a browser with microphone support.')
+   phase('waiting',de?'Mikrofon freigeben…':'Allow microphone access…')
+   const preparing=RTCPeerConnection.prototype.addTransceiver?prepare().catch(()=>null):null
    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
-   if(closed||ending){stream.getTracks().forEach(t=>t.stop());return}
-   phase('waiting','Connecting…')
-   connecting=setTimeout(()=>fail('Voice took too long to connect. Try again or keep writing.'),20000)
+   if(closed||ending){stream.getTracks().forEach(t=>t.stop());stream=null;return}
+   // Exclude the permission prompt and deliberate silence on a resumed wait.
+   if(!waiting)connectedAt=performance.now()
+   phase('waiting',de?'Verbindung wird aufgebaut…':'Connecting…')
+   connecting=setTimeout(()=>fail(de?'Der Verbindungsaufbau dauert zu lange. Versuch es noch einmal oder schreib weiter.':'Voice took too long to connect. Try again or keep writing.'),20000)
+   const track=stream.getAudioTracks()[0]
+   track.onended=()=>fail(de?'Das Mikrofon ist aus. Prüfe deine Antworten und schreib weiter.':'The microphone stopped. Check your answers and continue in writing.')
+   let prepared=await preparing
+   if(closed||ending)return
+   if(prepared){
+    try{await prepared.sender.replaceTrack(track)}catch{prepared=null}
+    if(closed||ending)return
+   }
+   if(!prepared){
+    // Older browsers may support only the original addTrack path.
+    peer?.close();channel=null
+    prepared=await prepare(track)
+    if(closed||ending)return
+   }
    audio=new Audio();audio.autoplay=true
-   peer=new RTCPeerConnection()
-   peer.ontrack=({streams})=>{
+   peer.ontrack=({streams,track})=>{
     if(closed)return
-    audio.srcObject=streams[0]
-    audio.play().catch(()=>fail('Allow audio playback for this page, then try voice again.'))
+    audio.srcObject=streams[0]||new MediaStream([track])
+    audio.play().catch(()=>fail(de?'Erlaube die Audiowiedergabe auf dieser Seite und versuch es noch einmal.':'Allow audio playback for this page, then try voice again.'))
    }
    peer.onconnectionstatechange=()=>{
     if(closed)return
     clearTimeout(disconnect);disconnect=null
-    if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail('Voice disconnected. You can continue in writing.')
-    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail('Voice disconnected. You can continue in writing.'),4000)
+    if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail(disconnected)
+    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail(disconnected),4000)
     else flush()
    }
-   const track=stream.getAudioTracks()[0]
-   track.onended=()=>fail('The microphone stopped. Check your answers and continue in writing.')
-   peer.addTrack(track,stream)
-   channel=peer.createDataChannel('oai-events')
-   channel.onerror=channel.onclose=()=>fail('The voice session ended. Review your answers or continue in writing.')
-   channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail('Couldn’t read a voice reply. You can continue in writing.')}}
+   channel.onerror=channel.onclose=()=>fail(de?'Das Sprachgespräch ist beendet. Prüfe deine Antworten oder schreib weiter.':'The voice session ended. Review your answers or continue in writing.')
+   channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail(de?'Die Sprachantwort konnte nicht geladen werden. Du kannst weiterschreiben.':'Couldn’t read a voice reply. You can continue in writing.')}}
    channel.onopen=()=>{
     if(closed||ending)return
     clearTimeout(connecting)
-    deadline=setTimeout(()=>fail('This voice session reached five minutes. Review your answers before finishing.'),300000)
-    phase('waiting','Starting…')
+    deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.'),300000)
+    phase('waiting',de?'Gleich geht’s los…':'Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
      text:JSON.stringify({priorQuestionsAndAnswers:turns,photoCount:photos,currentQuestion:question})}]}})
-    if(waiting)phase('listening','Take your time…')
-    else say({type:'response.create',response:{instructions:'Open naturally with the current question in its language. No introduction.'}})
+    if(waiting)phase('listening',takeTime)
+    else say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
+     'Ask the current question in natural German using informal du. No introduction.':
+     'Open naturally with the current question in its language. No introduction.'}})
    }
-   const offer=await peer.createOffer()
-   await peer.setLocalDescription(offer)
-   if(closed||ending)return
-   const result=await request('realtime',{draft,offer:offer.sdp},signal.signal)
+   const result=await request('realtime',{draft,offer:prepared.offer.sdp,language},signal.signal)
    // Only the app's handshake can supply a reference, never a data channel event.
    ref=result.ref
    if(!closed&&!ending)await peer.setRemoteDescription({type:'answer',sdp:result.answer})
   }catch(error){
    fail(error?.status?voiceFailure(error.status,error.code,error.ref):
-    error?.name==='NotAllowedError'?'Allow the microphone for this site to use voice.':
-    'Couldn’t connect live voice. You can continue in writing or try again.')
+    error?.name==='NotAllowedError'?(de?'Erlaube dieser Seite den Zugriff auf dein Mikrofon.':'Allow the microphone for this site to use voice.'):
+    de?'Das Sprachgespräch konnte nicht starten. Schreib weiter oder versuch es noch einmal.':'Couldn’t connect live voice. You can continue in writing or try again.')
   }
  }
  function interrupt(){

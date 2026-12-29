@@ -48,7 +48,7 @@ test('silence submits recorded audio once without SpeechRecognition and releases
   return Response.json({text:'For N'})
  })
  const states=[]
- const voice=dictation({service:'local',automatic:true,draft:'sample',onState:s=>states.push(s),onText:text=>answer=text,onError:assert.fail})
+ const voice=dictation({service:'local',automatic:true,draft:'sample',onState:(s,listening=false)=>states.push([s,listening]),onText:text=>answer=text,onError:assert.fail})
  await voice.start()
  t.mock.timers.tick(500)
  assert.equal(voice.heard(),true)
@@ -58,7 +58,7 @@ test('silence submits recorded audio once without SpeechRecognition and releases
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(uploads,1)
  assert.equal(answer,'For N')
- assert.deepEqual(states,['Allow microphone access…','Listening…','Transcribing…',''])
+ assert.deepEqual(states,[['Allow microphone access…',false],['Listening…',true],['Transcribing…',false],['',false]])
 })
 test('switching to text while waiting for permission releases the late stream',async t=>{
  let released=false

@@ -1,4 +1,4 @@
-import {chargeAI,reserve,release,reserveCard,requireOriginal,usageLimits} from './budget.js'
+import {chargeAI,reserve,reserveVoice,release,reserveCard,requireOriginal,usageLimits} from './budget.js'
 import {aiRequest,ProviderError} from './provider-fetch.js'
 import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
@@ -10,6 +10,8 @@ import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency} from './pa
 import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
 import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
+import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
+import {inkDrawing} from './artwork.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 const isId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x)
@@ -33,6 +35,8 @@ function validate(c){
  check(c.lettering===undefined||['hand','serif','sans'].includes(c.lettering))
  check(c.signOnLetter===undefined||typeof c.signOnLetter==='boolean')
  check(c.stationery===undefined||c.stationery==='postcard-v1')
+ check(c.design===undefined||normalizeTemplate(c))
+ check(c.artwork===undefined||c.artwork===inkDrawing(c.artwork))
  check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))
  for(const [i,p] of c.pages.entries()){
   check(p&&str(p.title,90)&&str(p.text,520)&&str(p.surprise,190)&&engine.pageKinds.includes(p.type)&&str(p.action??'',48))
@@ -70,12 +74,16 @@ async function studio(env,owner,body,request){
    }
    await chargeAI(env,owner,kind==='conversation'?'conversation':'composition')
   })
-  if(result.question||result.waiting||result.layoutOnly){
+  if(result.question||result.waiting||result.readyToWrite||result.layoutOnly){
    return json(result.layoutOnly?{...result,remaining:3,source:'local'}:result)
   }
   if(online&&!input.current)await reserve(env,owner,draft,'composed',1)
   completed=true
-  return withLimits(env,owner,{...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'})
+  const [response]=await Promise.all([
+   withLimits(env,owner,{...result,remaining:input.current?3-count:3,source:engine.provider(env)?.name||'local'}),
+   saveTemplate(env,result).catch(()=>console.warn({message:'dearmemori',code:'template_save_failed',stage:'templates'}))
+  ])
+  return response
  }finally{
   if(!completed)await Promise.all([release(env,owner,draft,kind),refundCard?.()])
  }
@@ -140,6 +148,11 @@ async function api(request,env,ctx,url,owner,account){
  const publicSite=storefront(env)
  const mode=checkoutMode(env)
  const action=url.pathname.slice(5)
+ if(action==='templates'){
+  check(request.method==='GET','Use GET',405)
+  check(owner&&(!publicSite||account?.id===owner),'Sign in to browse designs.',401)
+  return json({templates:await listTemplates(env)})
+ }
  if(action==='config'){
   const writer=engine.provider(env)
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
@@ -184,9 +197,12 @@ async function api(request,env,ctx,url,owner,account){
   track(request,'realtime')
   check(engine.provider(env)?.name==='OpenAI','Live voice needs an OpenAI API connection.',503)
   check(isId(body.draft)&&str(body.offer,40000)&&body.offer.startsWith('v=0')&&body.offer.includes('m=audio'),'Invalid voice offer')
-  await reserve(env,owner,body.draft,'realtime',3)
-  await chargeAI(env,owner,'realtime')
-  return withLimits(env,owner,await connectVoice(env,body.offer,await digest(owner)))
+  const [safetyId]=await Promise.all([digest(owner),reserveVoice(env,owner,body.draft)])
+  const [call,limits]=await Promise.all([
+   connectVoice(env,body.offer,safetyId,body.language==='de'?'de':'en'),
+   usageLimits(env,owner).catch(()=>undefined)
+  ])
+  return json({...call,usageLimits:limits})
  }
  if(action==='studio')return studio(env,owner,body,request)
  if(action==='assist')return assist(env,owner,body)

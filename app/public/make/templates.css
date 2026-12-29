@@ -1,0 +1,51 @@
+/* A narrow tray of folded stationery below the photo picker. */
+#templates{max-width:660px;margin:12px auto 0;color:var(--ink);font:14px/1.35 DM,sans-serif}
+#templates summary{display:flex;align-items:center;justify-content:center;gap:10px;width:fit-content;max-width:100%;margin:auto;min-height:44px;padding:4px 8px;cursor:pointer;list-style:none;font-weight:700}
+#templates summary::-webkit-details-marker{display:none}
+#templates summary svg{width:29px;flex-shrink:0;color:#9e3327}
+#templates summary:after{content:'';flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#templates[open] summary:after{transform:translateY(2px) rotate(225deg)}
+#templates summary:hover,#templates summary:focus-visible{color:var(--red)}
+#templates summary:focus-visible{outline:2px solid #3459a3;outline-offset:2px}
+.designRail{display:flex;gap:clamp(14px,3vw,26px);padding:20px 14px 8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#d6c6b6 transparent;scroll-snap-type:x proximity;scroll-padding-inline:14px}
+.designChoice{flex:1 0 max(145px,calc((100% - 52px)/3));scroll-snap-align:start;position:relative;min-width:0}
+@media(min-width:551px){
+ .designRail:has(> :nth-child(4)) .designChoice{flex-basis:max(145px,calc((100% - 66px)/3.3))}
+}
+.designChoice span{display:inline-block;margin-top:13px;font-size:14px;line-height:1.55}
+.designChoice[aria-pressed=true] span,.designControls button[aria-pressed=true]{color:#a6231a;font-weight:700}
+.designChoice[aria-pressed=true] span:before,.designControls button[aria-pressed=true]:before{content:'✓';margin-right:5px}
+.designChoice[aria-pressed=true] .designArt{outline:2px solid var(--red);outline-offset:4px}
+.designArt{display:block;width:100%;aspect-ratio:3/2;fill:currentColor;border-radius:2px 4px 4px 2px;box-shadow:0 1px 1px #78441766,0 3px 1px #decfb7,1px 7px 10px -3px #50230044;transform:rotate(-2deg);
+ background:linear-gradient(112deg,#ffffff24,transparent 58%,#994d1512),var(--stock)}
+.designChoice:nth-child(3n+2) .designArt{transform:rotate(.8deg)}
+.designChoice:nth-child(3n+3) .designArt{transform:rotate(2deg)}
+.designArt[data-palette=sea]{--stock:#cbe9ee;--tint:#a0d4e4;--sun:#f6ad4d;color:#103f76}
+.designArt[data-palette=rose]{--stock:#ffd1d1;--tint:#f5b5bc;--sun:#ef7b32;color:#81283a}
+.designArt[data-palette=sun]{--stock:#ffe292;--tint:#ffdc88;--sun:#eb7837;color:#173d61}
+.designArt[data-palette=pine]{--stock:#f6e5bb;--tint:#d7dfbd;--sun:#e17857;color:#144537}
+.designArt text{text-anchor:middle}
+.designArt[data-script=serif] text{font-family:Instrument,Georgia,serif;font-style:italic}
+.designArt[data-script=hand] text{font-family:Hand,cursive}
+.designArt[data-script=sans] text{font-family:DM,sans-serif;font-weight:700;letter-spacing:-.05em}
+.designNote,.designAlbum{display:none}
+#templates:has([name=samplePage]:checked:not([value="0"])) .designFront{display:none}
+#templates:has([name=samplePage][value="1"]:checked) .designNote,
+#templates:has([name=samplePage][value="2"]:checked) .designAlbum{display:inline}
+.designControls,.designControls>div,.designControls label{display:flex;flex-wrap:wrap;align-items:center;justify-content:center}
+.designControls{justify-content:space-between;margin:0 12px;color:var(--gray);font-size:13px}
+.designControls>div{gap:14px}
+.designControls label,.designControls button{min-height:40px;margin:0;font:inherit;gap:6px;cursor:pointer}
+.designControls input{appearance:none;display:inline-block;width:10px;height:10px;margin:0;padding:0;border:1px solid #927964;border-radius:50%;background:transparent}
+.designControls input:checked{background:var(--red);border-color:var(--red)}
+.designControls label:has(input:checked),.designControls button:hover{color:#a6231a}
+.designControls button[aria-pressed=false]{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:550px){
+ .designControls{justify-content:center;column-gap:20px}
+ .designRail{gap:18px}
+ .designChoice{flex:0 0 clamp(146px,43vw,185px)}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+ .designArt{transition:transform .23s ease}
+ .designRail .designChoice:is(:hover,:focus-visible) .designArt{transform:translateY(-6px) rotate(0)}
+}

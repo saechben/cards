@@ -140,8 +140,7 @@
  .desk #mock{width:min(100%,520px)}
  .desk .leafControls{margin-top:14px}
 }
-.photoConsent{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;cursor:pointer;margin-top:12px}
-.photoConsent input{width:17px;height:17px;accent-color:var(--red)}
+.underPhotos small{text-wrap:balance}
 
 /* Interview */
 .welcome p{max-width:26em;text-wrap:balance}
@@ -228,3 +227,17 @@
 .savedList summary{cursor:pointer}
 .savedList>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #6b40202b}
 .savedList .link{font-size:14px;text-align:left}
+:lang(de) .underPhotos small{max-width:49ch}
+html[lang=de] .underPhotos span{white-space:nowrap}
+html[lang=de] .underPhotos button{flex-shrink:0}
+html[lang=de] .workshop h1{text-wrap:balance}
+@media(max-width:560px){
+ html[lang=de] .makerBar{gap:4px;width:94%}
+ html[lang=de] .makerBar .logo{font-size:clamp(20px,5.7vw,28px)}
+ html[lang=de] .makerBar .exit{font-size:clamp(11.5px,3.3vw,14px);gap:3px}
+ html[lang=de] .interviewBar{gap:9px}
+ html[lang=de] .interviewBar button{font-size:13px}
+ html[lang=de] .endInterview{padding:0 12px}
+ html[lang=de] .composeBar .pill{padding:0 14px;font-size:14px}
+ html[lang=de] .composeBar{gap:5px}
+}

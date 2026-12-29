@@ -256,3 +256,142 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .postal.letter-sans .composition,.postal.letter-sans .sender{font-family:DM,sans-serif}
 .postal:is(.letter-sans,.letter-serif) .paperFace:not(.cover) .composition:not(.memorySheet) .setText{font-size:.87em;line-height:1.4}
 .postal.letter-sans .cover .setTitle{font-family:DM,sans-serif;font-style:normal}
+
+/* Ink on the envelope pocket and the printed stock. Leave the address,
+   wax seal and all interactive photos clear, even with long dedications. */
+.postal svg.paperDrawing{
+ display:block;width:100%;height:auto;fill:none;stroke:currentColor;stroke-width:2.4;
+ stroke-linecap:round;stroke-linejoin:round;pointer-events:none;overflow:visible
+}
+.postal .paperDrawing path:nth-child(n+2){stroke:var(--secondInk,var(--accent));stroke-width:2}
+.postal .pocket .paperDrawing{position:absolute;z-index:1;bottom:5%;left:37%;width:26%;color:var(--dark);opacity:.83;transform:rotate(-4deg)}
+.postal .storyLeaf{text-align:center;text-wrap:pretty;max-width:76cqw}
+.postal .storyLeaf>.paperDrawing{width:32cqw;margin:0 auto 4cqw}
+.postal .storyLeaf>.setTitle{font:italic 8.5cqw/1.05 Instrument,Georgia,serif;color:var(--accent);margin-bottom:3cqw;text-wrap:balance}
+.postal .storyLeaf>.setText{font-size:max(17px,5.9cqw);line-height:1.26}
+.postal .editionCover{--headline:11.5cqw;display:grid;place-items:center;gap:3cqw}
+.postal .editionCover.medium{--headline:9cqw}
+.postal .editionCover.long{--headline:7cqw}
+.postal .editionCover.fine{--headline:5.7cqw}
+.postal .editionCover .coverWords{width:100%;text-align:center;min-width:0}
+.postal .editionCover .setTitle{font:italic max(16px,var(--headline))/1.03 Instrument,Georgia,serif;letter-spacing:-.018em;text-wrap:balance}
+.postal.letter-sans .editionCover .setTitle{font-size:max(15px,calc(var(--headline)*.79));letter-spacing:-.04em;line-height:1.09}
+.postal .editionCover .coverWords .paperDrawing{width:26cqw;margin:0 auto 1.8cqw}
+.postal .editionCover .inkPanel{width:44cqw}
+.postal .editionCover .printPhoto img{margin:auto;max-height:34cqw;width:auto;max-width:100%;height:auto}
+.postal .editionCover .printPhoto{width:fit-content;max-width:100%}
+.postal .opening .insert .editionCover .printPhoto{width:fit-content}
+.postal .cover .composition.editionCover:before,.postal .cover .composition.editionCover:after{display:none}
+
+/* A framed, two-ink poster. The illustration shares a baseline with the
+   title when a photograph takes the top of the postcard. */
+.keepsake.postal .cover.front-poster{
+ color:var(--paper);--secondInk:var(--light);
+ background:var(--grain),linear-gradient(125deg,#fff1,transparent 58%,#0001),var(--dark)
+}
+.postal .front-poster:after{border-color:var(--light);outline-color:#fff4}
+.postal .front-poster .printPhoto{padding:.75cqw;background:var(--paper);box-shadow:none}
+.postal .front-poster .printPhoto:after{display:none}
+.postal .front-poster .printPhoto img{max-height:26cqw}
+.postal .front-poster .coverWords:has(svg){display:flex;gap:4cqw;align-items:center;justify-content:center;text-align:left}
+.postal .front-poster .coverWords .paperDrawing{width:20cqw;flex:none;margin:0}
+.postal .front-poster .setTitle{color:inherit}
+.postal .front-poster .inkPanel{width:40cqw;color:var(--light)}
+.postal .front-poster .inkPanel .paperDrawing{--secondInk:var(--paper)}
+.postal .front-poster:is(.fine,.long) .printPhoto img{max-height:21cqw}
+.postal .front-poster:is(.fine,.long) .inkPanel{width:32cqw}
+
+/* Split stationery keeps a full landscape or portrait intact in a tinted
+   panel. Narrow titles are balanced against the drawing, not superimposed. */
+.keepsake.postal .cover.front-split:has(.illustrated){
+ background:var(--grain),linear-gradient(90deg,var(--light) 0 43%,var(--paper) 43%)
+}
+.postal .front-split.illustrated{grid-template-columns:37fr 49fr;gap:7cqw}
+.postal .front-split .printPhoto{padding:1cqw;background:#fffefa;transform:rotate(-2.2deg)}
+.postal .front-split .printPhoto:after{display:none}
+.postal .front-split .printPhoto img{max-height:46cqw}
+.postal .front-split.illustrated .setTitle{font-size:max(15px,calc(var(--headline)*.81))}
+.postal.letter-sans .front-split.illustrated .setTitle{font-size:max(14px,calc(var(--headline)*.68))}
+.postal .front-split .coverWords .paperDrawing{width:26cqw;margin:0 auto 3cqw}
+.postal .front-split .inkPanel{width:100%;transform:rotate(-4deg);--secondInk:var(--dark)}
+
+/* Mounted print with a short ribbon of translucent paper tape. */
+.keepsake.postal .cover.front-print{
+ background:var(--grain),linear-gradient(120deg,#fff6,transparent 52%),color-mix(in srgb,var(--light) 42%,var(--paper))
+}
+.postal .front-print .printPhoto,.postal .front-print .inkPanel{
+ position:relative;transform:rotate(-3deg);padding:1.25cqw 1.25cqw 3.2cqw;background:#fffefa;
+ box-shadow:0 .2cqw .4cqw #41281326,.2cqw 1cqw 2cqw #43271024
+}
+.postal .front-print .inkPanel{width:54cqw}
+.postal .front-print .inkPanel:before{content:'';position:absolute;left:34%;top:-1.6cqw;width:32%;height:4cqw;background:#d9bd7785;transform:rotate(7deg)}
+.postal .front-print .printPhoto img{max-height:31cqw}
+.postal .front-print:is(.fine,.long) .printPhoto img{max-height:25cqw}
+.postal .front-print .coverWords{display:flex;align-items:center;justify-content:center;gap:3cqw;padding-top:1cqw}
+.postal .front-print .coverWords .paperDrawing{width:17cqw;flex:none;margin:0}
+.postal .front-print .coverWords .setTitle{font-size:max(16px,calc(var(--headline)*.76))}
+.postal:not(.letter-sans,.letter-serif) .front-print .coverWords .setTitle{font-family:Hand,cursive;font-style:normal}
+
+/* Each album adapts to one, two or three prints. Captions always stay
+   attached to the clickable photo and can wrap without clipping. */
+.postal .memorySheet[class*="collection-"] .printCaption{font-size:max(15px,4.7cqw);overflow-wrap:anywhere;white-space:pre-wrap}
+.postal .memorySheet[class*="collection-"]>.setText{font-size:max(15px,4.7cqw);text-wrap:pretty}
+.postal .memorySheet[class*="collection-"] .printPhoto{min-width:0}
+.postal .collection-story{text-align:left}
+.postal .collection-story>.setTitle{border-bottom:1px solid #b8975580;padding-bottom:2cqw;color:var(--accent)}
+.postal .collection-story .printGroup{gap:3.5cqw;align-items:start}
+.postal .collection-story .printGroup.group1{width:100%}
+.postal .collection-story .printGroup .printPhoto,.postal .collection-story .printGroup.group3 .printPhoto:last-child{
+ transform:none;padding:0;box-shadow:none;background:none;width:100%
+}
+.postal :is(.collection-story,.collection-strip) .printPhoto:after{display:none}
+.postal .collection-story .printPhoto img{box-shadow:0 1px 3px #24140926;background:#fffdf9}
+.postal .collection-story .printCaption{font-style:normal;text-align:left;margin-top:1.75cqw}
+.postal .collection-stack .printPhoto:after{background:color-mix(in srgb,var(--light) 75%,transparent);transform:rotate(-9deg)}
+.postal .collection-stack .printGroup .printPhoto:nth-child(even):after{transform:rotate(7deg)}
+.postal .collection-stack .printGroup:not(.group1){width:92%;gap:3.5cqw}
+.postal .collection-stack .printGroup .printPhoto{transform:rotate(-4deg);padding-bottom:2cqw}
+.postal .collection-stack .printGroup .printPhoto:nth-child(even){transform:translateY(2cqw) rotate(4deg)}
+.postal .collection-stack .printGroup.group3 .printPhoto:last-child{width:60%;transform:rotate(-2deg)}
+.postal .collection-strip .printGroup{
+ --holes:radial-gradient(ellipse at center,var(--paper) 0 31%,transparent 35%);
+ display:grid;grid-template-columns:1fr;width:82%;gap:3cqw;align-items:center;
+ color:var(--paper);background:var(--holes) left 1cqw top / 3cqw 4cqw repeat-y,var(--holes) right 1cqw top / 3cqw 4cqw repeat-y,var(--dark);
+ padding:3cqw 5cqw;box-shadow:0 .6cqw 1.6cqw #2414092e
+}
+.postal .collection-strip .printGroup .printPhoto,.postal .collection-strip .printGroup.group3 .printPhoto:last-child{
+ width:100%;grid-column:auto;transform:none;padding:0;background:transparent;box-shadow:none
+}
+.postal .collection-strip .printGroup .printPhoto img{max-height:49cqw}
+.postal .collection-strip .printGroup.group1 .printPhoto img{max-height:68cqw}
+.postal .collection-strip .printCaption{margin:2cqw auto 0}
+.postal .collection-strip .printPhoto:focus-visible{outline-color:var(--paper)}
+@container (max-width:479px){
+ .postal .collection-story .printGroup.group3 .printPhoto:first-child{grid-column:span 2}
+ .postal .collection-story .printGroup.group3 .printPhoto:last-child{grid-column:auto}
+ .postal .collection-story .printGroup.group3 .printPhoto:first-child img{max-height:60cqw}
+ .postal .collection-stack .printGroup.group2 .printPhoto{width:100%}
+ .postal .collection-stack .printGroup.group2{grid-template-columns:1fr;width:74%;gap:5cqw}
+ .postal .collection-stack .group2 .printPhoto:nth-child(odd){justify-self:start;margin-left:-4cqw}
+ .postal .collection-stack .group2 .printPhoto:nth-child(even){justify-self:end;margin-right:-4cqw}
+}
+@container (min-width:480px){
+ .postal .storyLeaf>.setText{font-size:max(17px,3.8cqw)}
+ .postal .storyLeaf>.setTitle{font-size:7cqw}
+ .postal .storyLeaf>.paperDrawing{width:24cqw;margin-bottom:2cqw}
+ .postal .memorySheet[class*="collection-"] .printCaption{font-size:max(15px,3.1cqw)}
+ .postal .memorySheet[class*="collection-"]>.setText{font-size:max(15px,2.95cqw)}
+ .postal .collection-story .printGroup{display:flex;justify-content:center}
+ .postal .collection-story:has(.group1):has(>.setText,>.setTitle){display:grid;grid-template-columns:44fr 52fr;column-gap:4cqw;align-items:center}
+ .postal .collection-story:has(.group1):has(>.setText,>.setTitle)>.setTitle{align-self:end}
+ .postal .collection-story:has(>.setText,>.setTitle)>.group1{grid-column:2;grid-row:1/3;margin:0}
+ .postal .collection-story .printGroup.group1 img{max-height:46cqw}
+ .postal .collection-stack .printGroup.group3 .printPhoto:last-child{width:32%}
+ .postal .collection-strip .printGroup{
+  display:flex;align-items:center;width:100%;gap:2cqw;padding:4cqw 2cqw;
+  background:var(--holes) left top .55cqw / 3.5cqw 2.7cqw repeat-x,var(--holes) left bottom .55cqw / 3.5cqw 2.7cqw repeat-x,var(--dark)
+ }
+ .postal .collection-strip .printGroup .printPhoto{flex:1}
+ .postal .collection-strip .printGroup .printPhoto img{max-height:31cqw}
+ .postal .collection-strip .printGroup.group1 .printPhoto img{max-height:38cqw}
+}

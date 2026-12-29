@@ -4,6 +4,7 @@
 .shelfHeading p{max-width:unset;margin:16px 0 0;font-size:clamp(16px,1.3vw,20px)}
 .shelfHeading h2{font-size:clamp(56px,6.2vw,92px)}
 .shelfHeading .options{gap:22px;align-self:end}
+.shelfHeading .options button{white-space:nowrap}
 .shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:4%;row-gap:54px}
 .shelfItem{min-width:0}
 .jacket{width:96%;margin:auto;display:block;position:relative;transform:rotate(var(--angle));transition:transform .35s ease}

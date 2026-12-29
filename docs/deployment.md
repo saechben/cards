@@ -60,6 +60,10 @@ Use this before setting up Stripe. Provision the Google web client with the exac
 
 Anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks Stripe, orders, sharing, recipient access and the local studio binding. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
 
+The additive migration `0003_templates.sql` enables a shared collection of design choices. Verify `GET /api/templates` requires a session and returns only theme, lettering, motion and the four design settings. Create two synthetic cards with the same design and check they share a single entry. Opening a template must always start with the current sender’s own photos and interview. No older browser drafts are imported.
+
+Check `?lang=de` and `?lang=en` at the gate and after sign-in. During a voice interview the `voice_startup` log records the elapsed milliseconds from microphone permission to first audio. Compare it separately from time spent on permission prompts.
+
 ### Friends preview
 
 The password option requires HTTPS, the sign-in limiter, walkthrough mode and the Worker secret `PREVIEW_PASSWORD_HASH`. Use a high-entropy random password unique to this preview. The secret is its lowercase SHA-256 hex digest. A fast digest is appropriate only for a generated, high-entropy token. Keep the original in a password manager or a private, ignored file. Never put it in a URL, an Actions variable or the repository. From `app/`, a new password can be provisioned from a protected file with the following command.
@@ -107,7 +111,7 @@ Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostn
 ### Verify with test users
 
 - Check Google sign-in, sign-out, declined sign-in, lost sessions and switching accounts on one device. Verify customer B cannot view customer A's drafts or order list.
-- Create a synthetic card by text and voice. Try pausing mid-thought, declining photo analysis, restoring a crop and applying three edits. Confirm that preview and approved content agree.
+- Create a synthetic card by text and voice. Try pausing mid-thought, confirming automatic photo framing, restoring a crop and applying three edits. Confirm that preview and approved content agree.
 - Run a Stripe test checkout, cancel and retry, then complete a payment. Confirm receipt settings and webhook deliveries in Stripe. Close the browser before a second payment returns and recover the paid order on another device. Replaying a successful event must preserve one delivery link.
 - Open a paid link in a signed-out browser and test the HTML download offline. Test manual deletion, full refund, expiry and failed payment. Confirm guest delivery never exposes draft or interview fields.
 - Verify that the gallery is complete and the correct seller contact is displayed. Use the provider dashboards for errors, billing alerts, disputes, webhook retries and usage.

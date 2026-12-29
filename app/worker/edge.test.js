@@ -189,3 +189,53 @@ test('preview asset failures do not expose upstream content or turn assets into 
  await previewPage(page,502)
  assert.equal(page.headers.get('retry-after'),'12')
 })
+
+test('the German invitation remembers an explicit language and keeps login credentials separate',async()=>{
+ const {env,request}=await setup('walkthrough')
+ env.PREVIEW_PASSWORD_HASH=createHash('sha256').update('private-code').digest('hex')
+ const page=await request('/?lang=de',{headers:{'Accept-Language':'en-GB',cookie:'dm-lang=en'}})
+ const html=await previewPage(page,200,'same-origin')
+ assert.equal(page.headers.get('Content-Language'),'de')
+ assert.deepEqual(page.headers.getSetCookie(),['dm-lang=de; Path=/; Max-Age=31536000; SameSite=Lax; Secure'])
+ assert.match(html,/<html lang="de">/)
+ assert.match(html,/Nur auf Einladung/)
+ assert.match(html,/Passwort für die Vorschau/)
+ assert.match(html,/Vorschau öffnen/)
+ assert.match(html,/Mit Google anmelden/)
+ assert.match(html,/href="\/\?lang=en"/)
+ assert.match(html,/href="\/\?lang=de"[^>]+aria-current="true"/)
+ assert.doesNotMatch(html,/Sign in with Google|Open the preview|Preview password/)
+ const headers={cookie:'dm-lang=de','Accept-Language':'en'}
+ const remembered=await request('/',{headers})
+ assert.equal(remembered.headers.get('set-cookie'),null)
+ assert.match(await remembered.text(),/Vorschau öffnen/)
+ const english=await request('/?lang=en',{headers})
+ assert.match(await english.text(),/Open the preview/)
+ assert.match(english.headers.get('set-cookie'),/^dm-lang=en;/)
+ const unsupported=await request('/?lang=xx',{headers:{'Accept-Language':'de-CH, en;q=0.8'}})
+ assert.match(await unsupported.text(),/Vorschau öffnen/)
+ assert.equal(unsupported.headers.get('set-cookie'),null)
+ env.AUTH_LIMITER.limit=async()=>({success:true})
+ const signedIn=await request('/auth/preview',{method:'POST',headers:{...headers,Origin:origin},
+  body:new URLSearchParams({password:'private-code'})})
+ privatePreview(signedIn,303)
+ assert.ok(signedIn.headers.getSetCookie().some(c=>c.startsWith('__Host-dearly-session=')))
+ for(const cookie of signedIn.headers.getSetCookie()){
+  assert.match(cookie,/HttpOnly/)
+  assert.doesNotMatch(cookie,/dm-lang/)
+ }
+})
+
+test('translated recovery pages keep retry hints and never echo a callback or password',async()=>{
+ const {env,request}=await setup('walkthrough')
+ const headers={'Accept-Language':'de-CH','Sec-Fetch-Dest':'document'}
+ const callback=await request('/auth/callback?code=private-code',{headers})
+ assert.equal(callback.headers.get('retry-after'),'60')
+ assert.match(await previewPage(callback,429),/warte eine Minute/)
+ env.AUTH_LIMITER.limit=async()=>{throw Error('internal detail')}
+ const down=await request('/auth/login',{headers})
+ assert.match(await previewPage(down,503),/Vorschau gerade nicht öffnen/)
+ env.PREVIEW_PASSWORD_HASH='a'.repeat(64)
+ const password=await request('/auth/preview',{method:'POST',headers:{...headers,Origin:origin},body:new URLSearchParams({password:'private-code'})})
+ assert.match(await previewPage(password,503),/Auf der Startseite erneut versuchen/)
+})

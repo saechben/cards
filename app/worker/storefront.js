@@ -1,6 +1,8 @@
 import {authConfigured} from './auth.js'
 import {service} from './payments.js'
 import {supportEmail} from './contact.js'
+import {normalizeTemplate} from './templates.js'
+import {inkDrawing} from './artwork.js'
 
 export const storefront=env=>['public','walkthrough'].includes(env.DEARLY_MODE)
 export function merchant(env){
@@ -32,6 +34,9 @@ export async function listOrders(env,owner){
 export function snapshot(card){
  const take=(input,fields)=>Object.fromEntries(fields.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]))
  const result=take(card,['title','name','sign','theme','lettering','language','motion','stationery','signOnLetter','photos'])
+ const style=normalizeTemplate(card)
+ if(style)result.design=style.design
+ if(inkDrawing(card.artwork))result.artwork=card.artwork
  result.pages=card.pages.map(page=>take(page,['type','title','text','action','egg','surprise','pics','html','effect','turn','captions']))
  return result
 }

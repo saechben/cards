@@ -56,7 +56,8 @@ async function workshop(t,initial={}){
  Object.defineProperty(host,'innerHTML',{get:()=>html,set:value=>{html=value;elements.clear()}})
  const doc={...node(),body:node(),createElement:node,querySelector:select,getElementById:select,querySelectorAll:()=>[]}
  install(t,'document',doc);install(t,'window',win);install(t,'addEventListener',win.addEventListener.bind(win))
- install(t,'scrollTo',()=>{});install(t,'stories',[]);install(t,'sampleCatalog',Promise.resolve())
+ // The gallery may still be loading when a sender starts an interview.
+ install(t,'scrollTo',()=>{});install(t,'stories',[]);install(t,'sampleCatalog',new Promise(()=>{}))
  const location=new URL('https://preview.test/#create/'+(initial.pages?'preview':'chat'))
  install(t,'location',location)
  class Recorder{
@@ -185,4 +186,83 @@ test('a malformed first card response keeps the original prompt available for on
  assert.equal(attempts[1].draft,attempts[0].draft)
  assert.deepEqual(saved().pages,card.pages)
  assert.equal(saved().prompt,'')
+})
+
+const original='data:image/jpeg;base64,/9j/QUJDREVGR0g='
+const small='data:image/jpeg;base64,/9j/QQ==',crop='data:image/jpeg;base64,/9j/QUJD'
+async function photoWorkshop(t,initial){
+ const studio=await workshop(t,{photos:[original],ratios:[1.5],sharePreviews:false,...initial})
+ install(t,'Image',class{naturalWidth=1200;naturalHeight=800;async decode(){}})
+ const make=studio.doc.createElement
+ studio.doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({drawImage(){}}),
+  toDataURL(){
+   if(studio.state.invalidPreview)return 'data:,'
+   if(this.width===600&&this.height===400)return crop
+   return this.width<=320&&this.height<=320?small:original
+  }
+ }
+ assert.doesNotMatch(studio.host.innerHTML,/photoConsent|Astra/i)
+ return studio
+}
+
+test('an automatic interview finish sends a small preview only when writing the card',async t=>{
+ const {state,click,type,saved}=await photoWorkshop(t)
+ const requests=[]
+ state.respond=payload=>{
+  requests.push(payload)
+  return Response.json(requests.length===1?{readyToWrite:true}:{...card,frames:[{x:25,y:25,width:50,height:50}]})
+ }
+ await click('begin');type('prompt','For Mia');await click('send')
+ assert.equal(requests.length,2)
+ const [chat,write]=requests
+ assert.equal(chat.deferPhotos,true)
+ assert.equal(chat.previews,undefined)
+ assert.equal(write.finish,true)
+ assert.deepEqual(write.messages,chat.messages)
+ assert.deepEqual(write.previews,[small])
+ assert.equal(write.sharePreviews,undefined)
+ assert.ok(!JSON.stringify(requests).includes(original))
+ assert.deepEqual(saved().photos,[original])
+ assert.deepEqual(saved().crops,[crop])
+ assert.deepEqual(saved().pages,card.pages)
+})
+
+test('ending the interview explicitly sends previews with the final request only',async t=>{
+ const {state,click,type,saved}=await photoWorkshop(t)
+ const requests=[]
+ state.respond=payload=>{
+  requests.push(payload)
+  return Response.json(payload.finish?card:{question:'Anything else?'})
+ }
+ await click('begin');type('prompt','For Mia');await click('send');await click('finish')
+ assert.equal(requests.length,2)
+ assert.equal(requests[0].previews,undefined)
+ assert.deepEqual(requests[1].previews,[small])
+ assert.deepEqual(saved().pages,card.pages)
+})
+
+test('an unusable thumbnail falls back to dimensions without dropping the original photo',async t=>{
+ const {state,click,type,saved}=await photoWorkshop(t)
+ state.invalidPreview=true
+ let write
+ state.respond=payload=>{write=payload;return Response.json(card)}
+ await click('begin');type('prompt','For Mia');await click('finish')
+ assert.deepEqual(write.ratios,[1.5])
+ assert.equal(write.previews,undefined)
+ assert.ok(!JSON.stringify(write).includes(original))
+ assert.deepEqual(saved().photos,[original])
+ assert.deepEqual(saved().pages,card.pages)
+ assert.deepEqual(state.requests,['/api/studio'])
+})
+
+test('editing a saved card automatically frames photos without the old checkbox',async t=>{
+ const {state,click,type,saved}=await photoWorkshop(t,card)
+ let edit
+ state.respond=payload=>{edit=payload;return Response.json({...card,remaining:2})}
+ type('change','Make the photo bigger');await click('send')
+ assert.deepEqual(edit.previews,[small])
+ assert.equal(edit.sharePreviews,undefined)
+ assert.ok(!JSON.stringify(edit).includes(original))
+ assert.equal(saved().remaining,2)
 })

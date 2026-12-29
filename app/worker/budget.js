@@ -57,6 +57,37 @@ export async function reserveCard(env,owner){
  await reserveDaily(env,owner,'cards',date)
  return ()=>Promise.all([release(env,owner,date,'cards'),release(env,total,date,'cards')])
 }
+// Voice setup waits on this reservation. Check every cap and claim all four
+// counters in a single SQLite statement, before creating a billable call.
+export async function reserveVoice(env,owner,draft){
+ if(!storefront(env)){
+  await reserve(env,owner,draft,'realtime',3)
+  return chargeAI(env,owner,'realtime')
+ }
+ const date=today()
+ const caps=[
+  [owner,draft,'realtime',3,1],
+  [owner,date,'daily',50,1],
+  [owner,date,'realtime',budgets.realtime[0],1],
+  [total,date,'realtime',budgets.realtime[1],1],
+  [owner,date,'cards',budgets.cards[0],0],
+  [total,date,'cards',budgets.cards[1],0]
+ ]
+ const limits='WITH caps(owner,draft,kind,cap,charge) AS (VALUES '+caps.map(()=>'(?,?,?,?,?)').join(',')+'), '+
+  'blocked AS (SELECT owner,draft,kind FROM caps JOIN creator_budget USING(owner,draft,kind) WHERE calls>=cap)'
+ const {results}=await sql(env,limits+`
+  INSERT INTO creator_budget(owner,draft,kind,calls,touched)
+  SELECT owner,draft,kind,1,? FROM caps WHERE charge=1 AND NOT EXISTS (SELECT 1 FROM blocked)
+  ON CONFLICT(owner,draft,kind) DO UPDATE SET calls=calls+1,touched=excluded.touched
+  RETURNING calls`,...caps.flat(),Date.now()).all()
+ if(results.length===4)return
+ // Only blocked starts need a second round trip for an actionable reason.
+ const row=await sql(env,limits+' SELECT * FROM blocked LIMIT 1',...caps.flat()).first()
+ const message=row?.owner===total?'The studio has reached its daily limit. Your draft is saved.':
+  row?.draft===draft?'You’ve reached the limit for this card.':
+  row?.kind==='daily'?'You’ve reached today’s studio limit. Your draft is saved.':messages[row?.kind]||messages.realtime
+ throw Object.assign(Error(message),{status:429,resetAt:row?.draft===draft?undefined:reset(date)})
+}
 export async function requireOriginal(env,owner,draft){
  const record=await sql(env,"SELECT 1 AS ok FROM creator_budget WHERE owner=? AND draft=? AND kind='composed' AND calls>0",owner,draft).first()
  if(!record)throw Object.assign(Error('Open a card you made with this account before requesting changes.'),{status:409})

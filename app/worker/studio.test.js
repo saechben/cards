@@ -97,17 +97,36 @@ test('no legacy guided/manual path in the studio',()=>{
  assert.doesNotMatch(js,/['"]Manual|['"]Guided|request\('assist'/)
  assert.match(js,/\['photos','chat','preview'\]/)
 })
-test('image previews require explicit opt-in and stay out of structured text',async t=>{
+test('writing and editing use validated image previews outside the structured text',async t=>{
  const photo='data:image/jpeg;base64,/9j/QQ=='
  const {calls,send}=await harness(t,()=>({...record,coverPhoto:1}))
- assert.equal((await send({ratios:[1],sharePreviews:true,previews:['invalid']})).status,422)
+ assert.equal((await send({ratios:[1],previews:['invalid']})).status,422)
+ assert.equal((await send({ratios:[1,1],previews:[photo]})).status,422)
  assert.equal(calls.length,0)
  const card=await send({ratios:[1],previews:[photo]})
- assert.doesNotMatch(calls[0].input,/base64/)
- await send({ratios:[1],previews:[photo],sharePreviews:true,current:card})
- const content=calls[1].input[0].content
- assert.doesNotMatch(content[0].text,/base64/)
- assert.equal(content[1].image_url,photo)
+ const edit=await send({ratios:[1],previews:[photo],current:card})
+ assert.equal(edit.remaining,2)
+ for(const call of calls){
+  const content=call.input[0].content
+  assert.doesNotMatch(content[0].text,/base64/)
+  assert.equal(content[1].image_url,photo)
+ }
+})
+
+test('finishing an interview with photos waits for previews without charging a card or repeating the interview',async t=>{
+ const photo='data:image/jpeg;base64,/9j/QQ=='
+ const {calls,send}=await harness(t,n=>n===1?{action:'finish',message:''}:{...record,coverPhoto:1})
+ const input={interview:true,messages:['Who?','For Mia.'],ratios:[1]}
+ const decision=await send({...input,deferPhotos:true})
+ assert.deepEqual(decision,{status:200,readyToWrite:true})
+ assert.equal(calls.length,1)
+ assert.equal(JSON.parse(calls[0].input).photoCount,1)
+ const result=await send({...input,finish:true,previews:[photo]})
+ assert.equal(result.remaining,3)
+ assert.equal(calls.length,2)
+ assert.equal(calls[1].input[0].content[1].image_url,photo)
+ assert.equal((await send({...input,finish:true,previews:[photo]})).status,429)
+ assert.equal(calls.length,2)
 })
 
 test('a disconnected studio never substitutes a script for a conversation',async t=>{
@@ -175,18 +194,18 @@ test('manual finish bypasses chat, spoken intent is interpreted in context and m
   assert.equal(JSON.parse(calls.at(-1).input).canAsk,false)
  }
 })
-test('Astra framing needs consent, follows photo ids across reordering and falls back safely',async t=>{
+test('automatic framing follows photo ids across reordering and falls back safely',async t=>{
  const frame={x:20,y:10,width:60,height:80}
  const {send,calls}=await harness(t,n=>({...record,coverPhoto:2,albums:[{title:'',story:'',prints:[{number:1,caption:''}]}],
   framing:n===3?[]:[{number:2,...frame},{number:1,...frame,x:80}]}))
  const options={ratios:[1,1.25],previews:Array(2).fill('data:image/jpeg;base64,/9j/QQ==')}
  const card=await send(options)
- assert.deepEqual(card.frames,[null,null])
- const edited=await send({...options,sharePreviews:true,current:card})
+ assert.deepEqual(card.frames,[null,frame])
+ const edited=await send({...options,current:card})
  assert.deepEqual(edited.frames,[null,frame])
  assert.deepEqual(edited.pages[0].pics,[1])
  assert.ok(calls[1].text.format.schema.required.includes('framing'))
- const preserved=await send({...options,current:edited})
+ const preserved=await send({ratios:options.ratios,current:edited})
  assert.deepEqual(preserved.frames,edited.frames)
  assert.doesNotMatch(calls[2].input,/base64/)
 })
@@ -268,4 +287,27 @@ test('a local layout can later be written by Astra without using a change',async
  assert.equal(card.source,'OpenAI')
  assert.ok(!card.layoutOnly)
  assert.match(card.pages[1].text,/Kisten/)
+})
+
+test('a German interview supplies the story while a chosen style reaches only the writer',async t=>{
+ const style={theme:'sea',motion:'auto',lettering:'serif',design:{motif:'route',cover:'poster',album:'stack',turn:'fold'}}
+ const artwork='M12 60 Q65 7 125 36 L150 47'
+ const interview=['Für wen?','Für Mia, die sich mit mir auf dem Weg zum Kaffee verlaufen hat.']
+ const {send,calls}=await harness(t,n=>n===1?{action:'finish',message:''}:
+  {...record,...style,name:'Mia',title:'Kaffeepause',letter:'Mit dir nehme ich jeden Umweg.',artwork,
+   language:'de',albums:[{title:'Umweg',story:'Einmal um den Block.',prints:[]}]})
+ const result=await send({interview:true,language:'de',messages:interview,template:style})
+ assert.equal(result.status,200)
+ assert.match(calls[0].instructions,/German/)
+ assert.equal(JSON.parse(calls[0].input).styleHint,undefined)
+ const writing=JSON.parse(calls[1].input)
+ assert.deepEqual(writing.styleHint,style)
+ assert.equal(writing.interfaceLanguage,'de')
+ assert.equal(writing.interviewContext[0].answer,interview[1])
+ assert.equal(result.artwork,artwork)
+ assert.equal(result.pages.length,3)
+ assert.equal(result.pages[0].turn,'flip')
+ assert.equal(result.pages[1].turn,'fold')
+ assert.deepEqual(result.pages[2].pics,[])
+ assert.equal(result.pages[2].text,'Einmal um den Block.')
 })

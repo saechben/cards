@@ -1,3 +1,7 @@
+import {de} from './locale.js?v=1'
+import {googleButton} from './google-button.js?v=1'
+const t=(english,german)=>de?german:english
+
 // Home and the studio share a single account dialog. Keep account data out of
 // the button markup and only load purchases when the sender opens the dialog.
 let config,activeDialog,bound=false
@@ -17,14 +21,15 @@ export function accountUsage(){
  if(config?.public&&config.account&&validUsage(config.usage))return config.usage
 }
 export function resetLabel(usage){
- return 'Daily reset at '+new Date(usage.resetAt).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})+' local time.'
+ const time=new Date(usage.resetAt).toLocaleTimeString(de?'de-CH':undefined,{hour:'numeric',minute:'2-digit'})
+ return t('Daily reset at '+time+' local time.','Täglich um '+time+' Uhr Ortszeit wieder verfügbar.')
 }
 function usagePanel(){
  const usage=accountUsage()
  if(!usage)return ''
- const row=(label,item)=>'<div><dt>'+label+'</dt><dd>'+item.remaining+' of '+item.limit+'</dd></div>'
- return '<div><b>Remaining today</b><span>'+resetLabel(usage)+'</span></div><dl>'+
-  row('New AI card drafts',usage.cards)+row('Live voice sessions <span>(5 min each)</span>',usage.voice)+'</dl>'
+ const row=(label,item)=>'<div><dt>'+label+'</dt><dd>'+item.remaining+t(' of ',' von ')+item.limit+'</dd></div>'
+ return '<div><b>'+t('Remaining today','Heute noch verfügbar')+'</b><span>'+resetLabel(usage)+'</span></div><dl>'+
+  row(t('New AI card drafts','Neue Kartenentwürfe'),usage.cards)+row(t('Live voice sessions <span>(5 min each)</span>','Sprachinterviews <span>(je 5 Min.)</span>'),usage.voice)+'</dl>'
 }
 export function updateUsage(next){
  if(!config?.public||!config.account||!validUsage(next))return
@@ -40,18 +45,17 @@ export function loginURL(){
  const target=/^#(create\/(new|photos|chat|preview)|order\/[a-f0-9-]{36}|gallery|films)$/.test(route)?route:'#account'
  return '/auth/login?returnTo='+encodeURIComponent('/'+target)
 }
-// Official Google Identity light web pill, unmodified @2x PNG.
 // https://developers.google.com/identity/branding-guidelines
 export function googleSignIn(){
- return '<a class="accountLogin" href="'+loginURL()+'"><img src="make/google-sign-in.png" width="180" height="40" alt="Sign in with Google"></a>'
+ return '<a class="accountLogin" href="'+loginURL()+'">'+googleButton(de)+'</a>'
 }
 export function sessionSignIn(current=config){
- return isPreviewGuest(current)?'<a class="link" href="/">Enter the preview password</a>':googleSignIn()
+ return isPreviewGuest(current)?'<a class="link" href="/">'+t('Enter the preview password','Passwort für die Vorschau eingeben')+'</a>':googleSignIn()
 }
 export function accountControls(){
  if(!config?.public)return ''
  const orders=config.account&&!isWalkthrough(config)
- const label=orders?'My cards':isPreviewGuest(config)?'Guest':config.account?'Account':'Sign in'
+ const label=orders?t('My cards','Meine Karten'):isPreviewGuest(config)?t('Guest','Gast'):config.account?t('Account','Konto'):t('Sign in','Anmelden')
  return '<button type="button" class="accountButton" aria-haspopup="dialog" aria-label="'+label+'" title="'+label+'">'+
   icon(orders?envelope:person)+'<span>'+label+'</span></button>'
 }
@@ -84,30 +88,30 @@ function showAccount(failed=false){
  dialog.className='accountSheet'
  dialog.setAttribute('aria-labelledby','accountHeading')
  const owner=config.account,privatePreview=isWalkthrough(config),guest=isPreviewGuest(config)
- dialog.innerHTML='<button class="accountClose" type="button" aria-label="Close dialog" autofocus>×</button>'+
+ dialog.innerHTML='<button class="accountClose" type="button" aria-label="'+t('Close dialog','Dialog schließen')+'" autofocus>×</button>'+
   (owner?
-   '<h2 id="accountHeading">'+(privatePreview?'Private <em>preview.</em>':'My <em>cards.</em>')+'</h2><p class="accountIdentity"></p>'+
+   '<h2 id="accountHeading">'+(privatePreview?t('Private <em>preview.</em>','Private <em>Vorschau.</em>'):t('My <em>cards.</em>','Meine <em>Karten.</em>'))+'</h2><p class="accountIdentity"></p>'+
    '<div class="accountUsage" aria-live="polite">'+usagePanel()+'</div>'+
-   (privatePreview?'':'<section class="accountOrders" aria-label="Orders" aria-live="polite"></section>')+
-   '<a href="#create/new" class="pill">Create a new card <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
-   '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+
-   '<p>'+(failed?(privatePreview||config.service==='test'?'The preview is invite-only. Try signing in with the Google account that was invited.':
-    'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.'):
-    privatePreview?'Use your invited Google account to create a card in the private preview.':
-    'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
+   (privatePreview?'':'<section class="accountOrders" aria-label="'+t('Orders','Bestellungen')+'" aria-live="polite"></section>')+
+   '<a href="#create/new" class="pill">'+t('Create a new card','Neue Karte gestalten')+' <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
+   '<h2 id="accountHeading">'+(failed?t('Let’s try <em>again.</em>','Noch ein <em>Versuch.</em>'):t('Sign in to <em>Dear Memori.</em>','Bei <em>Dear Memori</em> anmelden'))+'</h2>'+
+   '<p>'+(failed?(privatePreview||config.service==='test'?t('The preview is invite-only. Try signing in with the Google account that was invited.','Die Vorschau ist nur auf Einladung zugänglich. Versuch es mit dem eingeladenen Google-Konto.'):
+    t('Sign-in didn’t finish. Try your Google account again or return to Dear Memori.','Die Anmeldung hat nicht geklappt. Versuch es erneut mit deinem Google-Konto oder kehre zu Dear Memori zurück.')):
+    privatePreview?t('Use your invited Google account to create a card in the private preview.','Melde dich mit dem eingeladenen Google-Konto an, um eine Karte zu gestalten.'):
+    t('Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.','Gestalte deine Karte, sieh dir deine Bestellungen an und lade eine Kopie herunter. Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.'))+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
-  '<div class="accountFoot"><a href="#privacy">Privacy</a><a href="#terms">Terms</a>'+
-  (owner?'<button type="button">'+(guest?'Leave preview':'Sign out')+'</button>':'')+'</div>'
+  '<div class="accountFoot"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+
+  (owner?'<button type="button">'+(guest?t('Leave preview','Vorschau verlassen'):t('Sign out','Abmelden'))+'</button>':'')+'</div>'
  const foot=dialog.querySelector('.accountFoot')
  if(/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(config.supportEmail)){
   const support=document.createElement('a')
   support.href='mailto:'+config.supportEmail
-  support.textContent='Get help'
+  support.textContent=t('Get help','Hilfe')
   foot.prepend(support)
  }
  if(owner){
-  dialog.querySelector('.accountIdentity').textContent=guest?'Guest access. If you choose “Leave preview”, you won’t be able to reopen your drafts.':owner.email||owner.name
+  dialog.querySelector('.accountIdentity').textContent=guest?t('Guest access. If you choose “Leave preview”, you won’t be able to reopen your drafts.','Du bist als Gast hier. Wenn du „Vorschau verlassen“ wählst, kannst du deine Entwürfe nicht mehr öffnen.'):owner.email||owner.name
   foot.querySelector('button').onclick=()=>signOut(dialog,guest)
  }
  dialog.querySelector('.accountClose').onclick=()=>dialog.close()
@@ -138,11 +142,11 @@ async function signOut(dialog,guest){
   history.replaceState(null,'',guest?'/':'/#story')
   location.reload()
  }catch{
-  alert.textContent=(guest?'We couldn’t close the preview.':'We couldn’t sign you out.')+' Please check your connection and try again.'
+  alert.textContent=(guest?t('We couldn’t close the preview.','Die Vorschau ließ sich nicht schließen.'):t('We couldn’t sign you out.','Die Abmeldung hat nicht geklappt.'))+t(' Please check your connection and try again.',' Prüfe deine Verbindung und versuch es noch einmal.')
   alert.hidden=false;button.disabled=false
  }
 }
-const date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'})
+const date=new Intl.DateTimeFormat(de?'de-CH':'en-GB',{day:'numeric',month:'short',year:'numeric'})
 function orderRow(order){
  const paid=order.state==='paid'
  const link=document.createElement('a')
@@ -150,10 +154,10 @@ function orderRow(order){
  link.href='#order/'+order.id
  const copy=document.createElement('span')
  const title=document.createElement('strong')
- title.textContent=order.title||'Digital card'
+ title.textContent=order.title||t('Digital card','Digitale Karte')
  const details=document.createElement('span')
- details.textContent=(order.service==='test'?'Test order · ':'')+(paid?'Link expires ':'Payment pending · ')+date.format(paid?order.expires:order.created)
- if(paid)details.title=new Date(order.expires).toLocaleString()
+ details.textContent=(order.service==='test'?t('Test order · ','Testbestellung · '):'')+(paid?t('Link expires ','Link gültig bis '):t('Payment pending · ','Zahlung ausstehend · '))+date.format(paid?order.expires:order.created)
+ if(paid)details.title=new Date(order.expires).toLocaleString(de?'de-CH':undefined)
  copy.append(title,details)
  const arrow=document.createElement('span')
  arrow.setAttribute('aria-hidden','true')
@@ -163,26 +167,26 @@ function orderRow(order){
 }
 async function loadOrders(dialog){
  const list=dialog.querySelector('.accountOrders')
- list.textContent='Looking for your cards…'
+ list.textContent=t('Looking for your cards…','Deine Karten werden geladen…')
  try{
   const response=await post('/api/orders')
   if(!dialog.open)return
   if(response.status===401){
-   list.innerHTML='Your session has ended. '+sessionSignIn()
+   list.innerHTML=t('Your session has ended. ','Deine Sitzung ist abgelaufen. ')+sessionSignIn()
    return
   }
   if(!response.ok)throw Error()
   const {orders}=await response.json()
   const rows=orders.filter(order=>['pending','paid'].includes(order.state)&&/^[a-f0-9-]{36}$/.test(order.id))
   if(!rows.length){
-   list.textContent='Your orders will appear here. You can reopen a card or download it while its link is active.'
+   list.textContent=t('Your orders will appear here. You can reopen a card or download it while its link is active.','Hier findest du deine Bestellungen. Solange der Link gültig ist, kannst du die Karte öffnen oder herunterladen.')
    return
   }
   list.replaceChildren(...rows.map(orderRow))
  }catch{
-  list.textContent='We couldn’t load your cards. '
+  list.textContent=t('We couldn’t load your cards. ','Deine Karten konnten nicht geladen werden. ')
   const retry=document.createElement('button')
-  retry.type='button';retry.className='link';retry.textContent='Try again'
+  retry.type='button';retry.className='link';retry.textContent=t('Try again','Erneut versuchen')
   retry.onclick=()=>loadOrders(dialog)
   list.append(retry)
  }

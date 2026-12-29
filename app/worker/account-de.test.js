@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+// This file runs in its own Node test process with the German document language.
+test('German account, privacy and checkout text preserve names, prices and links',async t=>{
+ const nodes=new Map()
+ const element=key=>{
+  if(!nodes.has(key))nodes.set(key,{querySelector:element,prepend(){}})
+  return nodes.get(key)
+ }
+ let open
+ const dialog={querySelector:element,setAttribute(){},showModal(){this.open=true}}
+ const globals={
+  location:{hash:'#create/chat'},window:{addEventListener(){}},
+  document:{documentElement:{lang:'de'},body:{append(){}},getElementById:element,querySelector:element,
+   querySelectorAll:()=>[],createElement:tag=>tag==='dialog'?dialog:{},addEventListener(event,fn){if(event==='click')open=()=>fn({target:{closest:()=>true}})}}
+ }
+ for(const [key,value] of Object.entries(globals)){
+  globalThis[key]=value
+  t.after(()=>delete globalThis[key])
+ }
+ const account=await import('../public/make/account.js?v=21')
+ const {shopHome,policy,agreement,gate}=await import('../public/make/shop.js')
+ const counter={remaining:1,limit:2}
+ const config={public:true,service:'walkthrough',account:{scope:'guest:test',name:'Guest'},supportEmail:'hello@example.test',
+  usage:{cards:counter,voice:counter,resetAt:Date.now()+3600000}}
+ account.initAccount(config)
+ open()
+ assert.match(account.accountControls(),/>Gast</)
+ assert.match(account.sessionSignIn(),/Passwort für die Vorschau eingeben/)
+ assert.match(dialog.innerHTML,/1 von 2/)
+ assert.match(dialog.innerHTML,/Vorschau verlassen/)
+ assert.match(element('.accountIdentity').textContent,/Entwürfe nicht mehr öffnen/)
+ assert.doesNotMatch(dialog.innerHTML,/Sign out|Private preview|Guest|Remaining today/)
+ shopHome(config)
+ assert.match(element('shopPrice').textContent,/Private Vorschau/)
+ const privacy=policy('privacy',config)
+ assert.match(privacy,/Gast-Cookie/)
+ assert.match(privacy,/320 Pixeln/)
+ assert.match(privacy,/Gespeicherte Karten auf diesem Gerät/)
+ assert.match(privacy,/href="mailto:hello@example.test"/)
+ assert.doesNotMatch(privacy,/Stripe|Signing in|<address>/)
+ assert.match(policy('terms',config),/deiner Einladung/)
+ assert.equal(agreement(config),'')
+ const live={...config,service:'live',price:450,seller:'Pictures & Words',address:'Lindenweg 2'}
+ assert.match(gate(live),/Mit Google anmelden/)
+ assert.match(gate(live),/auth\/login\?returnTo=%2F%23create%2Fchat/)
+ assert.match(agreement(live),/Verkaufsbedingungen/)
+ assert.match(policy('terms',live),/CHF 4\.50/)
+ assert.match(policy('privacy',live),/Pictures &amp; Words<br>Lindenweg 2/)
+})

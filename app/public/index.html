@@ -11,14 +11,16 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23c62b22' d='M16 30Q-8 12 5 5Q12 1 16 10Q25 -5 31 9Q33 17 16 30'/%3E%3C/svg%3E">
 <link rel="preload" as="font" href="media/caveat-600-normal.woff2" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="media/fan.webp" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=18">
-<script defer src="paper.js?v=4"></script><script defer src="app.js?v=18"></script>
-<link rel="stylesheet" href="gallery/reader.css">
-<script defer src="gallery/catalog.js"></script><script defer src="gallery/reader.js"></script>
-<link rel="stylesheet" href="make/card.css?v=16">
-<link rel="stylesheet" href="make/walk.css?v=17">
+<script src="/language.js?v=1"></script>
+<link rel="stylesheet" href="style.css?v=19">
+<script defer src="paper.js?v=4"></script><script defer src="app.js?v=19"></script>
+<link rel="stylesheet" href="gallery/reader.css?v=2">
+<script defer src="gallery/catalog.js?v=2"></script><script defer src="gallery/reader.js?v=2"></script>
+<link rel="stylesheet" href="make/card.css?v=17">
+<link rel="stylesheet" href="make/walk.css?v=19">
+<link rel="stylesheet" href="make/templates.css?v=1">
 <link rel="stylesheet" href="make/account.css?v=20">
-<script type="module" src="make/walk.js?v=21"></script>
+<script type="module" src="make/walk.js?v=23"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -26,71 +28,76 @@
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h20m-8-8 8 8-8 8" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </defs></svg>
 <header><div class="wrap bar">
-<a class="logo" href="#story" aria-label="Dear Memori home"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>
-<nav aria-label="Main"><a href="#story">Scroll story</a><a href="#gallery">Explore cards</a></nav>
+<a class="logo" href="#story" aria-label="Dear Memori home" data-de-label="Dear Memori Startseite"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>
+<nav aria-label="Main" data-de-label="Hauptmenü">
+ <a href="#story" data-de="So geht’s">Scroll story</a><a href="#gallery" data-de="Beispiele">Explore cards</a>
+ <span class="languages" role="group" aria-label="Language" data-de-label="Sprache">
+  <a href="?lang=en" lang="en" hreflang="en" aria-label="English">EN</a><span aria-hidden="true">/</span><a href="?lang=de" lang="de" hreflang="de" aria-label="Deutsch">DE</a>
+ </span>
+</nav>
 <div id="account"></div>
-<button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button>
+<button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button>
 </div></header>
 <main id="top">
 <section class="hero wrap">
 <div class="intro">
-<h1>A card worth<br><em>keeping.</em></h1>
-<p>Fully personalized digital cards made from your photos and stories. Send yours with a link.</p>
-<div class="actions"><button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button><button class="link explore">See it open</button></div>
+<h1><span data-de="Eine Karte,">A card worth</span><br><em data-de="die bleibt.">keeping.</em></h1>
+<p data-de="Aus deinen Fotos und Geschichten wird eine ganz persönliche digitale Karte. Verschick sie einfach per Link.">Fully personalized digital cards made from your photos and stories. Send yours with a link.</p>
+<div class="actions"><button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button><button class="link explore">See it open</button></div>
 <p id="shopPrice" hidden></p>
 </div>
 <div class="deck">
 <svg class="glints" viewBox="0 0 70 70" fill="currentColor" aria-hidden="true"><path d="M3 42Q22 40 22 13Q23 39 40 41Q23 44 22 67Q20 45 3 42M44 16Q54 15 55 0Q55 14 67 16Q55 18 55 32Q53 18 44 16"/></svg>
-<button data-show="birthday" aria-label="Open the birthday card"><span></span></button>
-<button data-show="travel" aria-label="Open the Amalfi postcard"><span></span></button>
-<button data-show="christmas" aria-label="Open the Christmas card"><span></span></button>
-<span class="scribble">Pick a card to open<svg viewBox="0 0 88 71" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" stroke-linejoin="round"><path d="M2 64Q73 61 74 5M61 20Q69 11 74 3L85 21"/></svg></span>
+<button data-show="birthday" aria-label="Open the birthday card" data-de-label="Geburtstagskarte öffnen"><span></span></button>
+<button data-show="travel" aria-label="Open the Amalfi postcard" data-de-label="Postkarte aus Amalfi öffnen"><span></span></button>
+<button data-show="christmas" aria-label="Open the Christmas card" data-de-label="Weihnachtskarte öffnen"><span></span></button>
+<span class="scribble"><span data-de="Such dir eine aus">Pick a card to open</span><svg viewBox="0 0 88 71" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" stroke-linejoin="round"><path d="M2 64Q73 61 74 5M61 20Q69 11 74 3L85 21"/></svg></span>
 </div>
 <button class="guide"><svg><use href="#arrow"/></svg><span>Scroll to open</span></button>
 </section>
-<section id="journey" aria-label="Opening a card">
+<section id="journey" aria-label="Opening a card" data-de-label="So öffnet sich die Karte">
 <div class="pin wrap">
 <div class="narrative">
-<div class="steps" aria-label="Choose a chapter"></div>
+<div class="steps" aria-label="Choose a chapter" data-de-label="Kapitel wählen"></div>
 <div class="chapters" aria-live="polite"></div>
-<div class="storyActions"><button id="next" class="link"></button><button class="link" id="save">Save this card</button><a class="link" href="#gallery" id="browse" hidden>Explore cards</a></div>
+<div class="storyActions"><button id="next" class="link"></button><button class="link" id="save" data-de="Speichern">Save this card</button><a class="link" href="#gallery" id="browse" data-de="Mehr Karten" hidden>Explore cards</a></div>
 </div>
 <div class="stage">
 <button class="sheet" aria-label="Advance the story"><canvas id="card" width="1100" height="940"></canvas></button>
-<div class="options" aria-label="Switch cards"></div>
+<div class="options" aria-label="Switch cards" data-de-label="Andere Karte wählen"></div>
 </div>
 </div>
 </section>
 <div id="screenings" hidden></div>
 <section id="gallery" aria-labelledby="galleryTitle" class="wrap">
  <div class="shelfHeading">
-  <div><h2 id="galleryTitle">Take a peek <em>inside.</em></h2>
-  <p>Watch the full story or open a card and unwrap the surprises yourself.</p></div>
-  <div class="options" role="group" aria-label="Filter by tone">
-   <button aria-pressed="true" data-tone="All">All cards</button>
-   <button aria-pressed="false" data-tone="Funny">Funny</button>
-   <button aria-pressed="false" data-tone="Heartfelt">Heartfelt</button>
+  <div><h2 id="galleryTitle"><span data-de="Schau mal">Take a peek</span> <em data-de="rein.">inside.</em></h2>
+  <p data-de="Sieh dir das Video an oder öffne die Karte und pack die Überraschungen selbst aus.">Watch the full story or open a card and unwrap the surprises yourself.</p></div>
+  <div class="options" role="group" aria-label="Filter by tone" data-de-label="Nach Stimmung filtern">
+   <button aria-pressed="true" data-tone="All" data-de="Alle Karten">All cards</button>
+   <button aria-pressed="false" data-tone="Funny" data-de="Lustig">Funny</button>
+   <button aria-pressed="false" data-tone="Heartfelt" data-de="Von Herzen">Heartfelt</button>
   </div>
  </div>
  <div class="shelf"></div>
- <a class="shorts link" href="#films">Watch the short pop-ups</a>
+ <a class="shorts link" href="#films" data-de="Die Pop-up-Karten im Kurzfilm">Watch the short pop-ups</a>
 </section>
 <section class="end wrap">
 <svg class="sign"><use href="#heart"/></svg>
-<h2>Who’s on <em>your mind?</em></h2>
-<p>A birthday, a thank you, or just because.</p>
-<button class="pill" data-create>Create your own<svg><use href="#arrow"/></svg></button>
+<h2><span data-de="An wen denkst">Who’s on</span> <em data-de="du gerade?">your mind?</em></h2>
+<p data-de="Zum Geburtstag, zum Dank oder einfach so.">A birthday, a thank you, or just because.</p>
+<button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button>
 </section>
-<footer class="wrap siteFooter"><a href="#privacy">Privacy</a><a href="#terms">Terms of sale</a><span id="shopSupport"></span></footer>
+<footer class="wrap siteFooter"><a href="#privacy" data-de="Datenschutz">Privacy</a><a href="#terms" data-de="Verkaufsbedingungen">Terms of sale</a><span id="shopSupport"></span></footer>
 </main>
 <dialog id="export" aria-labelledby="savedTitle">
-<button class="close" aria-label="Close image">×</button>
-<h2 id="savedTitle">Yours to <em>keep.</em></h2>
-<img alt="Your open card, ready to save">
-<a class="pill" download>Download PNG <svg><use href="#arrow"/></svg></a>
-<small>You can also press and hold or right-click the image to save it.</small>
+<button class="close" aria-label="Close image" data-de-label="Bild schliessen">×</button>
+<h2 id="savedTitle"><span data-de="Für">Yours to</span> <em data-de="dich.">keep.</em></h2>
+<img alt="Your open card, ready to save" data-de-alt="Deine aufgeklappte Karte zum Speichern">
+<a class="pill" download><span data-de="PNG herunterladen">Download PNG</span> <svg><use href="#arrow"/></svg></a>
+<small data-de="Zum Speichern kannst du das Bild auch gedrückt halten oder mit der rechten Maustaste anklicken.">You can also press and hold or right-click the image to save it.</small>
 </dialog><dialog id="reader" aria-labelledby="bookName">
- <button class="dismiss" aria-label="Close card">×</button>
+ <button class="dismiss" aria-label="Close card" data-de-label="Karte schliessen">×</button>
  <div class="reading">
   <div class="stageBook">
    <div id="playback" hidden></div>
@@ -105,21 +112,21 @@
     <p class="summary"></p>
    </div>
    <div id="pager">
-    <div class="leafDots" role="group" aria-label="Jump to a page"></div>
+    <div class="leafDots" role="group" aria-label="Jump to a page" data-de-label="Seite wählen"></div>
     <div class="turners">
-     <button id="prevLeaf" class="link">Back</button>
-     <button id="nextLeaf" class="pill">Open card</button>
+     <button id="prevLeaf" class="link" data-de="Zurück">Back</button>
+     <button id="nextLeaf" class="pill" data-de="Karte öffnen">Open card</button>
     </div>
    </div>
    <div class="booklinks"><button class="link" id="switchView"></button>
-    <button class="link" id="showText">Read text</button>
+    <button class="link" id="showText" data-de="Text lesen">Read text</button>
    </div>
    <div id="filmStatus" role="status"></div>
   </div>
  </div>
 </dialog>
 <dialog id="detailView" aria-labelledby="detailName">
- <button class="dismiss" aria-label="Close detail">×</button>
+ <button class="dismiss" aria-label="Close detail" data-de-label="Detailansicht schliessen">×</button>
  <h2 id="detailName"></h2>
  <div id="detailBody"></div>
 </dialog>

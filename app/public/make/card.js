@@ -17,6 +17,56 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  const de=card.language==='de'
  if(card.language)root.lang=card.language
  const t=(en,german)=>de?german:en
+ // This renderer is also serialized into the offline card. Keep the ink
+ // drawings self-contained and choose only from known layout variants.
+ const look=postal&&card.design||{}
+ const cover=['poster','split','print'].includes(look.cover)?look.cover:null
+ const album=['story','stack','strip'].includes(look.album)?look.album:null
+ const turn=['slide','fade','fold','flip'].includes(look.turn)?look.turn:null
+ const artwork=postal&&typeof card.artwork==='string'&&card.artwork.length<=1400&&/^M[MLQCZ0-9.,\s]+$/.test(card.artwork)?card.artwork:null
+ const drawings={
+  route:[
+   'M5 51 35 17 58 45 87 8 130 53M44 58 72 26M25 29l8 1 4-6 7 6M73 27l8-3 5 5 4-7 9 2M4 57l47 1m53-2 48 1M9 61h17m97 1h16M138 51V24m0 1 15 4-15 6',
+   'M48 22a8 8 0 1 1 16-2M105 15q5-4 9 0 3-6 9-5M117 23q4-3 7 0 3-4 8-4M23 70q-7-8-10 0 3 6 10 1',
+   'M28 70C49 76 101 69 83 58S77 40 95 43Q115 51 135 45'
+  ],
+  botanical:[
+   'M7 68C33 56 68 69 101 35Q115 21 148 15M33 62C17 58 22 42 13 40Q35 40 33 62ZM56 59Q43 48 48 23 64 37 56 59ZM61 58Q80 52 93 66 77 74 61 58ZM88 46Q75 29 89 9 98 33 88 46ZM103 35Q118 25 139 41 117 45 103 35ZM118 23Q118 9 135 6Q134 18 118 23Z',
+   'M38 61 34 31m1 13-9-11m10 17 5-12M32 29a3 3 0 1 1 6-1 3 3 0 0 1-6 1M21 31a3 3 0 1 1 6 0 3 3 0 0 1-6 0M39 36a3 3 0 1 1 6 0 3 3 0 0 1-6 0M128 19l21 8M147 27a4 4 0 1 1 8 0 4 4 0 0 1-8 0M57 56 52 36M87 44 89 23M108 35l19 3M66 59l15 5'
+  ],
+  waves:[
+   'M8 50q9-4 18 0t18 0t18 0M53 46h52l-11 12H64zM77 46V7L54 40q9-3 23 0M82 13q15 9 18 28l-18-1zM108 49q6-3 16 1t23 0M4 60q11-6 22 0t22 0 22 0 22 0 22 0 22 0 20 0M40 69q11-5 22 0t22 0 22 0 22 0',
+   'M14 44a15 15 0 0 1 30-3M29 20V12M15 25l-4-6m31 6 5-8M109 18q7-3 12 3 3-9 13-9M128 31q7-4 10 1 4-6 11-5M22 69h6m111 0h9'
+  ],
+  stars:[
+   'M75 5C35 7 33 70 76 72Q103 72 109 45C83 65 54 26 75 5ZM94 10q0 17 14 18-14 3-14 16-2-14-14-16 13-2 14-18ZM25 20l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM129 43l3 8 8 3-8 2-3 9-2-9-9-2 9-3z',
+   'M39 56v9m-4-5h8M128 13v10m-5-5h10M112 6v5m-2-3h4M147 36v8m-4-4h8M12 52v4m-2-2h4M39 9v5m-2-3h4M81 61h1m-15-6h1m-13-9h1',
+   'M18 54Q63 91 127 68M45 10Q75-1 119 11'
+  ],
+  celebration:[
+   'M33 67q44 5 94 0M45 66V39q35-9 70 0V66M45 42q9 21 18 0 8 21 17 0 8 21 17 0 10 21 18 0M46 59q36 5 68 0M62 35V23h5v11m11 0V18h5v16m10 0V23h5v12M56 72h48',
+   'M65 19q-6-4 1-10 5 7-1 10M80 14q-6-4 1-11 6 8-1 11M96 19q-6-4 1-10 5 7-1 10M27 29l-8-8m19 4-2-11m-14 25-11-3m123-5 8-9m-18 4 3-12m10 27 12-3M22 55q12 4 11-6t-7-2q2 6 10 10M125 54q0-11 7-3t-3 6l12 6'
+  ],
+  heart:[
+   'M4 55C35 71 75 52 56 37S32 50 80 70C94 61 125 46 118 22S87 8 80 27C63-7 29 13 44 36M85 65C112 49 115 31 109 22M103 52q24-19 31-4t-14 10q-8-6 3-10t32 4',
+   'M15 17q2 10 9 11-7 2-9 11-1-8-8-11 7-1 8-11M30 7v9m-4-5h9M139 13l1 7 8 2-8 2-1 8-2-8-7-2 7-2zM51 27q1-8 10-9'
+  ]
+ }
+ function sketch(custom){
+  const layer=custom?[custom]:Object.hasOwn(drawings,look.motif)?drawings[look.motif]:null
+  if(!layer)return null
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('class','paperDrawing')
+  svg.setAttribute('viewBox','0 0 160 80')
+  svg.setAttribute('aria-hidden','true')
+  layer.forEach((commands,j)=>{
+   const path=document.createElementNS(ns,'path')
+   path.setAttribute('d',commands)
+   if(j===2)path.setAttribute('stroke-dasharray','3 5')
+   svg.append(path)
+  })
+  return svg
+ }
  const still=()=>card.motion==='still'||matchMedia('(prefers-reduced-motion: reduce)').matches
  prev.textContent=t('Back','Zurück')
  let i=start,opened=false
@@ -46,7 +96,9 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   const to=t('For ','Für ')+card.name
   mail.setAttribute('aria-label',label+' · '+to)
   flap.append(el('span',to.length>17?'mailTo longAddress':'mailTo',to))
-  mail.append(el('span','lining'),el('span','insert'),el('span','pocket'),flap,el('span','wax','♥'))
+  const pocket=el('span','pocket'),mark=sketch()
+  if(mark)pocket.append(mark)
+  mail.append(el('span','lining'),el('span','insert'),pocket,flap,el('span','wax','♥'))
   leaf.replaceChildren(mail)
   root.classList.add('sealed')
   prev.hidden=true;where.hidden=true;next.textContent=label
@@ -95,6 +147,29 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   face.classList.add('bespoke')
   const sheet=el('div','composition')
   const {nodes}=paperLayout(p.html)
+  if(i===0&&postal&&(cover||artwork)&&p.title&&!p.text&&p.pics.length<2){
+   // Fit the photograph and the inscription in separate areas. The same
+   // cover is used during the pull from the envelope and on the desk.
+   const hasPrint=p.pics.length===1,drawing=sketch(artwork)
+   const style=cover||'split'
+   const size=p.title.length
+   sheet.classList.add('editionCover','front-'+style,size>60?'fine':size>34?'long':size>18?'medium':'short')
+   const words=el('div','coverWords'),title=el('div','setTitle',p.title)
+   if(hasPrint){
+    sheet.classList.add('illustrated')
+    sheet.append(printPhoto(p.pics[0],0))
+   }
+   if(drawing){
+    if(!hasPrint){
+     sheet.classList.add('illustrated')
+     const panel=el('div','inkPanel')
+     panel.append(drawing);sheet.append(panel)
+    }else words.append(drawing)
+   }
+   words.append(title);sheet.append(words);face.append(sheet)
+   face.classList.add('front-'+style)
+   return
+  }
   function draw(node){
    if(node.slot==='title')return el('div','setTitle',p.title)
    if(node.slot==='text'){
@@ -132,10 +207,15 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
    return div
   }
   sheet.append(...nodes.map(draw));face.append(sheet)
-  if(p.captions){
-   const album=el('div','printGroup group'+p.pics.length)
-   album.append(...sheet.querySelectorAll('.printPhoto'))
-   sheet.append(album);sheet.classList.add('memorySheet')
+  if(p.captions&&p.pics.length){
+   const group=el('div','printGroup group'+p.pics.length)
+   group.append(...sheet.querySelectorAll('.printPhoto'))
+   sheet.append(group);sheet.classList.add('memorySheet')
+   if(album)sheet.classList.add('collection-'+album)
+  }else if(album&&i>1&&!p.pics.length){
+   sheet.classList.add('storyLeaf')
+   const mark=sketch()
+   if(mark)sheet.prepend(mark)
   }
  }
  // Rotate the front and back about one diagonal, keeping their centres
@@ -233,7 +313,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
     const drawing=document.createElementNS('http://www.w3.org/2000/svg','svg')
     drawing.setAttribute('viewBox','0 0 320 144');drawing.setAttribute('aria-hidden','true')
     drawing.innerHTML='<g stroke="currentColor" opacity=".18" fill="none" stroke-width="2"><path d="M37 0l44 144M180 144L214 0M260 144l50-144M0 52l320 70M0 123L320 24M72 0l80 144"/><path d="M0 76Q81 16 155 79T320 53" stroke-width="14" opacity=".6"/></g><path class="trailPath" d="M30 109C38 38 183 151 133 68S25 68 108 80S213 136 219 85S252 24 288 36" pathLength="1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="30" cy="109" r="6" fill="currentColor"/><path d="M288 41C249 14 287 3 288 22C295 3 322 15 288 41" fill="#be342d"/>'
-    trail.append(drawing,el('span','mapLabel',opened?p.text:p.action||'Follow the route'))
+    trail.append(drawing,el('span','mapLabel',opened?p.text:p.action||t('Follow the route','Dem Weg folgen')))
     trail.onclick=()=>{opened=!opened;render();leaf.querySelector('.mapFold').focus()}
     face.append(trail)
    }else if(p.text)face.append(el('div','pageNote',p.text))
@@ -267,7 +347,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   if(previous!==undefined&&old&&old.animate){
    const from=card.pages[Math.min(previous,i)]
    const first=Math.min(previous,i)===0
-   const kind=card.motion&&card.motion!=='auto'?card.motion:postal&&first?'flip':from.turn||(postal?'slide':'fold')
+   const kind=card.motion&&card.motion!=='auto'?card.motion:postal&&first?'flip':from.turn||turn||(postal?'slide':'fold')
    transition(old,face,kind,previous>i,first)
   }
   where.textContent=(i+1)+' / '+card.pages.length

@@ -1,11 +1,15 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
-import {agreement,gate,shopHome,policy} from './shop.js?v=21'
-import {readReply,report} from './recovery.js?v=1'
+import {agreement,gate,shopHome,policy} from './shop.js?v=22'
+import {readReply,report,reportStartup} from './recovery.js?v=3'
+import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=17'
-import {dictation} from './voice.js?v=17'
-import {mountKeepsake,standalone} from './card.js?v=18'
+import {liveInterview} from './realtime.js?v=18'
+import {dictation} from './voice.js?v=18'
+import {mountKeepsake,standalone} from './card.js?v=19'
+import {templatePicker,templateAt,loadTemplates} from './templates.js?v=1'
 ;(()=>{
+const t=(english,german)=>de?german:english
+const language=de?'de':'en'
 const $=q=>document.querySelector(q),host=$('#maker')
 const h=s=>String(s??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const newId=()=>crypto.randomUUID()
@@ -18,8 +22,8 @@ addEventListener('unhandledrejection',()=>issue('promise'))
 const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+t+'</button>'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
-const stepTitles={photos:'Photos',chat:'Interview',preview:'Preview'}
-const pageCard=()=>({stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
+const stepTitles={photos:t('Photos','Fotos'),chat:'Interview',preview:t('Preview','Vorschau')}
+const pageCard=()=>({design:data.design,artwork:data.artwork,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -47,7 +51,7 @@ function restore(saved){
  // "the ... is for" instead of the recipient. Keep the actual reply intact.
  if(draft.turns.length===2&&/^what would you love to say to the .{1,32}\?/i.test(draft.question)
     &&/^the .{1,32} is for /i.test(draft.turns[1])){
-  draft.question='What would you love to say to them? Maybe there’s a moment you still smile about.'
+  draft.question=t('What would you love to say to them? Maybe there’s a moment you still smile about.','Was möchtest du der Person sagen? Vielleicht gibt es einen Moment, der dich heute noch zum Lächeln bringt.')
  }
  // Previous local proofs put the answer on the reverse. Mask those drafts
  // in the reader, without mutating their pages, photos or saved interview.
@@ -59,6 +63,7 @@ function restore(saved){
   draft.layoutOnly=!!(copied||oldProof)
  }
  delete draft.messages
+ delete draft.sharePreviews
  return draft
 }
 async function request(action,value,signal){
@@ -69,10 +74,10 @@ async function request(action,value,signal){
  }catch{
   issue('network')
   const local=['127.0.0.1','localhost'].includes(location.hostname)
-  throw Object.assign(Error(local?'Can’t reach the local preview. Start the Dear Memori server and try again.':'Connection lost. Check your network and try again.'),{status:503})
+  throw Object.assign(Error(local?t('Can’t reach the local preview. Start the Dear Memori server and try again.','Starte den lokalen Dear Memori-Server und versuche es noch einmal.'):t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.')),{status:503})
  }
  try{
-  const info=await readReply(res,action)
+  const info=await readReply(res,action,value?.deferPhotos===true)
   updateUsage(info.usageLimits)
   return info
  }catch(error){
@@ -84,7 +89,7 @@ async function request(action,value,signal){
  }
 }
 const savedCards=new Map()
-const meaningful=d=>d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.gift
+const meaningful=d=>d.template||d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.gift
 const readDraft=key=>new Promise((resolve,reject)=>{
  const req=db.transaction('local').objectStore('local').get(key)
  req.onsuccess=()=>resolve(req.result)
@@ -152,17 +157,17 @@ function save(){
  })
 }
 async function switchCard(id){
- if(meaningful(data)&&!await save())throw Error('Couldn’t save your current card. Keep this tab open and check browser storage.')
+ if(meaningful(data)&&!await save())throw Error(t('Couldn’t save your current card. Keep this tab open and check browser storage.','Deine Karte konnte nicht gespeichert werden. Lass diesen Tab offen und prüfe deinen Browserspeicher.'))
  const draft=id?await readDraft('card:'+id):null
- if(id&&!draft)throw Error('This draft is no longer available on this device.')
+ if(id&&!draft)throw Error(t('This draft is no longer available on this device.','Dieser Entwurf ist auf diesem Gerät nicht mehr verfügbar.'))
  data=draft?restore(draft):empty()
  await save()
 }
 function savedList(){
  const items=[...savedCards.values()].filter(item=>item.id!==data.id).sort((a,b)=>b.time-a.time)
  if(!items.length)return ''
- return '<details class="savedList"><summary>Saved cards on this device ('+items.length+')</summary>'+
- items.map(({id,name,count,step,time})=>'<div>'+btn('load:'+h(id),'Resume '+h(name||stepTitles[step]||'card')+' · '+count+' photo'+(count===1?'':'s')+' · '+h(new Date(time).toLocaleString()),'link')+btn('forget:'+h(id),'Delete','quiet')+'</div>').join('')+'</details>'
+ return '<details class="savedList"><summary>'+t('Saved cards on this device (','Gespeicherte Karten auf diesem Gerät (')+items.length+')</summary>'+
+ items.map(({id,name,count,step,time})=>'<div>'+btn('load:'+h(id),t('Resume ','Weiter mit ')+h(name||stepTitles[step]||'card')+' · '+count+t(' photo',' Foto')+(count===1?'':'s')+' · '+h(new Date(time).toLocaleString(de?'de-CH':'en-GB')),'link')+btn('forget:'+h(id),t('Delete','Löschen'),'quiet')+'</div>').join('')+'</details>'
 }
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
@@ -173,16 +178,16 @@ function note(message){
  const n=$('#mkStatus')
  if(n){n.textContent=message;n.hidden=!message}
 }
-function reference(error){return error.ref?'<small>Support code '+h(error.ref)+'</small>':''}
+function reference(error){return error.ref?'<small>'+t('Support code ','Support-Code ')+h(error.ref)+'</small>':''}
 function showFailure(error,stage){
  if(stage&&(!error.ref||stage==='voice'))issue(stage)
  const n=$('#mkStatus')
  if(!n)return
  const expired=error.status===401&&config?.public
- const keep=meaningful(data)&&error.status>=400?(data.pages.length?' Your previous card is unchanged.':' Your draft is still here.'):''
+ const keep=meaningful(data)&&error.status>=400?(data.pages.length?t(' Your previous card is unchanged.',' Deine bisherige Karte bleibt unverändert.'):t(' Your draft is still here.',' Dein Entwurf ist noch da.')):''
  const retry=error.retry&&error.status>=500&&error.code!=='provider_quota'
- n.innerHTML=h(error.message==='Failed to fetch'?'Connection lost. Check your network and try again.':error.message)+h(keep)+
-  (expired?' '+sessionSignIn(config):retry?' '+btn(error.retry,'Try again','link'):'')+reference(error)
+ n.innerHTML=h(error.message==='Failed to fetch'?t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.'):error.message)+h(keep)+
+  (expired?' '+sessionSignIn(config):retry?' '+btn(error.retry,t('Try again','Erneut versuchen'),'link'):'')+reference(error)
  n.hidden=false
  n.scrollIntoView({block:'nearest'})
 }
@@ -194,8 +199,8 @@ function move(step){
 }
 function header(active){
  const steps=flow(),current=steps.indexOf(active)
- return '<div class="makerBar"><a class="logo" href="#story" aria-label="Dear Memori home"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
- (current>=0?'<nav class="stepNav" aria-label="Create a card">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">Save &amp; exit<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':accountControls())+'</div>'
+ return '<div class="makerBar"><a class="logo" href="#story" aria-label="'+t('Dear Memori home','Dear Memori Startseite')+'"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>'+
+ (current>=0?'<nav class="stepNav" aria-label="'+t('Create a card','Karte gestalten')+'">'+steps.map((s,i)=>'<button data-act="step:'+s+'" '+(i===current?'aria-current="step"':'')+(i>=current||active==='preview'?' disabled':'')+'>'+stepTitles[s]+'</button>').join('')+'</nav><a href="#story" class="exit">'+t('Save &amp; exit','Speichern &amp; schließen')+'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg></a>':'')+(interviewActive?'':accountControls())+'</div>'
 }
 function lastOrder(){
  if(config.public||config.service==='demo'&&!data.order)return ''
@@ -206,74 +211,83 @@ const mic='<svg width="19" height="21" viewBox="0 0 24 24" fill="none" stroke="c
 function limitNotice(){
  const usage=accountUsage()
  let hint
- if(usage?.cards.remaining===0)hint='No new AI card drafts left today. You can still use any remaining edits.'
- else if(data.step==='chat'&&config.realtime&&usage?.voice.remaining===0)hint='No voice sessions left today. You can still chat by text.'
+ if(usage?.cards.remaining===0)hint=t('No new AI card drafts left today. You can still use any remaining edits.','Du hast heute alle neuen Karten erstellt. Verbleibende Änderungen kannst du weiter nutzen.')
+ else if(data.step==='chat'&&config.realtime&&usage?.voice.remaining===0)hint=t('No voice sessions left today. You can still chat by text.','Du hast heute alle Sprachinterviews genutzt. Du kannst im Chat weiterschreiben.')
  return hint?'<small class="draftNotice">'+hint+'<br>'+resetLabel(usage)+'</small>':''
 }
+const sampleButton=()=>btn('samples',t('Try sample photos','Mit Beispielfotos testen'),'link')
+// The optional gallery can take several seconds. Never block draft recovery,
+// microphone setup or typing on its availability.
+if(typeof sampleCatalog!=='undefined')sampleCatalog.then(()=>{
+ if(typeof stories==='undefined'||!stories.length)return
+ const target=$('.underPhotos')
+ if(target&&target.children.length===1)target.insertAdjacentHTML('afterbegin',sampleButton())
+})
 function photos(){
  const has=data.photos.length,old=!!data.pages.length
- return '<section class="upload">'+intro('Start with <em>your photos.</em>','Pick up to 12 favourites. We’ll turn them into a card together.')+
+ const framing=config.writer?.name==='OpenAI'?t('We send small previews to OpenAI to fit your photos automatically.','Für den automatischen Bildausschnitt senden wir kleine Vorschaubilder an OpenAI.'):t('Photos fit the layout automatically.','Deine Fotos passen sich automatisch der Karte an.')
+ return '<section class="upload">'+intro(t('Start with <em>your photos.</em>','Zuerst <em>deine Fotos.</em>'),t('Pick up to 12 favourites. We’ll turn them into a card together.','Wähle bis zu 12 Lieblingsfotos aus. Gemeinsam machen wir daraus eine Karte.'))+
  limitNotice()+'<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
- (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="Photo '+(i+1)+'"><button class="cross" aria-label="Remove photo '+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
- (has<12?btn('files','+ Add photos','morePhotos'):'')+'</div>':
- '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">Choose photos '+arrow+'</span><span>or drop them here</span></button>')+
- '<div class="underPhotos">'+(has?'<span>'+has+' / 12 photos</span>':typeof stories!=='undefined'&&stories.length?btn('samples','Try sample photos','link'):'')+'<small>'+(isWalkthrough(config)?'Private preview · Your originals stay on this device.':'Original photos stay here until checkout.')+'</small></div>'+
- '<div class="startActions">'+btn('story',has?'Tell me your story '+arrow:'Continue without photos '+arrow,has?'pill':'link')+'</div>'+
- '<div class="draftTools">'+(old?btn('resume','Return to preview','link'):'')+(old||has||data.prompt||data.turns.length?btn('reset','Start over','quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">Last order</a>':'')+'</div>'+savedList()+'</section>'
+ (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="'+t('Photo ','Foto ')+(i+1)+'"><button class="cross" aria-label="'+t('Remove photo ','Foto entfernen · ')+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
+ (has<12?btn('files',t('+ Add photos','+ Fotos hinzufügen'),'morePhotos'):'')+'</div>':
+ '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">'+t('Choose photos ','Fotos auswählen ')+arrow+'</span><span>'+t('or drop them here','oder hier ablegen')+'</span></button>')+
+ '<div class="underPhotos">'+(has?'<span>'+has+t(' / 12 photos',' / 12 Fotos')+'</span>':typeof stories!=='undefined'&&stories.length?sampleButton():'')+'<small>'+framing+t(' Originals stay on this device.',' Die Originale bleiben auf diesem Gerät.')+'</small></div>'+
+ templatePicker(data.template)+
+ '<div class="startActions">'+btn('story',has?t('Tell me your story ','Erzähl mir davon ')+arrow:t('Continue without photos ','Ohne Fotos weiter ')+arrow,has?'pill':'link')+'</div>'+
+ '<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+'</section>'
 }
 const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
 const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
-const opening='Who’s the card for, and what’s the occasion?'
+const opening=t('Who’s the card for, and what’s the occasion?','Für wen ist die Karte und was ist der Anlass?')
 const ask=()=>data.question||opening
-const speakingNotice=()=>config.speech==='hosted'?'OpenAI transcribes your voice.':'Voice uses your browser’s speech service.'
-const photoConsent=()=>data.photos.length&&config.writer?.name==='OpenAI'?'<label class="photoConsent"><input type="checkbox" id="photoConsent" '+(data.sharePreviews?'checked':'')+'> Let Astra see small previews and crop photos to fit the card</label>':''
+const speakingNotice=()=>config.speech==='hosted'?t('OpenAI transcribes your voice.','OpenAI schreibt deine Sprachnachricht mit.'):t('Voice uses your browser’s speech service.','Die Spracherkennung läuft über deinen Browser.')
 function composer(){
- return '<div class="composer"><textarea aria-label="What would you like to change?" rows="2" maxlength="2200" data-field="change" placeholder="Make the ending funnier and put the beach photo first…">'+h(data.change)+'</textarea>'+
- '<div class="composeBar"><button class="record" type="button" data-act="talk">'+mic+' Talk</button>'+
- btn('send','Apply change'+arrow,'pill',!data.change.trim())+'</div></div>'+
- '<small id="voiceInfo" role="status">'+speakingNotice()+' Review before sending.</small>'+photoConsent()
+ return '<div class="composer"><textarea aria-label="'+t('What would you like to change?','Was möchtest du ändern?')+'" rows="2" maxlength="2200" data-field="change" placeholder="'+t('Make the ending funnier and put the beach photo first…','Mach den Schluss witziger und zeig das Strandfoto zuerst …')+'">'+h(data.change)+'</textarea>'+
+ '<div class="composeBar"><button class="record" type="button" data-act="talk">'+mic+t(' Talk',' Sprechen')+'</button>'+
+ btn('send',t('Apply change','Änderung übernehmen')+arrow,'pill',!data.change.trim())+'</div></div>'+
+ '<small id="voiceInfo" role="status">'+speakingNotice()+t(' Review before sending.',' Vor dem Senden bitte prüfen.')+'</small>'
 }
 function interviewEntry(){
  if(!config.realtime)data.channel='write'
  if(!config.ai){
   const local=['127.0.0.1','localhost'].includes(location.hostname)
-  return '<section class="chatDesk welcome">'+intro('The interview is <em>offline.</em>',local?
-   'Connect the OpenAI API to talk or type. Your photos and any saved answers will stay here while you connect.':
-   'The interview service isn’t connected. Your draft is saved on this device.')+
-   (local?'<p>Open <strong>Connect-OpenAI.command</strong> in the app folder, then check the connection here.</p>':'')+
-   btn('reconnect','Check connection'+arrow)+
-   (data.photos.length||data.turns.length?btn('layout','Preview layout only','quiet'):'')+btn('step:photos','Back to photos','link')+'</section>'
+  return '<section class="chatDesk welcome">'+intro(t('The interview is <em>offline.</em>','Das Interview ist <em>offline.</em>'),local?
+   t('Connect the OpenAI API to talk or type. Your photos and any saved answers will stay here while you connect.','Verbinde die OpenAI-API, um zu sprechen oder zu schreiben. Fotos und Antworten bleiben hier gespeichert.'):
+   t('The interview service isn’t connected. Your draft is saved on this device.','Das Interview ist gerade nicht erreichbar. Dein Entwurf bleibt auf diesem Gerät gespeichert.'))+
+   (local?'<p>'+t('Open <strong>Connect-OpenAI.command</strong> in the app folder, then check the connection here.','Öffne <strong>Connect-OpenAI.command</strong> im App-Ordner und prüfe dann die Verbindung.')+'</p>':'')+
+   btn('reconnect',t('Check connection','Verbindung prüfen')+arrow)+
+   (data.photos.length||data.turns.length?btn('layout',t('Preview layout only','Nur das Layout ansehen'),'quiet'):'')+btn('step:photos',t('Back to photos','Zurück zu den Fotos'),'link')+'</section>'
  }
  const usage=accountUsage(),left=usage?.voice.remaining
- const talk=usage?left+' session'+(left===1?'':'s')+' left today':'Live conversation'
- const notice=data.channel==='talk'?(usage?'Live AI voice · Up to 5 minutes · Audio streams to OpenAI.':'Live AI voice · Audio streams to OpenAI.'):'Your answers go to '+h(config.writer.name)+'.'
+ const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
+ const notice=data.channel==='talk'?(usage?t('Live AI voice · Up to 5 minutes · Audio streams to OpenAI.','KI-Gespräch · Bis zu 5 Minuten · Audio wird an OpenAI übertragen.'):t('Live AI voice · Audio streams to OpenAI.','KI-Gespräch · Audio wird an OpenAI übertragen.')):t('Your answers go to ','Deine Antworten gehen an ')+h(config.writer.name)+'.'
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
- (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="Review photos">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
- '<h1>How shall we <em>chat?</em></h1><p>Tell me about them. I’ll use your stories to write a card in your voice.</p>'+
- limitNotice()+'<div class="methods" role="group" aria-label="Interview mode">'+(config.realtime?mode('talk',wave,'Talk',talk):'')+mode('write',pen,'Write','Chat by text')+'</div>'+
- btn('begin',(data.turns.length?'Resume interview':'Start interview')+arrow,'pill begin')+
- '<small class="notice">'+notice+'</small>'+photoConsent()+
- '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>Add a hidden note or gift</summary>'+
- '<label>Under the stamp<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="A little P.S."></label>'+
- '<label>Gift to unwrap<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="Dinner for two"></label><small>These two fields stay out of the conversation.</small></details></section>'
+ (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="'+t('Review photos','Fotos ansehen')+'">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
+ '<h1>'+t('How shall we <em>chat?</em>','Wie möchtest du <em>erzählen?</em>')+'</h1><p>'+t('Tell me about them. I’ll use your stories to write a card in your voice.','Erzähl mir, was euch verbindet. Daraus schreibe ich eine Karte, die nach dir klingt.')+'</p>'+
+ limitNotice()+'<div class="methods" role="group" aria-label="'+t('Interview mode','Art des Interviews')+'">'+(config.realtime?mode('talk',wave,t('Talk','Sprechen'),talk):'')+mode('write',pen,t('Write','Schreiben'),t('Chat by text','Im Chat'))+'</div>'+
+ btn('begin',(data.turns.length?t('Resume interview','Interview fortsetzen'):t('Start interview','Interview starten'))+arrow,'pill begin')+
+ '<small class="notice">'+notice+'</small>'+
+ '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>'+t('Add a hidden note or gift','Geheime Nachricht oder Geschenk hinzufügen')+'</summary>'+
+ '<label>'+t('Under the stamp','Unter der Briefmarke')+'<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="'+t('A little P.S.','Ein kleines PS')+'"></label>'+
+ '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label><small>'+t('These two fields stay out of the conversation.','Diese beiden Felder bleiben außerhalb des Interviews.')+'</small></details></section>'
 }
 function interviewBar(talk){
- return '<div class="interviewBar">'+(config.realtime?btn('switch',talk?pen+' Switch to writing':wave+' Switch to voice','switchMode'):'')+
- btn('finish','End interview','endInterview')+'</div>'
+ return '<div class="interviewBar">'+(config.realtime?btn('switch',talk?pen+t(' Switch to writing',' Zum Chat'):wave+t(' Switch to voice',' Zum Gespräch'),'switchMode'):'')+
+ btn('finish',t('End interview','Interview beenden'),'endInterview')+'</div>'
 }
 function conversation(){
  if(!interviewActive)return interviewEntry()
  if(data.channel==='talk')return '<section class="voiceRoom" data-phase="idle">'+
- '<button class="aura" aria-label="Speak" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
- '<div id="phase" role="status">Tap to speak</div><h1>'+h(ask())+'</h1>'+
+ '<button class="aura" aria-label="'+t('Speak','Sprechen')+'" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
+ '<div id="phase" role="status">'+t('Tap to speak','Zum Sprechen tippen')+'</div><h1>'+h(ask())+'</h1>'+
  '<p id="heard">'+h(data.prompt)+'</p>'+
- '<div id="voiceHint">You can interrupt or say “that’s all” to finish.</div>'+interviewBar(true)+'</section>'
+ '<div id="voiceHint">'+t('You can interrupt or say “that’s all” to finish.','Du kannst mich unterbrechen oder mit „Das war’s“ aufhören.')+'</div>'+interviewBar(true)+'</section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
- return '<section class="thread"><div class="dialogue" role="log" aria-label="Your interview">'+[...data.turns,...(data.waiting?[]:[ask()])].map((line,i,lines)=>i>0&&i%2===0&&line===lines[i-2]?'':bubble(line,i)).join('')+'</div>'+
- '<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="Your reply" placeholder="Write a reply…">'+h(data.prompt)+'</textarea>'+
- '<button aria-label="Send reply" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
- interviewBar(false)+'<small class="chatTip">'+(data.waiting?'Take your time. Continue whenever you’re ready.':'You can ask for ideas or end the interview at any time.')+'</small></section>'
+ return '<section class="thread"><div class="dialogue" role="log" aria-label="'+t('Your interview','Dein Interview')+'">'+[...data.turns,...(data.waiting?[]:[ask()])].map((line,i,lines)=>i>0&&i%2===0&&line===lines[i-2]?'':bubble(line,i)).join('')+'</div>'+
+ '<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+t('Write a reply…','Schreib eine Antwort …')+'">'+h(data.prompt)+'</textarea>'+
+ '<button aria-label="'+t('Send reply','Antwort senden')+'" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
+ interviewBar(false)+'<small class="chatTip">'+(data.waiting?t('Take your time. Continue whenever you’re ready.','Lass dir Zeit. Schreib weiter, wenn du so weit bist.'):t('You can ask for ideas or end the interview at any time.','Du kannst jederzeit nach Ideen fragen oder das Interview beenden.'))+'</small></section>'
 }
 function layoutCard(){
  const card=pageCard(),de=card.language==='de'
@@ -284,38 +298,37 @@ function layoutCard(){
  }))}
 }
 function layoutPreview(){
- if(!data.turns.length)return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+intro('Layout <em>only.</em>','Explore your photos and page turns. Connect the API to start the interview.')+btn('backToChat','Back to interview')+btn('reset','Start a new card','quiet')+'</section></div>'
- const writer=config.writer?.name==='OpenAI'?'Astra':config.writer?.name
+ if(!data.turns.length)return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+intro(t('Layout <em>only.</em>','Nur das <em>Layout.</em>'),t('Explore your photos and page turns. Connect the API to start the interview.','Blättere durch deine Fotos. Verbinde die API, um das Interview zu starten.'))+btn('backToChat',t('Back to interview','Zurück zum Interview'))+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
- intro('Your <em>layout.</em>',writer?'Your interview is saved. '+h(writer)+' will use it as background to write a personal card.':'Your interview is saved. You can explore the photos and page turns now. Astra will write the message once connected.')+
- (writer?btn('compose','Write my card'+arrow)+photoConsent()+'<small>Uses your saved answers and photo dimensions. All three edits stay available.</small>':
- btn('reconnect','Check connection'+arrow)+'<small>Astra is offline. Your answers stay on this device.</small>')+
- btn('reset','Start a new card','quiet')+'</section></div>'
+ intro(t('Your <em>layout.</em>','Dein <em>Layout.</em>'),config.ai?t('Your interview is saved. We’ll use your stories to write the card.','Dein Interview ist gespeichert. Wir schreiben die Karte mit deinen Geschichten.'):t('Your interview is saved. You can explore the photos and page turns while you’re offline.','Dein Interview ist gespeichert. Du kannst auch offline durch die Fotos blättern.'))+
+ (config.ai?btn('compose',t('Write my card','Karte schreiben')+arrow)+'<small>'+t('All three edits stay available.','Du kannst die Karte danach noch dreimal ändern.')+'</small>':
+ btn('reconnect',t('Check connection','Verbindung prüfen')+arrow)+'<small>'+t('Your answers stay on this device.','Deine Antworten bleiben auf diesem Gerät.')+'</small>')+
+ btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function preview(){
  if(data.layoutOnly)return layoutPreview()
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
- intro('One last <em>look.</em>','Open the envelope and turn the card over.')+
- (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,'Restore full photo '+(i+1),'link'):'').join('')+'</div>':'')+
- '<div class="changes"><b>'+data.remaining+' '+(data.remaining===1?'change':'changes')+' left</b>'+
- (data.remaining?(config.ai?composer():'<div class="demoEdits">Connect the writer to request changes.</div>'):'<p>All three changes have been used.</p>')+'</div>'+
- checkoutPanel()+btn('reset','Start a new card','quiet')+'</section></div>'
+ intro(t('One last <em>look.</em>','Ein letzter <em>Blick.</em>'),t('Open the envelope and turn the card over.','Öffne den Umschlag und dreh die Karte um.'))+
+ (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,t('Restore full photo ','Ganzes Foto zeigen · ')+(i+1),'link'):'').join('')+'</div>':'')+
+ '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
+ (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
+ checkoutPanel()+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
- if(isWalkthrough(config))return '<small class="terms">Private preview · Your draft is saved in this browser.</small>'
+ if(isWalkthrough(config))return '<small class="terms">'+t('Private preview · Your draft is saved in this browser.','Private Vorschau · Dein Entwurf wird in diesem Browser gespeichert.')+'</small>'
  const test=config.service==='demo',available=config.service==='test'||config.service==='live'
- return '<div class="bill"><b>Digital card</b><b>CHF '+config.price/100+'</b></div>'+
+ return '<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
- btn('checkout',test?'Try demo checkout':!available?'Checkout unavailable':config.service==='test'?'Test Stripe checkout':'Pay CHF '+config.price/100+' with Stripe','pill',config.service==='disabled'||config.public)+
- (config.public?(config.service==='test'?'<small>Test payment only. No real charge.</small>':''):
- '<small class="terms">'+(test?'Demo only. No charge. ':'Stripe test mode. ')+'Your 30-day link is private to this preview. You can share the HTML download.</small>')
+ btn('checkout',test?t('Try demo checkout','Bezahlung ausprobieren'):!available?t('Checkout unavailable','Bezahlung nicht verfügbar'):config.service==='test'?t('Test Stripe checkout','Stripe-Zahlung testen'):t('Pay CHF ','CHF ')+config.price/100+t(' with Stripe',' mit Stripe bezahlen'),'pill',config.service==='disabled'||config.public)+
+ (config.public?(config.service==='test'?'<small>'+t('Test payment only. No real charge.','Testzahlung. Es wird nichts abgebucht.')+'</small>':''):
+ '<small class="terms">'+(test?t('Demo only. No charge. ','Demo ohne Zahlung. '):t('Stripe test mode. ','Stripe-Testmodus. '))+t('Your 30-day link is private to this preview. You can share the HTML download.','Dein 30-Tage-Link gilt nur für diese Vorschau. Die HTML-Datei kannst du teilen.')+'</small>')
 }
 function draw(scroll=true,openAt){
  stopVoice()
  const s=data.step
  host.hidden=false;document.body.classList.add('creating')
  document.title='Dear Memori · '+stepTitles[s]
- host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStorage" role="alert" '+(storageFailed?'':'hidden')+'>This browser couldn’t save your draft. Keep this tab open and check your storage settings.</div><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
+ host.innerHTML=header(s)+'<main class="workshop '+s+'"><div id="mkStorage" role="alert" '+(storageFailed?'':'hidden')+'>'+t('This browser couldn’t save your draft. Keep this tab open and check your storage settings.','Dein Browser konnte den Entwurf nicht speichern. Lass diesen Tab offen und prüfe deine Speichereinstellungen.')+'</div><div id="mkStatus" role="status" hidden></div>'+({photos,chat:conversation,preview}[s])()+'</main>'
  if(s==='preview')mountKeepsake($('#mock'),data.layoutOnly?layoutCard():pageCard(),openAt||0,false,openAt!==undefined)
  const log=$('.dialogue')
  if(log){log.scrollTop=log.scrollHeight;resizeReply($('.messageLine textarea'))}
@@ -327,15 +340,15 @@ async function addPhotos(files){
  const draft=data.id
  let size=data.photos.reduce((a,x)=>a+x.length,0)
  for(const file of list){
-  if(!file.type.startsWith('image/')||file.type==='image/svg+xml')throw Error('Choose a JPEG, PNG, AVIF or WebP photo.')
+  if(!file.type.startsWith('image/')||file.type==='image/svg+xml')throw Error(t('Choose a JPEG, PNG, AVIF or WebP photo.','Wähle ein Foto im Format JPEG, PNG, AVIF oder WebP aus.'))
   let img
-  try{img=await createImageBitmap(file)}catch{throw Error('Unable to open that image. Try JPEG or PNG.')}
+  try{img=await createImageBitmap(file)}catch{throw Error(t('Unable to open that image. Try JPEG or PNG.','Das Bild lässt sich nicht öffnen. Versuch es mit JPEG oder PNG.'))}
   if(data.id!==draft){img.close();return}
   const scale=Math.min(1,1200/Math.max(img.width,img.height)),canvas=document.createElement('canvas')
   canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close()
   const src=canvas.toDataURL('image/jpeg',.82)
-  if(src.length>1500000||size+src.length>11600000)throw Error('These images are too large. Try a smaller photo.')
+  if(src.length>1500000||size+src.length>11600000)throw Error(t('These images are too large. Try a smaller photo.','Die Bilder sind zu groß. Wähle ein kleineres Foto aus.'))
   size+=src.length
   data.ratios[data.photos.length]=Number((canvas.width/canvas.height).toFixed(3))
   data.photos.push(src);changed()
@@ -349,11 +362,11 @@ function approvedCard(){
 }
 async function checkout(){
  if(isWalkthrough(config))return
- if(data.layoutOnly)throw Error('Write the card before checkout.')
- if(!valid())throw Error('Your draft is incomplete. Start a new card to continue.')
- if(config.public&&!$('#acceptTerms')?.checked)throw Error('Please review the terms first.')
+ if(data.layoutOnly)throw Error(t('Write the card before checkout.','Schreib die Karte vor dem Bezahlen fertig.'))
+ if(!valid())throw Error(t('Your draft is incomplete. Start a new card to continue.','Dein Entwurf ist unvollständig. Beginne mit einer neuen Karte.'))
+ if(config.public&&!$('#acceptTerms')?.checked)throw Error(t('Please review the terms first.','Bitte lies zuerst die Bedingungen.'))
  if(!data.order)data.order=newId()
- if(!await save())throw Error('Please enable browser storage before continuing to checkout.')
+ if(!await save())throw Error(t('Please enable browser storage before continuing to checkout.','Aktiviere vor dem Bezahlen den Browserspeicher.'))
  let result
  try{result=await request('checkout',{id:data.order,expected:config.service,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
  catch(e){if([409,410].includes(e.status)){data.order='';save()}throw e}
@@ -371,10 +384,10 @@ async function order(id){
  const status=await request('order',{id})
  if(location.hash!=='#order/'+id)return
  if(status.state==='pending'){
-  document.title='Dear Memori · Payment pending'
-  const resume=status.url?'<a class="pill" href="'+h(status.url)+'">Resume checkout</a>':''
-  asPage(intro('Payment <em>pending.</em>',status.url?'This checkout is still open. If you already paid, check the status before trying again.':'Waiting for Stripe to confirm your payment. You can safely check again.')+
-   resume+' '+btn('refresh','Check status','link')+(data.order===id?' '+btn('resume','Back to preview','link'):''))
+  document.title=t('Dear Memori · Payment pending','Dear Memori · Zahlung ausstehend')
+  const resume=status.url?'<a class="pill" href="'+h(status.url)+'">'+t('Resume checkout','Weiter zur Zahlung')+'</a>':''
+  asPage(intro(t('Payment <em>pending.</em>','Zahlung <em>ausstehend.</em>'),status.url?t('This checkout is still open. If you already paid, check the status before trying again.','Die Zahlung ist noch offen. Falls du schon bezahlt hast, prüfe zuerst den Status.'):t('Waiting for Stripe to confirm your payment. You can safely check again.','Wir warten auf die Zahlungsbestätigung von Stripe. Du kannst den Status erneut prüfen.'))+
+   resume+' '+btn('refresh',t('Check status','Status prüfen'),'link')+(data.order===id?' '+btn('resume',t('Back to preview','Zurück zur Vorschau'),'link'):''))
   if(!status.url){
    const seq=epoch
    setTimeout(()=>{if(seq===epoch&&location.hash==='#order/'+id)locked(()=>order(id))},5000)
@@ -385,26 +398,26 @@ async function order(id){
  if(location.hash!=='#order/'+id)return
  delivery=card
  link=location.origin+'/#card/'+status.token
- document.title='Dear Memori · Your card'
- asPage('<div class="proof"><div>'+intro('Yours to <em>share.</em>')+
- '<p>'+(status.state==='demo'?'Demo complete. No payment was taken.':status.service==='live'?'Payment received. Your card is ready.':'Stripe test payment confirmed. No real charge.')+'</p>'+
- '<div class="demoNotice">'+(config.public?'Anyone with this link can open the card without signing in until ':'This preview link works for the owner until ')+new Date(status.expires).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+'. Download a copy to keep it.</div>'+
- '<small class="orderInfo">Order '+h(id)+'</small>'+
- '<label class="mkField">Card link<input readonly id="cardLink" value="'+h(link)+'"></label>'+
- '<div class="proofActions">'+btn('copy','Copy link')+'<a class="link" href="'+h(link)+'" target="_blank" rel="noopener">Open card</a></div>'+
- btn('download','Download interactive card','minor download')+'<small>One HTML file with the pictures included. Open it in a browser, even offline.</small>'+
- '<div class="proofActions">'+btn('another','Make another','link')+btn('delete','Delete hosted card','quiet')+'</div></div><div id="mock"></div></div>')
+ document.title=t('Dear Memori · Your card','Dear Memori · Deine Karte')
+ asPage('<div class="proof"><div>'+intro(t('Yours to <em>share.</em>','Bereit zum <em>Teilen.</em>'))+
+ '<p>'+(status.state==='demo'?t('Demo complete. No payment was taken.','Demo abgeschlossen. Es wurde nichts abgebucht.'):status.service==='live'?t('Payment received. Your card is ready.','Zahlung erhalten. Deine Karte ist bereit.'):t('Stripe test payment confirmed. No real charge.','Stripe-Testzahlung bestätigt. Es wurde nichts abgebucht.'))+'</p>'+
+ '<div class="demoNotice">'+(config.public?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleDateString(de?'de-CH':'en-GB',{day:'numeric',month:'long',year:'numeric'})+t('. Download a copy to keep it.','. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
+ '<small class="orderInfo">'+t('Order ','Bestellung ')+h(id)+'</small>'+
+ '<label class="mkField">'+t('Card link','Kartenlink')+'<input readonly id="cardLink" value="'+h(link)+'"></label>'+
+ '<div class="proofActions">'+btn('copy',t('Copy link','Link kopieren'))+'<a class="link" href="'+h(link)+'" target="_blank" rel="noopener">'+t('Open card','Karte öffnen')+'</a></div>'+
+ btn('download',t('Download interactive card','Interaktive Karte herunterladen'),'minor download')+'<small>'+t('One HTML file with the pictures included. Open it in a browser, even offline.','Eine HTML-Datei mit allen Bildern. Du kannst sie im Browser öffnen, auch offline.')+'</small>'+
+ '<div class="proofActions">'+btn('another',t('Make another','Noch eine gestalten'),'link')+btn('delete',t('Delete hosted card','Karte online löschen'),'quiet')+'</div></div><div id="mock"></div></div>')
  mountKeepsake($('#mock'),card)
 }
 async function download(){
  const fetchBlob=async name=>{
   const resp=await fetch('media/'+name+'.woff2')
-  if(!resp.ok)throw Error('Could not load the fonts. Please try again.')
+  if(!resp.ok)throw Error(t('Could not load the fonts. Please try again.','Die Schriften konnten nicht geladen werden. Versuch es erneut.'))
   const blob=await resp.blob()
   return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob)})
  }
  const fonts=await Promise.all([['Instrument','instrument-serif-400-normal'],['Instrument','instrument-serif-400-italic'],['DM','dm-sans-400-normal'],['Hand','caveat-600-normal']].map(async([name,file])=>'@font-face{font-family:'+name+';font-style:'+(file.endsWith('italic')?'italic':'normal')+';src:url('+await fetchBlob(file)+')}'))
- const resource=async path=>{const r=await fetch(path);if(!r.ok)throw Error('Could not package this card. Try again.');return r.text()}
+ const resource=async path=>{const r=await fetch(path);if(!r.ok)throw Error(t('Could not package this card. Try again.','Die Karte konnte nicht erstellt werden. Versuch es erneut.'));return r.text()}
  const css=await resource('make/card.css')
  const notices=(await Promise.all(['instrument-serif','dm-sans','caveat'].map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
  const html=standalone(delivery,fonts,css,notices)
@@ -419,7 +432,7 @@ async function route(){
  document.body.classList.add('creating');host.hidden=false
  try{
   if(root==='card'){
-   document.title='A card for you · Dear Memori'
+   document.title=t('A card for you · Dear Memori','Eine Karte für dich · Dear Memori')
    host.innerHTML='<div class="recipientBook"></div>'
    const card=await request('open',{token:arg})
    if(seq===epoch)mountKeepsake($('.recipientBook'),card)
@@ -430,21 +443,20 @@ async function route(){
   if(seq!==epoch)return
   if(root==='order'&&isWalkthrough(config)){location.replace('#story');return}
   if(root==='terms'||root==='privacy'){
-   document.title='Dear Memori · '+(root==='terms'?(isWalkthrough(config)?'Preview terms':'Terms of sale'):'Privacy')
+   document.title='Dear Memori · '+(root==='terms'?(isWalkthrough(config)?t('Preview terms','Vorschaubedingungen'):t('Terms of sale','Verkaufsbedingungen')):t('Privacy','Datenschutz'))
    return asPage(policy(root,config))
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
-   document.title='Dear Memori · Sign in'
-   return asPage(root==='order'?intro('Your <em>order.</em>','Sign in with the account you used at checkout.')+googleSignIn():gate(config))
+   document.title=t('Dear Memori · Sign in','Dear Memori · Anmelden')
+   return asPage(root==='order'?intro(t('Your <em>order.</em>','Deine <em>Bestellung.</em>'),t('Sign in with the account you used at checkout.','Melde dich mit dem Konto an, das du beim Bezahlen benutzt hast.'))+googleSignIn():gate(config))
   }
   opened??=storage()
   await opened
   if(root==='create'){
    if(writing){
-    asPage(intro('Finishing your <em>draft.</em>','Keep this tab open while we finish your last request.'))
+    asPage(intro(t('Finishing your <em>draft.</em>','Gleich <em>fertig.</em>'),t('Keep this tab open while we finish your last request.','Lass diesen Tab offen, bis deine Anfrage abgeschlossen ist.')))
     await writing.catch(()=>{})
    }
-   if(typeof sampleCatalog!=='undefined')await sampleCatalog
   }
   if(seq!==epoch)return
   if(root==='order')return await order(arg)
@@ -463,8 +475,8 @@ async function route(){
   if(seq!==epoch)return
   const expired=e.status===401
   if(!e.status)issue('reader')
-  const action=expired?(config?.account?sessionSignIn(config):'<a class="pill" href="/">Return to sign in</a>'):btn('refresh','Try again')
-  asPage(intro(expired?'Sign in <em>again.</em>':'A little <em>delay.</em>',h(e.status?e.message:'We couldn’t open this page. Please try again.'))+action+reference(e))
+  const action=expired?(config?.account?sessionSignIn(config):'<a class="pill" href="/">'+t('Return to sign in','Zur Anmeldung')+'</a>'):btn('refresh',t('Try again','Erneut versuchen'))
+  asPage(intro(expired?t('Sign in <em>again.</em>','Erneut <em>anmelden.</em>'):t('A little <em>delay.</em>','Einen <em>Moment.</em>'),h(e.status?e.message:t('We couldn’t open this page. Please try again.','Diese Seite konnte nicht geöffnet werden. Versuch es erneut.')))+action+reference(e))
  }
 }
 async function locked(fn){
@@ -492,16 +504,16 @@ function phase(state,label){
  orb.style.setProperty('--level',0)
  if(live){
   orb.disabled=state!=='speaking'
-  orb.setAttribute('aria-label',state==='speaking'?'Interrupt the speaker':label)
+  orb.setAttribute('aria-label',state==='speaking'?t('Interrupt the speaker','Unterbrechen'):label)
   return
  }
  orb.disabled=['waiting','thinking'].includes(state)
- orb.setAttribute('aria-label',({speaking:'Skip question and listen',listening:'Send answer',idle:'Tap to speak'})[state]||label)
+ orb.setAttribute('aria-label',({speaking:t('Skip question and listen','Frage überspringen und zuhören'),listening:t('Send answer','Antwort senden'),idle:t('Tap to speak','Zum Sprechen tippen')})[state]||label)
 }
 function startLive(){
  note('')
  const original=data.prompt.trim(),prior=data.turns.length
- live=liveInterview({draft:data.id,waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
+ live=liveInterview({draft:data.id,lang:language,onStartup:ms=>{if(isWalkthrough(config))reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
   onWait:()=>{data.waiting=true;save()},
   onQuestion:q=>{
    data.waiting=false;data.question=q;$('.voiceRoom h1').textContent=q;$('#heard').textContent='';save()
@@ -548,18 +560,18 @@ function talk(){
  const idle=info.textContent
  const active=document.querySelector('[data-act=send]')
  voice=dictation({service:config.speech,draft:data.id,scope:config.account?.scope,
-  onState:status=>{
+  onState:(status,listening)=>{
    recording=!!status
    info.textContent=status||idle
-   button.innerHTML=status?'◼ Stop':mic+' Talk'
+   button.innerHTML=status?t('◼ Stop','◼ Stopp'):mic+t(' Talk',' Sprechen')
    button.classList.toggle('listening',recording)
-   button.disabled=recording&&status!=='Listening…'
+   button.disabled=recording&&!listening
    active.disabled=recording||!field.value.trim()
    if(!status)voice=null
   },
   onText:text=>{
    const combined=[field.value.trim(),text].filter(Boolean).join(' ')
-   if(combined.length>field.maxLength)return note('That recording is too long. Record a shorter message.')
+   if(combined.length>field.maxLength)return note(t('That recording is too long. Record a shorter message.','Die Aufnahme ist zu lang. Nimm eine kürzere Nachricht auf.'))
    field.value=combined;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus()
   },
   onError:(message,error)=>showFailure(error||Error(message),'dictation')
@@ -574,7 +586,17 @@ async function thumbnail(src){
  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale))
  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale))
  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
- return canvas.toDataURL('image/jpeg',.65)
+ for(const quality of [.65,.45,.3]){
+  const jpeg=canvas.toDataURL('image/jpeg',quality)
+  if(jpeg.length<=110000&&/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(jpeg))return jpeg
+ }
+ throw Error('Preview unavailable')
+}
+async function photoPreviews(){
+ // Keep photo numbers aligned. If a browser cannot produce a complete set
+ // of thumbnails, use the existing dimensions and preserve the full photos.
+ try{return await Promise.all(data.photos.map(thumbnail))}
+ catch{issue('photo');return undefined}
 }
 async function send(finish=false,compose=false){
  // A route change may hide the editor while the Worker is still writing.
@@ -587,25 +609,24 @@ async function sendDraft(finish,compose){
  const edit=data.step==='preview'&&!compose
  const message=compose?'':(edit?data.change:data.prompt).trim()
  if(recording||(!message&&(edit||!finish||!data.turns.length)))return
- if(message.length>2200)return note('Please shorten your answer before sending.')
+ if(message.length>2200)return note(t('Please shorten your answer before sending.','Kürze deine Antwort vor dem Senden.'))
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
  const turns=!edit&&message?[...data.turns,ask(),message]:data.turns
- const payload={draft,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
+ const payload={draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
+  payload.current={design:c.design,artwork:c.artwork,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    frames:data.frames,pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
   payload.context=data.turns
  }
  save()
- const field=$(compose?'[data-act=compose]':'[data-act=send]'),consent=$('#photoConsent')
- if(consent)consent.disabled=true
+ const field=$(compose?'[data-act=compose]':'[data-act=send]')
  if(field)field.disabled=true
- if(compose&&field)field.textContent='Writing your card…'
+ if(compose&&field)field.textContent=t('Writing your card…','Deine Karte wird geschrieben …')
  else if(edit){
-  $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent='Making changes…'
+  $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent=t('Making changes…','Änderungen werden übernommen …')
  }else{
   pending=true
   if($('.switchMode'))$('.switchMode').disabled=true
@@ -613,20 +634,32 @@ async function sendDraft(finish,compose){
   if($('.dialogue')){
    const editor=$('.messageLine textarea');editor.value='';editor.readOnly=true
    if(message)addLine(message,'reply')
-   addLine(finish?'Making your card…':'Thinking…','question working')
+   addLine(finish?t('Making your card…','Deine Karte entsteht …'):t('Thinking…','Ich überlege …'),'question working')
   }else{
    if(message)$('#heard').textContent=message
-   phase('thinking',finish?'Making your card…':'Thinking…')
+   phase('thinking',finish?t('Making your card…','Deine Karte entsteht …'):t('Thinking…','Ich überlege …'))
   }
  }
  let result
  try{
-  if(data.sharePreviews&&config.writer?.name==='OpenAI'&&data.photos.length){
-   payload.sharePreviews=true
-   payload.previews=await Promise.all(data.photos.map(thumbnail))
-   if(seq!==epoch||data.id!==draft)return
+  const framePhotos=config.writer?.name==='OpenAI'&&data.photos.length>0
+  if(framePhotos&&!edit&&!finish){
+   // The interviewer only needs a count. Prepare images once it finishes.
+   result=await request('studio',{...payload,deferPhotos:true})
+   if(result.readyToWrite){
+    finish=true;payload.finish=true
+    if(seq===epoch){
+     const busyLine=$('.dialogue .working span')
+     if(busyLine)busyLine.textContent=t('Making your card…','Deine Karte entsteht …')
+     if($('.endInterview'))$('.endInterview').disabled=true
+    }
+   }
   }
-  result=await request('studio',payload)
+  if(!result||result.readyToWrite){
+   if(framePhotos)payload.previews=await photoPreviews()
+   if(data.id!==draft)return
+   result=await request('studio',payload)
+  }
  }catch(error){
   error.stage=edit?'edit':finish?'generate':'chat'
   error.retry=compose?'compose':finish?'finish':'send'
@@ -637,11 +670,10 @@ async function sendDraft(finish,compose){
   throw error
  }finally{
   pending=false
-  if(consent)consent.disabled=false
-  if(compose&&field&&seq===epoch){field.disabled=false;field.innerHTML='Write my card'+arrow}
+  if(compose&&field&&seq===epoch){field.disabled=false;field.innerHTML=t('Write my card','Karte schreiben')+arrow}
   if(edit&&seq===epoch){
    $('.composer textarea').readOnly=false;$('.record').disabled=false
-   field.disabled=false;field.innerHTML='Apply change'+arrow
+   field.disabled=false;field.innerHTML=t('Apply change','Änderung übernehmen')+arrow
   }
  }
  if(data.id!==draft)return
@@ -679,6 +711,7 @@ async function sendDraft(finish,compose){
   if(data.secret.trim())data.pages[1].egg=data.secret.trim()
   if(data.gift.trim())data.pages.at(-1).surprise=data.gift.trim()
  }
+ data.design=result.design;data.artwork=result.artwork
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
  data.order='';data.change='';data.remaining=result.remaining;data.legacy=false
@@ -692,15 +725,25 @@ async function sendDraft(finish,compose){
 }
 async function act(action){
  const [a,k]=action.split(':'),i=Number(k)
+ if(a==='template'&&data.step==='photos'){
+  data.template=templateAt(k)
+  save()
+  const picker=$('#templates')
+  if(picker){
+   picker.outerHTML=templatePicker(data.template)
+   $('#templates summary')?.focus({preventScroll:true})
+  }
+  return
+ }
  if(a==='backToChat'&&data.layoutOnly&&!data.turns.length){
   data.pages=[];data.name='';data.layoutOnly=false;return move('chat')
  }
  if(a==='layout'&&!config.ai){
   const draft=data.id,seq=epoch
-  const result=await request('studio',{draft,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
+  const result=await request('studio',{draft,language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
   if(seq!==epoch||data.id!==draft)return
-  if(!result.layoutOnly)throw Error('Connection changed. Please check the connection again.')
-  Object.assign(data,{layoutOnly:true,pages:result.pages,name:result.name,style:result.theme,language:result.language})
+  if(!result.layoutOnly)throw Error(t('Connection changed. Please check the connection again.','Die Verbindung hat sich geändert. Bitte prüfe sie erneut.'))
+  Object.assign(data,{layoutOnly:true,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
   return move('preview')
  }
  if(a==='reconnect'){
@@ -709,8 +752,8 @@ async function act(action){
   if(seq!==epoch)return
   draw(false)
   if(!config.ai)note(['localhost','127.0.0.1'].includes(location.hostname)?
-   'Run Connect-OpenAI.command in the app folder, then check again.':
-   'Astra is still offline. Try again when the writer is connected.')
+   t('Run Connect-OpenAI.command in the app folder, then check again.','Starte Connect-OpenAI.command im App-Ordner und prüfe die Verbindung erneut.'):
+   t('Card writing is still offline. Please try again later.','Wir können deine Karte gerade nicht schreiben. Versuche es später erneut.'))
   return
  }
  if(a==='uncrop'&&data.crops?.[i]){
@@ -739,11 +782,11 @@ async function act(action){
   await switchCard(k);return move(data.step)
  }
  if(a==='forget'&&savedCards.has(k)&&k!==data.id){
-  if(!confirm('Delete this saved draft and its photos from this device?'))return
+  if(!confirm(t('Delete this saved draft and its photos from this device?','Diesen Entwurf und seine Fotos von diesem Gerät löschen?')))return
   const tx=db.transaction('local','readwrite'),store=tx.objectStore('local')
   store.delete('card:'+k);store.delete('summary:'+k)
   tx.oncomplete=()=>{savedCards.delete(k);draw(false)}
-  tx.onabort=()=>note('Could not delete the draft.')
+  tx.onabort=()=>note(t('Could not delete the draft.','Der Entwurf konnte nicht gelöscht werden.'))
   return
  }
  if(a==='step')return move(k)
@@ -755,7 +798,7 @@ async function act(action){
   if(!sample)return
   const files=await Promise.all([0,1,2,3].map(async n=>{
    const response=await fetch('gallery/'+sample.id+'/photo'+n+'.webp')
-   if(!response.ok)throw Error('Sample photos unavailable. Try your own photos.')
+   if(!response.ok)throw Error(t('Sample photos unavailable. Try your own photos.','Die Beispielfotos sind nicht verfügbar. Versuch es mit eigenen Fotos.'))
    return response.blob()
   }))
   if(draft===data.id)return addPhotos(files)
@@ -766,17 +809,33 @@ async function act(action){
   changed();draw(false)
  }
 else if(a==='checkout')await checkout()
- else if(a==='copy'){try{await navigator.clipboard.writeText(link);note('Private link copied.')}catch{$('#cardLink').select();note('Copy the selected link.')}}
+ else if(a==='copy'){try{await navigator.clipboard.writeText(link);note(t('Private link copied.','Privater Link kopiert.'))}catch{$('#cardLink').select();note(t('Copy the selected link.','Kopiere den markierten Link.'))}}
  else if(a==='download')await download()
  else if(a==='refresh')await route()
  else if(a==='resume')move('preview')
  else if(a==='delete'){
-  if(!confirm('Delete this hosted card and stop the link working? Downloads will still open.'))return
+  if(!confirm(t('Delete this hosted card and stop the link working? Downloads will still open.','Diese Karte online löschen und den Link deaktivieren? Heruntergeladene Kopien bleiben verfügbar.')))return
   await request('delete',{id:location.hash.split('/')[1]});try{if(lastOrder()===location.hash.split('/')[1])localStorage.removeItem('dearly-order')}catch{};if(data.order===location.hash.split('/')[1]){data.order='';save()}location.hash=config.public?'account':'story'
  }else if(a==='another'||a==='reset'){
   location.hash='create/new'
  }
 }
+// The design library is optional. Fetch it only when opened, without delaying
+// the photos or interrupting an interview if the library is unavailable.
+host.addEventListener('toggle',async event=>{
+ const picker=event.target
+ if(picker.id!=='templates'||!picker.open||picker.dataset.loaded)return
+ picker.dataset.loaded='1'
+ await loadTemplates()
+ if(!picker.isConnected)return
+ const newPicker=document.createElement('template')
+ newPicker.innerHTML=templatePicker(data.template)
+ const rail=picker.querySelector('.designRail')
+ const known=new Set([...rail.querySelectorAll('button')].map(b=>b.dataset.act))
+ for(const b of newPicker.content.querySelectorAll('.designRail button')){
+  if(!known.has(b.dataset.act))rail.append(b)
+ }
+},true)
 host.addEventListener('click',async e=>{
  const leaving=e.target.closest('a[href="#story"],#mkStatus a')
  if(leaving&&meaningful(data)&&location.hash.startsWith('#create')){
@@ -788,7 +847,7 @@ host.addEventListener('click',async e=>{
  }
  const b=e.target.closest('button[data-act]')
  if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
-  ending=true;b.textContent='Finishing…';b.disabled=true;return
+  ending=true;b.textContent=t('Finishing…','Fast fertig …');b.disabled=true;return
  }
  if(b&&!b.disabled)locked(()=>act(b.dataset.act))
 })
@@ -812,17 +871,16 @@ host.addEventListener('keydown',e=>{
 })
 host.addEventListener('change',e=>{
  if(e.target.id==='acceptTerms')$('[data-act=checkout]').disabled=!e.target.checked||config.service==='disabled'
- if(e.target.id==='photoConsent'){data.sharePreviews=e.target.checked;save()}
  if(e.target.id==='mkFiles')locked(()=>addPhotos(e.target.files))
 })
 addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden&&$('.voiceRoom')&&(voice||live)){
-  stopVoice();phase('idle','Paused · Tap to speak')
+  stopVoice();phase('idle',t('Paused · Tap to speak','Pausiert · Zum Sprechen tippen'))
  }else if(document.hidden&&voice){
   const at=Number($('#mock .keepsake')?.dataset.page||1)-1
   stopVoice();draw(false,at)
-  note('Recording stopped when you left this tab. Try again or type your change.')
+  note(t('Recording stopped when you left this tab. Try again or type your change.','Beim Verlassen des Tabs wurde die Aufnahme gestoppt. Versuch es erneut oder tippe deine Änderung ein.'))
  }
 })
 host.addEventListener('dragover',e=>{if($('#mkFiles'))e.preventDefault()})
