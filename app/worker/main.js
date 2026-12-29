@@ -1,5 +1,5 @@
 import {WorkerEntrypoint,WorkflowEntrypoint} from 'cloudflare:workers'
-import {inspectModels} from './readiness.js'
+import {checkGeneration,inspectModels} from './readiness.js'
 import {previewRequest} from './preview.js'
 export {default} from './cloudflare.js'
 
@@ -11,7 +11,11 @@ export class StudioPreview extends WorkerEntrypoint {
 
 // Cloudflare's authenticated Workflows API invokes this without an HTTP route.
 export class ModelCheck extends WorkflowEntrypoint {
- async run(_event,step){
+ async run(event,step){
+  if(event.payload?.generate===true){
+   return step.do('Private generation check',{retries:{limit:0,delay:'1 second'}},
+    async()=>({generation:await checkGeneration(this.env)}))
+  }
   // Wrangler interprets a property named "status" as a workflow state.
   // Keep the HTTP response code distinct from Cloudflare's own status.
   return step.do('Model availability',async()=>{

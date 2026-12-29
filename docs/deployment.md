@@ -48,7 +48,11 @@ Use a dedicated deployment token. Keep Wrangler login credentials on the operato
 
 The default configuration disables workers.dev and preview URLs. The Worker verifies the Cloudflare Access assertion before serving any asset or API response. Missing identity configuration fails closed. To enable an owner preview, configure a Cloudflare Access self-hosted application for the intended hostname with an owner-only allow policy. Set Worker secrets `ACCESS_TEAM` (the full team origin without a trailing slash), `ACCESS_AUD` (application audience) and `OWNER_EMAIL`. Attach the matching route and verify signed-in and anonymous access separately.
 
-The loopback-only dev server uses an in-memory database for demo orders. Never expose it via a public tunnel. Deployment does not migrate browser drafts or local demo orders. In private mode, an authenticated developer can run `npm run check:cloud` and `npm run dev:cloud` in `app/`. The StudioPreview service binding can use the configured writer, voice and studio routes. It cannot access order history, checkout or downloads. The model check only asks for the available model list. A pass does not verify billing, quotas or generation quality. A restricted API key can lack model-list permission even when generation works.
+The loopback-only dev server uses an in-memory database for demo orders. Never expose it via a public tunnel. Deployment does not migrate browser drafts or local demo orders. In private mode, an authenticated developer can run `npm run check:cloud` and `npm run dev:cloud` in `app/`. The StudioPreview service binding can use the configured writer, voice and studio routes. It cannot access order history, checkout or downloads.
+
+The default cloud check and CI only request the OpenAI model list. A 403 explicitly identifying a missing `api.model.read` scope produces a warning because a restricted key may still allow generation. Other errors and missing models fail the check. A successful inventory does not verify billing, quotas or generation quality.
+
+To check actual generation on a private deployment, manually run `npm run check:cloud -- --generate` from `app/`. This replaces the inventory check with two billable synthetic requests to the configured chat and creative models. Each request allows at most 600 output tokens and the workflow makes no retries. The check saves only pass/fail flags. It uses no customer data and is disabled in CI and on public deployments.
 
 ## Customer launch
 

@@ -15,27 +15,47 @@ async function wrangler(...args){
   throw Error('Could not '+args[0]+' via Cloudflare Workflows'+(code?' (code '+code+')':'')+'. Check the deployed workflow and Wrangler permissions.')
  }
 }
-async function check(){
+export function reportResult(report,generate,log=console){
+ if(generate){
+  const chat=report?.generation?.chat===true,writer=report?.generation?.writer===true
+  log.log('OpenAI generation chat='+chat+' writer='+writer)
+  return chat&&writer
+ }
+ if(typeof report?.configured!=='boolean')throw Error('No model report received from Cloudflare.')
+ const {configured,httpStatus:status,chat,writer,voice,transcription,reason}=report
+ const http=Number.isInteger(status)?status:0
+ const models=[chat,writer,voice,transcription]
+ if(configured&&http===403&&reason==='model-read-denied'&&models.every(flag=>flag===undefined)){
+  log.warn('::warning::OpenAI model inventory unavailable. Missing api.model.read permission. Model access remains unverified.')
+  return true
+ }
+ if(['request-type','timeout','transport','invalid-response','region-denied','insufficient-permissions','forbidden'].includes(reason)){
+  log.log('OpenAI check failed: '+reason)
+ }
+ log.log('OpenAI configured='+configured+' status='+http+' chat='+(chat===true)+' writer='+(writer===true)+
+  ' voice='+(voice===true)+' transcription='+(transcription===true))
+ return configured&&http===200&&!reason&&models.every(flag=>flag===true)
+}
+async function check(args){
+ const generate=args.length===1&&args[0]==='--generate'
+ if(args.length&&!generate)throw Error('Usage: npm run check:cloud [-- --generate]')
+ if(generate&&(process.env.CI||process.env.GITHUB_ACTIONS))throw Error('Generation checks are manual only.')
  // Allow time for the new Workflow version to propagate on deployment.
  if(process.env.GITHUB_ACTIONS)await delay(10000)
- const {id}=await wrangler('trigger',workflow)
+ const {id}=await wrangler('trigger',workflow,...(generate?['{"generate":true}']:[]))
  if(typeof id!=='string'||!id)throw Error('Cloudflare did not return a workflow instance ID.')
- for(let i=0;i<12;i++){
+ for(let i=0;i<(generate?70:12);i++){
   await delay(2000)
   const instance=await wrangler('instances','describe',workflow,id)
   if(['queued','running','waiting','waitingForPause'].includes(instance.status))continue
   if(instance.status!=='complete')throw Error('The model check did not complete on Cloudflare.')
   const record=instance.output
   const report=typeof record==='string'?JSON.parse(record):record
-  if(typeof report?.configured!=='boolean')throw Error('No model report received from Cloudflare.')
-  const {configured,httpStatus:status,chat,writer,voice,transcription,reason}=report
-  const http=Number.isInteger(status)?status:0
-  if(['request-type','timeout','transport','invalid-response'].includes(reason))console.log('OpenAI check failed: '+reason)
-  console.log('OpenAI configured='+configured+' status='+http+' chat='+(chat===true)+' writer='+(writer===true)+
-   ' voice='+(voice===true)+' transcription='+(transcription===true))
-  if(http!==200||![chat,writer,voice,transcription].every(flag=>flag===true))process.exitCode=1
+  if(!reportResult(report,generate))process.exitCode=1
   return
  }
- throw Error('Timed out waiting for Cloudflare to check the model list.')
+ throw Error('Timed out waiting for Cloudflare to check the models.')
 }
-check().catch(error=>{console.error(error instanceof SyntaxError?'Invalid model check output.':error.message);process.exitCode=1})
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ check(process.argv.slice(2)).catch(error=>{console.error(error instanceof SyntaxError?'Invalid model check output.':error.message);process.exitCode=1})
+}
