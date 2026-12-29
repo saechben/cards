@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {exportJWK,generateKeyPair,SignJWT} from 'jose'
 import {services} from '../dev.mjs'
 import {accountFor,authConfigured,authRoute,clearExpiredSessions} from './auth.js'
+import worker from './cloudflare.js'
 
 const origin='https://postcard.example'
 const loginCookie='__Host-dearly-login',sessionCookie='__Host-dearly-session'
@@ -118,6 +119,58 @@ test('the callback binds state to the initiating browser and keeps redirects on 
  assert.equal(exchange.calls,0)
  const completed=await authRoute(request(callback,login),env)
  assert.equal(completed.headers.get('location'),origin+'/')
+})
+test('a late callback cannot erase the verifier for a newer Google sign-in',async t=>{
+ const {env,begin,exchange}=await setup(t)
+ const stale=await begin()
+ const {login,params}=await begin('/#account')
+ const late=await authRoute(request(stale.callback,login),env)
+ assert.equal(late.headers.get('location'),origin+'/#login-error')
+ assert.equal(late.headers.get('set-cookie'),null)
+ assert.equal(exchange.calls,0)
+ // Google returns the authorization code in the query, often alongside
+ // account, issuer and scope metadata. Preserve the code during the exchange.
+ const query=new URLSearchParams({state:params.get('state'),iss:'https://accounts.google.com',
+  code:'4/sample-code',scope:'openid email profile',authuser:'0',prompt:'consent'})
+ const completed=await authRoute(request('/auth/callback?'+query,login),env)
+ assert.equal(completed.headers.get('location'),origin+'/#account')
+ assert.equal(exchange.body.get('code'),'4/sample-code')
+})
+test('ambiguous callback fields or another issuer are rejected before contacting Google',async t=>{
+ const {env,begin,exchange}=await setup(t)
+ for(const extra of ['&state=duplicate','&code=duplicate','&iss=https://other.example','&iss=https://accounts.google.com&iss=https://other.example']){
+  const {callback,login}=await begin()
+  const result=await authRoute(request(callback+extra,login),env)
+  assert.equal(result.headers.get('location'),origin+'/#login-error')
+  assert.equal(cookie(result,sessionCookie),undefined)
+ }
+ assert.equal(exchange.calls,0)
+})
+test('the public callback restores an order and signing out from a stale tab leaves the current account alone',async t=>{
+ const {env,exchange}=await setup(t)
+ env.DEARLY_MODE='public'
+ const order='/#order/'+crypto.randomUUID()
+ const redirect=await worker.fetch(request('/auth/login?returnTo='+encodeURIComponent(order)),env,{})
+ const params=new URL(redirect.headers.get('location')).searchParams
+ exchange.nonce=params.get('nonce')
+ const login=cookie(redirect,loginCookie)
+ const callback='/auth/callback?code=example&state='+params.get('state')
+ const response=await worker.fetch(request(callback,login),env,{})
+ assert.equal(response.headers.get('location'),origin+order)
+ const session=cookie(response,sessionCookie)
+ const account=await accountFor(request('/api/config',session),env)
+ assert.ok(account)
+ const logout=scope=>{
+  const req=request('/auth/logout',session,'POST')
+  req.headers.set('X-Dearly-Account',scope)
+  return worker.fetch(req,env,{})
+ }
+ const rejected=await logout('a-previous-account')
+ assert.equal(rejected.status,401)
+ assert.equal(rejected.headers.get('set-cookie'),null)
+ assert.equal((await accountFor(request('/api/config',session),env)).id,account.id)
+ assert.equal((await logout(account.id)).status,200)
+ assert.equal(await accountFor(request('/api/config',session),env),null)
 })
 test('Google cancellation, provider errors or unverified identity never establish a session',async t=>{
  const {env,begin,exchange}=await setup(t)

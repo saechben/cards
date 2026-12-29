@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 import {base64url,createRemoteJWKSet,jwtVerify} from 'jose'
 
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
@@ -51,8 +52,8 @@ async function begin(env,url){
 }
 
 async function googleAccount(env,code,verifier,nonce){
- const response=await fetch('https://oauth2.googleapis.com/token',{
-  method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+ const response=await providerFetch('https://oauth2.googleapis.com/token',{
+  method:'POST',signal:AbortSignal.timeout(10000),
   headers:{'Content-Type':'application/x-www-form-urlencoded'},
   body:new URLSearchParams({code,code_verifier:verifier,grant_type:'authorization_code',
    client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:env.APP_ORIGIN+'/auth/callback'})
@@ -75,14 +76,19 @@ async function revoke(request,env){
 }
 
 async function complete(request,env,url){
- const verifier=readCookie(request,env,'login'),state=url.searchParams.get('state')
- if(!verifier||!opaque(state))return null
+ const params=url.searchParams
+ const verifier=readCookie(request,env,'login'),state=params.get('state')
+ if(!verifier||!opaque(state)||params.getAll('state').length!==1)return null
+ if(params.getAll('code').length>1||params.getAll('iss').length>1)return null
+ // Google may include the authorization server issuer in the callback.
+ // Verify it before exchanging the code, independently of ID token checks.
+ if(params.has('iss')&&params.get('iss')!=='https://accounts.google.com')return null
  // Atomic consumption ensures the login can only finish once, in the browser
  // that started it. D1 holds only the S256 challenge, never the PKCE verifier.
  const login=await sql(env,'DELETE FROM login_challenges WHERE state_hash=? AND challenge=? RETURNING nonce,return_to,expires',
   await digest(state),await digest(verifier)).first()
- const code=url.searchParams.get('code')
- if(!login||login.expires<=Date.now()||!code||code.length>4096||url.searchParams.has('error'))return null
+ const code=params.get('code')
+ if(!login||login.expires<=Date.now()||!code||code.length>4096||params.has('error'))return null
  const account=await googleAccount(env,code,verifier,login.nonce)
  if(!account)return null
  await revoke(request,env)
@@ -91,6 +97,7 @@ async function complete(request,env,url){
   await digest(session),account.id,account.email,account.name,Date.now()+sessionSeconds*1000).run()
  const response=redirect(env.APP_ORIGIN+returnPath(login.return_to))
  setCookie(response,env,'session',session,sessionSeconds)
+ setCookie(response,env,'login')
  return response
 }
 
@@ -111,7 +118,14 @@ export async function authRoute(request,env){
  if(path==='/auth/logout'){
   if(request.method!=='POST')return fail(405)
   if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
-  try{await revoke(request,env)}catch{return fail(503)}
+  try{
+   const scope=request.headers.get('X-Dearly-Account')
+   if(scope!==null){
+    const active=await accountFor(request,env)
+    if(active&&active.id!==scope)return fail(401)
+   }
+   await revoke(request,env)
+  }catch{return fail(503)}
   const response=Response.json({ok:true},{headers})
   setCookie(response,env,'login')
   setCookie(response,env,'session')
@@ -119,16 +133,16 @@ export async function authRoute(request,env){
  }
  if(!['/auth/login','/auth/callback'].includes(path))return fail(404)
  if(request.method!=='GET')return fail(405)
- let response
  try{
   if(path==='/auth/login')return await begin(env,url)
-  response=await complete(request,env,url)
+  const response=await complete(request,env,url)
+  if(response)return response
  }catch{
   // Never send provider errors, codes, claims or database details to the browser.
  }
- response??=redirect(env.APP_ORIGIN+'/#login-error')
- setCookie(response,env,'login')
- return response
+ // A stale or unrelated callback must not clear a newer login's verifier.
+ // Unused verifiers expire after ten minutes or are replaced on retry.
+ return redirect(env.APP_ORIGIN+'/#login-error')
 }
 
 export async function clearExpiredSessions(env){

@@ -1,0 +1,11 @@
+Sign in with Google is a Google brand feature. Google retains its rights to this artwork.
+The included google-sign-in.png is Google's unmodified, pre-approved Android and Web light pill button with text at 2× resolution. Its use is limited to identifying the Google sign-in action under Google's branding guidelines.
+
+Source
+https://developers.google.com/static/identity/images/signin-assets.zip
+
+Sign in with Google Branding Guidelines
+https://developers.google.com/identity/branding-guidelines
+
+Guidelines for Third Party Use of Google Brand Features
+https://about.google/intl/en/brand-resource-center/

@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 // The model is a story editor. Only the trusted reader builds the interactive document.
 const property={type:'string'}
 const shape=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties})
@@ -140,7 +141,7 @@ async function complete(env,instructions,input,schema,maxTokens,creative=false,p
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  let response
  try{
-  response=await fetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
+  response=await providerFetch(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
    method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(creative?100000:45000)})
  }catch{requirePlan(false,'The writer did not respond. Your draft is saved.',502)}
  requirePlan(response.ok,'The writer is unavailable. Please try again with your saved draft.',502)

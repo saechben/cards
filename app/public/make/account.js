@@ -11,6 +11,11 @@ export function loginURL(){
  const target=/^#(create\/(new|photos|chat|preview)|order\/[a-f0-9-]{36}|gallery|films)$/.test(route)?route:'#account'
  return '/auth/login?returnTo='+encodeURIComponent('/'+target)
 }
+// Official Google Identity light web pill, unmodified @2x PNG.
+// https://developers.google.com/identity/branding-guidelines
+export function googleSignIn(){
+ return '<a class="accountLogin" href="'+loginURL()+'"><img src="make/google-sign-in.png" width="180" height="40" alt="Sign in with Google"></a>'
+}
 export function accountControls(){
  if(!config?.public)return ''
  const label=config.account?'My cards':'Sign in'
@@ -54,7 +59,7 @@ function showAccount(failed=false){
    '<h2 id="accountHeading">'+(failed?'Let’s try <em>again.</em>':'Sign in to <em>Dear Memori.</em>')+'</h2>'+
    '<p>'+(failed?'Sign-in didn’t finish. Try your Google account again or return to Dear Memori.':
     'Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.')+'</p>'+
-   '<a class="accountLogin pill">Continue with Google <svg aria-hidden="true"><use href="#arrow"/></svg></a>')+
+   googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
   '<div class="accountFoot"><a href="#privacy">Privacy</a><a href="#terms">Terms</a>'+
   (owner?'<button type="button">Sign out</button>':'')+'</div>'
@@ -68,7 +73,7 @@ function showAccount(failed=false){
  if(owner){
   dialog.querySelector('.accountIdentity').textContent=owner.email||owner.name
   foot.querySelector('button').onclick=()=>signOut(dialog)
- }else dialog.querySelector('.accountLogin').href=loginURL()
+ }
  dialog.querySelector('.accountClose').onclick=()=>dialog.close()
  dialog.onclick=event=>{
   if(event.target.closest('a[href^="#"]'))dialog.close()
@@ -127,10 +132,8 @@ async function loadOrders(dialog){
   const response=await post('/api/orders')
   if(!dialog.open)return
   if(response.status===401){
-   list.textContent='Your session has ended. '
-   const login=document.createElement('a')
-   login.className='link';login.href=loginURL();login.textContent='Sign in again'
-   list.append(login);return
+   list.innerHTML='Your session has ended. '+googleSignIn()
+   return
   }
   if(!response.ok)throw Error()
   const {orders}=await response.json()

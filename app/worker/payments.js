@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 import {supportEmail} from './contact.js'
 
 // Fixed, server-priced product. Only Stripe or a private demo can release a link.
@@ -35,6 +36,7 @@ async function stripe(env,order,origin,verifiedEmail){
   check(order.created>Date.now()-23*3600000,410,'Checkout expired. Please start checkout again.')
   // Keep the original operational prefix so a retry uses the same key across rebrands.
   headers['Idempotency-Key']='dearly-'+await digest(JSON.stringify([order.owner,order.id,order.digest,order.created]))
+  headers['Content-Type']='application/x-www-form-urlencoded'
   body=new URLSearchParams({
    mode:'payment',client_reference_id:order.id,'payment_method_types[0]':'card',
    'adaptive_pricing[enabled]':'false',
@@ -57,7 +59,7 @@ async function stripe(env,order,origin,verifiedEmail){
  }
  const url='https://api.stripe.com/v1/checkout/sessions'+(order.checkout?'/'+encodeURIComponent(order.checkout):'')
  try{
-  const result=await fetch(url,{headers,method:body?'POST':'GET',body,signal:AbortSignal.timeout(12000),redirect:'error'})
+  const result=await providerFetch(url,{headers,method:body?'POST':'GET',body,signal:AbortSignal.timeout(12000)})
   if(result.ok)return await result.json()
  }catch{}
  check(false,502,'Stripe Checkout is unavailable. Your draft is saved. Please try again.')
@@ -81,10 +83,12 @@ async function reconcile(env,order,session){
  const hash=intent?await digest(intent):null
  // Only the first verified completion can set a token and start the 30 days.
  // A refund tombstone wins regardless of delivery order.
- await sql(env,`UPDATE creator_orders SET state='paid',token=?,expires=?,intent_digest=?
-   WHERE id=? AND checkout=? AND state='pending' AND expires>?
+ // The local checkout may have timed out while Stripe was retrying its webhook.
+ // A pending row still has its snapshot. A deleted or expired row must stay closed.
+ await sql(env,`UPDATE creator_orders SET state='paid',token=?,expires=?,intent_digest=?,purge_after=0
+   WHERE id=? AND checkout=? AND state='pending'
    AND NOT EXISTS(SELECT 1 FROM creator_refunds WHERE service=? AND intent_digest=?)`,
-  crypto.randomUUID(),Date.now()+30*day,hash,order.id,session.id,Date.now(),order.service,hash).run()
+  crypto.randomUUID(),Date.now()+30*day,hash,order.id,session.id,order.service,hash).run()
  const updated=await byId(env,order.id)
  if(updated?.state==='pending'&&hash){
   await sql(env,`UPDATE creator_orders SET state='refunded',expires=0 WHERE id=? AND checkout=? AND state='pending'
@@ -208,12 +212,42 @@ export async function removeOrder(env,owner,id){
  if(claimed)try{await erase(env,id,until)}catch{return json({deleted:true,cleanupPending:true})}
  return json({deleted:true})
 }
+
+async function purge(env,row,now,until){
+ // Live webhooks can arrive three days after payment. A failed checkout request
+ // can also be retried for 23h, then the resulting Stripe session lasts 24h.
+ // Keep unresolved snapshots off the site while confirming their final status.
+ if(row.state==='pending'&&row.checkout){
+  let session
+  if(row.service===service(env)){
+   try{session=await stripe(env,row)}catch{}
+  }
+  if(session){
+   // A storage failure while recording a known payment must never fall
+   // through to deletion, even after the Stripe retry window.
+   const updated=await reconcile(env,row,session)
+   if(!updated||updated.state==='paid')return
+   if(updated.state==='pending'&&row.created+5*day>now)return
+  }else if(row.created+5*day>now){
+   return
+  }
+ }
+ // Recheck the lease and expiry after the network round trip. A concurrent
+ // payment confirmation clears the lease and must keep the original snapshot.
+ const claimed=await sql(env,`UPDATE creator_orders SET token=NULL,title='',state='deleted'
+  WHERE id=? AND expires<=? AND purge_after=? RETURNING id`,row.id,now,until).first()
+ if(claimed)await erase(env,row.id,until)
+}
+
 export async function cleanup(env){
  const now=Date.now(),until=now+lease
- const {results}=await sql(env,`UPDATE creator_orders SET token=NULL,title='',state='deleted',purge_after=?
-  WHERE id IN (SELECT id FROM creator_orders WHERE expires<=? AND purge_after<=? ORDER BY expires LIMIT 12)
-  RETURNING id`,until,now,now).all()
- if(env.BUCKET)await Promise.allSettled(results.map(row=>erase(env,row.id,until)))
+ if(env.BUCKET){
+  const {results}=await sql(env,`UPDATE creator_orders SET purge_after=?
+   WHERE id IN (SELECT id FROM creator_orders WHERE expires<=? AND purge_after<=?
+     ORDER BY purge_after,expires LIMIT 12)
+   RETURNING id,state,service,checkout,created`,until,now,now).all()
+  await Promise.allSettled(results.map(row=>purge(env,row,now,until)))
+ }
  await sql(env,'DELETE FROM creator_refunds WHERE received<?',now-30*day).run()
  await sql(env,'DELETE FROM creator_budget WHERE touched<?',now-30*day).run()
 }

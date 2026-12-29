@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
 import {creative} from './creative.js'
@@ -97,7 +98,7 @@ async function transcribe(request,env,owner,url){
  await chargeAI(env,owner,'transcription')
  const form=new FormData()
  form.set('model','gpt-transcribe');form.set('file',blob,'voice.'+mime.slice(6))
- const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{
+ const response=await providerFetch('https://api.openai.com/v1/audio/transcriptions',{
   method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(45000)
  })
  check(response.ok,'Couldn’t transcribe that. You can try again or type.',502)

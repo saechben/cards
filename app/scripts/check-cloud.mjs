@@ -23,7 +23,7 @@ async function check(){
   const instance=await wrangler('instances','describe',workflow,id)
   if(['queued','running','waiting','waitingForPause'].includes(instance.status))continue
   if(instance.status!=='complete')throw Error('The model check did not complete on Cloudflare.')
-  const record=instance.output??instance.steps?.find(s=>s.name==='Model availability')?.output
+  const record=instance.steps?.find(s=>s.name==='Model availability')?.output??instance.output
   const report=typeof record==='string'?JSON.parse(record):record
   if(typeof report?.configured!=='boolean')throw Error('No model report received from Cloudflare.')
   const {configured,status,chat,writer,voice,transcription}=report

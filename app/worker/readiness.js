@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 import {engine} from './engine.js'
 
 // Keep the only persisted diagnostic small. Never return credentials, provider
@@ -6,8 +7,8 @@ export async function inspectModels(env){
  const active=engine.provider(env)
  if(active?.name!=='OpenAI')return {configured:false}
  try{
-  const r=await fetch('https://api.openai.com/v1/models',{
-   headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},signal:AbortSignal.timeout(10000),redirect:'error'
+  const r=await providerFetch('https://api.openai.com/v1/models',{
+   headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},signal:AbortSignal.timeout(10000)
   })
   if(!r.ok)return {configured:true,status:r.status}
   const ids=new Set((await r.json()).data.map(model=>model.id))

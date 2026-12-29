@@ -1,3 +1,4 @@
+import {providerFetch} from './provider-fetch.js'
 import {conversationRules} from './interview.js'
 // The server exchanges SDP only. Live audio flows directly between the browser
 // and OpenAI. The permanent credential is never sent to the browser.
@@ -23,7 +24,7 @@ Speak like a relaxed friend. If interrupted, listen. Call wait_for_user without 
  const body=new FormData()
  body.set('sdp',sdp);body.set('session',JSON.stringify(session))
  const failed=message=>Object.assign(Error(message),{status:502})
- const response=await fetch('https://api.openai.com/v1/realtime/calls',{
+ const response=await providerFetch('https://api.openai.com/v1/realtime/calls',{
   method:'POST',body,signal:AbortSignal.timeout(15000),
   headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'OpenAI-Safety-Identifier':safetyId}
  }).catch(()=>{throw failed('Couldn’t reach OpenAI Voice. Try again or keep writing.')})

@@ -1,5 +1,5 @@
-import {initAccount,accountControls,loginURL} from './account.js?v=18'
-import {agreement,gate,shopHome,policy} from './shop.js?v=19'
+import {initAccount,accountControls,googleSignIn} from './account.js?v=20'
+import {agreement,gate,shopHome,policy} from './shop.js?v=20'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=16'
 import {dictation} from './voice.js?v=17'
@@ -70,7 +70,7 @@ async function request(action,value,signal){
   if(saveTimer)save()
   stopVoice()
   const n=$('#mkStatus')
-  if(n){n.hidden=false;n.innerHTML='Please <a class="link" href="'+loginURL()+'">sign in again</a> to continue.'}
+  if(n){n.hidden=false;n.innerHTML='Your session has ended. '+googleSignIn()}
  }
  if(!res.ok)throw Object.assign(Error(info.error||'Please try again.'),{status:res.status})
  return info
@@ -388,7 +388,7 @@ async function route(){
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
    document.title='Dear Memori · Sign in'
-   return asPage(root==='order'?intro('Your <em>order.</em>','Sign in with the account you used at checkout.')+'<a class="pill" href="'+loginURL()+'">Continue with Google</a>':gate(config))
+   return asPage(root==='order'?intro('Your <em>order.</em>','Sign in with the account you used at checkout.')+googleSignIn():gate(config))
   }
   opened??=storage()
   await opened
@@ -417,7 +417,7 @@ async function locked(fn){
    if(data.step==='photos')draw(false)
    if(err.status===401&&config.public){
     const status=$('#mkStatus')
-    if(status){status.hidden=false;status.innerHTML='Please <a class="link" href="'+loginURL()+'">sign in again</a> to continue.'}
+    if(status){status.hidden=false;status.innerHTML='Your session has ended. '+googleSignIn()}
     return
    }
    note(err.message==='Failed to fetch'?'Connection lost. Please check the server and try again.':err.message);$('#mkStatus')?.scrollIntoView({block:'nearest'})

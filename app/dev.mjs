@@ -85,7 +85,7 @@ if(process.argv[1]?.endsWith('/dev.mjs')){
    const file=path.resolve('public','.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)))
    if(!file.startsWith(path.resolve('public')+'/'))throw Error()
    const data=await readFile(file)
-   const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.jpg':'image/jpeg','.webp':'image/webp','.mp4':'video/mp4'}
+   const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.mp4':'video/mp4'}
    res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.setHeader('Cache-Control','no-store')
    res.end(data)
   }catch{res.writeHead(404);res.end()}

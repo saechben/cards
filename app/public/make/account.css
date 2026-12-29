@@ -11,6 +11,9 @@
 .accountSheet .accountIdentity{margin:8px 0 20px;font-size:14px;overflow-wrap:anywhere}
 .accountSheet .accountAlert{color:var(--red);font-size:14px;margin:12px 0 0}
 .accountClose{position:absolute;top:8px;right:8px;width:44px;height:44px;font-size:28px}
+.accountLogin{display:inline-flex;align-items:center;min-height:44px;max-width:100%;border-radius:24px;vertical-align:middle}
+.accountLogin img{display:block;max-width:100%;height:auto}
+.accountLogin:hover{box-shadow:0 2px 6px #251f1f20}
 .accountSheet .pill{min-height:48px;height:auto;padding:12px 20px;font-size:15px;gap:12px}
 .accountOrders{border-block:1px solid var(--line);font-size:15px;line-height:1.55;color:#534d49;padding:18px 0;margin-bottom:24px}
 .accountOrders:has(.accountOrder){padding:0}

@@ -1,4 +1,4 @@
-import {loginURL} from './account.js?v=18'
+import {googleSignIn} from './account.js?v=20'
 
 const escapeText=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const amount=config=>'CHF '+(config.price/100).toFixed(2)
@@ -15,7 +15,7 @@ export function gate(config){
  if(config.service==='disabled')return '<section class="shopGate"><h1>New cards are <em>paused.</em></h1><p>You can still open existing cards or browse examples.</p><a class="pill" href="#gallery">Explore cards</a></section>'
  return '<section class="shopGate"><h1>Make a card <em>together.</em></h1>'+
  '<p>Sign in to add photos and tell your story by voice or text. Only you need an account. Whoever gets the link can open it with a tap.</p>'+
- '<a class="pill" href="'+loginURL()+'">Continue with Google <span aria-hidden="true">→</span></a>'+
+ googleSignIn()+
  '<p class="shopDetails">'+(config.service==='test'?'Test checkout · No charge':amount(config)+' · Pay once after preview')+'<br>Three edits, a 30-day link and a copy to keep.</p>'+
  '<div class="shopLinks"><a href="#privacy">Privacy</a><a href="#terms">Terms</a></div></section>'
 }
@@ -35,7 +35,7 @@ export function policy(page,config){
  const data='<h2>Signing in</h2><p>Google verifies your identity. We use your account identifier to find your orders and limit AI usage. Your name and email are kept in a server session for up to seven days. Signing out ends the current session. We use essential sign-in cookies.</p>'+
  '<h2>Your photos and interview</h2><p>This browser saves your draft, including photos and interview notes. Sign out on shared devices. To remove a draft, start a new card and delete it under Saved cards on this device. Clearing site data also clears drafts.</p>'+
  '<p>For AI writing and editing, we send OpenAI the conversation and photo dimensions. Voice interviews stream audio to OpenAI. If you opt in, OpenAI also receives small photo previews to help with framing. Hidden note and gift fields stay out of these requests. Avoid sharing sensitive details. We don’t save voice recordings.</p>'+
- '<h2>Checkout and storage</h2><p>At checkout we store the finished card and its photos with Cloudflare. Stripe receives your email and payment details. We don’t store payment card numbers. Unpaid checkouts expire within two days. The hosted card expires 30 days after payment. Expired records are queued for removal. We retain limited technical counters and refund references for about 30 days.</p>'+
+ '<h2>Checkout and storage</h2><p>At checkout we store the finished card and its photos with Cloudflare. Stripe receives your email and payment details. We don’t store payment card numbers. We close unpaid orders after 48 hours. If we can’t confirm the payment status, we may keep the card for up to five days from the start of checkout while we check again with Stripe. The card stays inaccessible until payment is confirmed. The hosted card expires 30 days after payment. Expired records are queued for removal. We retain limited technical counters and refund references for about 30 days.</p>'+
  '<h2>Sharing and control</h2><p>Anyone with a working link can view the card without signing in. Delete a hosted card from My cards to disable the link. Copies saved elsewhere remain available. Google, OpenAI, Cloudflare and Stripe may process data outside Switzerland under their own privacy policies. Contact us for access, correction, deletion or a report about a shared card.</p>'
  return '<article class="shopPolicy"><a href="#story">← Home</a><h1>'+(privacy?'Your <em>privacy.</em>':'Terms of <em>sale.</em>')+'</h1>'+
  (privacy?data:terms)+'<h2>Seller and contact</h2>'+seller+'<div class="shopLinks"><a href="#'+(privacy?'terms':'privacy')+'">'+(privacy?'Terms of sale':'Privacy')+'</a></div></article>'
