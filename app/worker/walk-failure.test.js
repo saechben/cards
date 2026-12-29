@@ -92,7 +92,7 @@ async function workshop(t,initial={},other){
   await host.click({target});await settle()
  }
  function type(field,value){
-  const target=select(field==='prompt'?'.messageLine textarea':'.composer textarea')
+  const target=select(field==='prompt'?'.messageLine textarea':field==='secret'?'#stampLine':'.composer textarea')
   Object.assign(target,{value,dataset:{field}})
   host.input({target})
  }
@@ -708,4 +708,56 @@ test('new card after preview opens an empty picker without confirming or overwri
  assert.doesNotMatch(host.innerHTML,/class="cardBuilding"|Apply change/)
  assert.deepEqual(saved().pages,card.pages)
  assert.notEqual(records.get('studio').id,id)
+})
+
+const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
+test('a stamp image alone keeps a draft and never enters the album or the interview',async t=>{
+ const {host,doc,state,saved,click,type}=await workshop(t)
+ let closed=false
+ install(t,'createImageBitmap',async()=>({width:2000,height:1000,close(){closed=true}}))
+ const make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(){}}),
+  toDataURL(type){
+   assert.equal(type,'image/jpeg')
+   assert.equal(this.width,720)
+   assert.equal(this.height,360)
+   return stampPhoto
+  }
+ }
+ host.change({target:{id:'stampFile',files:[{type:'image/png'}]}})
+ await settle()
+ assert.equal(closed,true)
+ assert.equal(saved().stampPhoto,stampPhoto)
+ assert.deepEqual(saved().photos,[])
+ assert.deepEqual(saved().ratios,[])
+ type('secret','Only on the stamp')
+ const requests=[]
+ state.respond=payload=>{requests.push(payload);return Response.json(card)}
+ await click('begin');type('prompt','For Mia');await click('finish')
+ assert.equal(requests.length,1)
+ assert.deepEqual(requests[0].ratios,[])
+ assert.ok(!JSON.stringify(requests).includes(stampPhoto))
+ assert.ok(!JSON.stringify(requests).includes('Only on the stamp'))
+ assert.equal(saved().stampPhoto,stampPhoto)
+ assert.equal(saved().pages[1].egg,'Only on the stamp')
+})
+
+test('card edits preserve the stamp privately and removing it does not use a change',async t=>{
+ const initial={...card,stampPhoto,secret:'Surprise!',pages:[card.pages[0],{...card.pages[1],egg:'Surprise!'}]}
+ const {state,click,type,saved,navigate}=await photoWorkshop(t,initial)
+ let edit
+ state.respond=payload=>{edit=payload;return Response.json({...card,remaining:2})}
+ type('change','Make the photo bigger');await click('send')
+ assert.deepEqual(edit.previews,[small])
+ assert.ok(!JSON.stringify(edit).includes(stampPhoto))
+ assert.ok(!JSON.stringify(edit).includes('Surprise!'))
+ assert.equal(saved().stampPhoto,stampPhoto)
+ assert.equal(saved().pages[1].egg,'Surprise!')
+ await navigate('#create/preview')
+ await click('stampRemove')
+ assert.equal(saved().stampPhoto,undefined)
+ assert.equal(saved().pages[1].egg,'Surprise!')
+ assert.equal(saved().remaining,2)
+ assert.deepEqual(state.requests,['/api/studio'])
 })

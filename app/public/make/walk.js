@@ -1,14 +1,15 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
-import {agreement,gate,shopHome,policy} from './shop.js?v=24'
+import {agreement,gate,shopHome,policy} from './shop.js?v=25'
 import {readReply,report,reportStartup} from './recovery.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=19'
 import {building} from './building.js?v=1'
 import {dictation} from './voice.js?v=18'
-import {mountKeepsake,standalone} from './card.js?v=20'
+import {mountKeepsake,standalone} from './card.js?v=21'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
-import {activeLink,sharePanel,share} from './sharing.js?v=1'
+import {validStampPhoto} from './shared.js?v=2'
+import {activeLink,sharePanel,share} from './sharing.js?v=2'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -26,7 +27,7 @@ const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
 const stepTitles={photos:t('Photos','Fotos'),chat:'Interview',preview:t('Preview','Vorschau')}
-const pageCard=()=>({design:data.design,artwork:data.artwork,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
+const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -67,6 +68,7 @@ function restore(saved){
   const oldProof=localTitle&&!saved.sign&&!reverse.title&&saved.pages.slice(2).every(p=>!p.title&&!p.text&&!p.captions?.some(Boolean))
   draft.layoutOnly=!!(copied||oldProof)
  }
+ if(!validStampPhoto(draft.stampPhoto))delete draft.stampPhoto
  delete draft.messages
  delete draft.sharePreviews
  return draft
@@ -94,7 +96,7 @@ async function request(action,value,signal){
  }
 }
 const savedCards=new Map()
-const meaningful=d=>d.template||d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.gift
+const meaningful=d=>d.template||d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.stampPhoto||d.gift
 const readDraft=key=>new Promise((resolve,reject)=>{
  const req=db.transaction('local').objectStore('local').get(key)
  req.onsuccess=()=>resolve(req.result)
@@ -295,6 +297,19 @@ function composer(){
  btn('send',t('Apply change','Änderung übernehmen')+arrow,'pill',!data.change.trim())+'</div></div>'+
  '<small id="voiceInfo" role="status">'+speakingNotice()+t(' Review before sending.',' Vor dem Senden bitte prüfen.')+'</small>'
 }
+function stampFields(){
+ const photo=data.stampPhoto
+ const caption=data.step==='preview'?data.pages[1]?.egg||'':data.secret
+ return '<div class="stampFields">'+
+  '<div class="stampHead"><label for="stampLine">'+t('Under the stamp','Unter der Briefmarke')+'</label>'+
+  btn('stampPick',photo?t('Replace image','Bild ersetzen'):t('+ Hide an image','+ Bild verstecken'),'link')+'</div>'+
+  '<input type="file" id="stampFile" accept="image/jpeg,image/png,image/webp,image/avif" hidden>'+
+  '<div class="stampLine">'+(photo?'<img alt="'+t('Hidden picture','Verstecktes Bild')+'" src="'+h(photo)+'">':'')+
+  '<input id="stampLine" data-field="secret" maxlength="190" value="'+h(caption)+'" placeholder="'+
+  (photo?t('Punchline (optional)','Dein Spruch (optional)'):t('A little P.S.','Ein kleines PS'))+'"></div>'+
+  '<div class="stampActions">'+(photo?btn('stampRemove',t('Remove image','Bild entfernen'),'link'):'')+
+  (data.step==='preview'?btn('stampTry',t('Try it','Ausprobieren'),'link',!photo&&!caption.trim()):'')+'</div></div>'
+}
 function interviewEntry(){
  if(!config.realtime)data.channel='write'
  if(!config.ai){
@@ -320,8 +335,8 @@ function interviewEntry(){
  limitNotice()+'<div class="methods" role="group" aria-label="'+t('Interview mode','Art des Interviews')+'">'+(config.realtime?mode('talk',wave,t('Talk','Sprechen'),talk):'')+mode('write',pen,t('Write','Schreiben'),t('Chat by text','Im Chat'))+'</div>'+
  btn('begin',(data.turns.length?t('Resume interview','Interview fortsetzen'):t('Start interview','Interview starten'))+arrow,'pill begin')+
  (data.channel==='talk'?'<small class="notice">'+voiceNotice+'</small>':'')+
- '<details class="extras" '+(data.secret||data.gift?'open':'')+'><summary>'+t('Add a hidden note or gift','Geheime Nachricht oder Geschenk hinzufügen')+'</summary>'+
- '<label>'+t('Under the stamp','Unter der Briefmarke')+'<input data-field="secret" maxlength="190" value="'+h(data.secret)+'" placeholder="'+t('A little P.S.','Ein kleines PS')+'"></label>'+
+ '<details class="extras" '+(data.secret||data.gift||data.stampPhoto?'open':'')+'><summary>'+t('Hide an image, note or gift','Bild, Nachricht oder Geschenk verstecken')+'</summary>'+
+ stampFields()+
  '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label></details></section>'
 }
 function interviewBar(talk){
@@ -377,6 +392,7 @@ function preview(){
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,t('Restore full photo ','Ganzes Foto zeigen · ')+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
+ '<details class="extras stampEditor"><summary>'+t('Stamp surprise','Überraschung unter der Briefmarke')+'</summary>'+stampFields()+'</details>'+
  checkoutPanel()+feedbackPanel(data.feedbackSent)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
@@ -400,18 +416,50 @@ function draw(scroll=true,openAt){
  if(log){resizeReply($('.messageLine textarea'));latestQuestion()}
  if(scroll)scrollTo(0,0)
 }
-async function decodePhoto(file){
+async function decodePhoto(file,{limit=1200,maxLength=Infinity}={}){
  if(!file.type.startsWith('image/')||file.type==='image/svg+xml')return null
  const img=await createImageBitmap(file)
  try{
-  const scale=Math.min(1,1200/Math.max(img.width,img.height)),canvas=document.createElement('canvas')
+  const scale=Math.min(1,limit/Math.max(img.width,img.height)),canvas=document.createElement('canvas')
   canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
   const ctx=canvas.getContext('2d')
   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height)
-  const src=canvas.toDataURL('image/jpeg',.82)
+  let src=canvas.toDataURL('image/jpeg',.82)
+  if(src.length>maxLength)src=canvas.toDataURL('image/jpeg',.62)
   if(!src.startsWith('data:image/jpeg;base64,'))return null
   return {src,ratio:Number((canvas.width/canvas.height).toFixed(3))}
  }finally{img.close()}
+}
+// A private picture is never an album photo. Only the local preview and
+// the approved delivery receive it. A published link keeps its snapshot.
+function updateStamp(){
+ data.order=''
+ if(data.step!=='preview'||!data.pages[1])return
+ if(data.shared&&!data.shared.changed){
+  data.shared.changed=true
+  const panel=$('.shareCard')
+  if(panel)panel.outerHTML=sharePanel(data.shared)
+ }
+ const test=$('[data-act=stampTry]')
+ if(test)test.disabled=!data.stampPhoto&&!data.pages[1].egg
+ const mock=$('#mock')
+ if(mock)mountKeepsake(mock,pageCard(),1,false,true)
+}
+async function setStampPhoto(file){
+ const draft=data,seq=epoch
+ if(file){
+  const image=await decodePhoto(file,{limit:720,maxLength:400000}).catch(()=>null)
+  if(!validStampPhoto(image?.src))throw Error(t('Choose a smaller JPEG, PNG, WebP or AVIF image.','Wähle ein kleineres Bild als JPEG, PNG, WebP oder AVIF.'))
+  draft.stampPhoto=image.src
+ }else delete draft.stampPhoto
+ if(data!==draft)return
+ updateStamp()
+ if(seq===epoch){
+  const panel=$('.stampFields')
+  if(panel)panel.outerHTML=stampFields()
+  $('[data-act=stampPick]')?.focus({preventScroll:true})
+ }
+ await save()
 }
 async function addPhotos(files){
  importing=importBatch(files)
@@ -903,9 +951,12 @@ async function act(action){
   if(recording||writing||sharing)return
   if(k==='create'&&!valid())throw Error(t('Finish the card before creating a link.','Vervollständige die Karte, bevor du den Link erstellst.'))
   const panel=$('.shareCard')
+  const caption=$('#stampLine')
+  if(caption)caption.readOnly=true
   sharing=share(k,data,approvedCard,config.account?.scope,save)
   try{await sharing}finally{
    sharing=null
+   if(caption)caption.readOnly=false
    if(storageFailed)$('#mkStorage')?.scrollIntoView({block:'nearest'})
    if(panel?.isConnected){
     const status=panel.querySelector('[role=status]')
@@ -969,6 +1020,16 @@ async function act(action){
  if(a==='step'&&k==='photos'&&live){afterVoice='photos';live.finish();return}
  if(a==='step')return move(k)
  if(a==='story')return move('chat')
+ if(a==='stampPick')return $('#stampFile').click()
+ if(a==='stampRemove')return setStampPhoto()
+ if(a==='stampTry'&&data.step==='preview'){
+  const mock=$('#mock')
+  mountKeepsake(mock,pageCard(),1,false,true)
+  mock.scrollIntoView({block:'nearest'})
+  const stamp=mock.querySelector('button.imprint')
+  stamp?.focus({preventScroll:true});stamp?.click()
+  return
+ }
  if(a==='files')return $('#mkFiles').click()
  if(a==='removePhoto'){
   data.photos.splice(i,1);data.ratios.splice(i,1)
@@ -1049,6 +1110,12 @@ host.addEventListener('input',e=>{
  if(!['change','prompt','secret','gift'].includes(field))return
  if($('#mkStatus [data-act]'))note('')
  data[field]=e.target.value
+ if(field==='secret'&&data.step==='preview'&&data.pages[1]){
+  const note=data.secret.trim()
+  if(note)data.pages[1].egg=note
+  else delete data.pages[1].egg
+  updateStamp()
+ }
  if(field==='prompt'){resizeReply(e.target);latestQuestion()}
  if(field==='prompt'||field==='change')$('[data-act=send]').disabled=recording||!data[field].trim()
  clearTimeout(saveTimer);saveTimer=setTimeout(save,250)
@@ -1060,6 +1127,14 @@ host.addEventListener('keydown',e=>{
 })
 host.addEventListener('change',e=>{
  if(e.target.id==='acceptTerms')$('[data-act=checkout]').disabled=!e.target.checked||config.service==='disabled'
+ if(e.target.id==='stampFile'&&e.target.files?.length){
+  const file=e.target.files[0]
+  e.target.value=''
+  locked(async()=>{
+   importing=setStampPhoto(file)
+   try{await importing}finally{importing=null}
+  })
+ }
  if(e.target.id==='mkFiles')locked(()=>addPhotos(e.target.files))
 })
 addEventListener('pagehide',stopVoice)

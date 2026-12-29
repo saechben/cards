@@ -80,16 +80,48 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  const still=()=>card.motion==='still'||matchMedia('(prefers-reduced-motion: reduce)').matches
  prev.textContent=t('Back','Zurück')
  let i=start,opened=false
+ function openStamp(imprint,src,note){
+  const popup=el('dialog','stampReveal'),print=el('figure','stampPrint')
+  const photo=el('img','stampImage'),back=el('button','stampBack',t('Back to card','Zurück zur Karte'))
+  popup.setAttribute('aria-label',t('Under the stamp','Unter der Briefmarke'))
+  photo.alt=t('Hidden photo','Verstecktes Foto')
+  photo.src=src
+  print.append(photo)
+  if(note)print.append(el('figcaption','stampCaption',note))
+  back.type='button';back.autofocus=true
+  back.onclick=()=>popup.close()
+  popup.onclick=e=>{if(e.target===popup)popup.close()}
+  popup.onkeydown=e=>e.stopPropagation()
+  popup.onclose=()=>{popup.remove();imprint.focus({preventScroll:true})}
+  popup.append(print,back);root.append(popup);popup.showModal()
+  if(still()||!popup.animate)return
+  // The stamp sits on the right of a much wider postmark. Lift the
+  // print out of the stamp itself, wherever the card sits on screen.
+  const mark=imprint.getBoundingClientRect(),box=popup.getBoundingClientRect()
+  const x=mark.left+.78*mark.width-box.left-box.width/2
+  const y=mark.top+.5*mark.height-box.top-box.height/2
+  popup.animate([
+   {transform:'translate('+x+'px,'+y+'px) rotate(8deg) scale(.14)',opacity:0},
+   {transform:'translate(0,0) rotate(-2deg) scale(1.025)',opacity:1,offset:.77},
+   {transform:'none',opacity:1}
+  ],{duration:420,easing:'cubic-bezier(.2,.72,.24,1)'})
+ }
  function address(face,note){
   const row=el('div','postalAddress')
   const name=el('span','addressee',t('To ','An ')+card.name)
-  const imprint=el(note?'button':'div','imprint')
-  if(!note)imprint.setAttribute('aria-hidden','true')
+  const photo=typeof card.stampPhoto==='string'&&card.stampPhoto.length<=400000&&card.stampPhoto.startsWith('data:image/jpeg;base64,/9j/')?card.stampPhoto:null
+  const imprint=el(photo||note?'button':'div','imprint')
+  if(!photo&&!note)imprint.setAttribute('aria-hidden','true')
   // Only static drawing commands go into the stamp. Names and notes use textContent.
   imprint.innerHTML='<svg viewBox="0 0 170 82" aria-hidden="true"><g transform="rotate(6 133 40)"><path fill="currentColor" stroke="currentColor" stroke-width="4" stroke-dasharray="3 3" d="M104 6h58v69h-58z"/><g stroke="var(--paper)" stroke-width="1" fill="none"><path d="M108 10h50v61h-50zM119 17h28m-28 47h28m-21-3h14m-14-41h14"/></g></g><g stroke="var(--dark)" fill="none" stroke-width="1.25" opacity=".76" transform="rotate(-10 80 38)"><circle cx="86" cy="43" r="25"/><circle cx="86" cy="43" r="21" stroke-dasharray="1 2"/><path d="M1 34q12 6 30 0t31 0M1 41q12 6 30 0t30 0M1 48q12 6 30 0t31 0M1 55q12 6 30 0t33 0M66 36h40M66 50h40M78 44l4-1 4-5 3 5 5 1-5 1-3 4-4-4z"/></g></svg>'
   imprint.append(sketch(artwork)||monogram('stampType'))
   row.append(name,imprint);face.append(row)
-  if(note){
+  if(photo){
+   imprint.type='button'
+   imprint.setAttribute('aria-label',t('Look under the stamp','Unter die Briefmarke schauen'))
+   imprint.setAttribute('aria-haspopup','dialog')
+   imprint.onclick=()=>openStamp(imprint,photo,note)
+  }else if(note){
    const ps=el('div','postscript',note)
    ps.hidden=true;face.append(ps)
    imprint.setAttribute('aria-label',t('Hidden note','Geheime Notiz'))

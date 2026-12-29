@@ -3,6 +3,7 @@ import {service} from './payments.js'
 import {supportEmail} from './contact.js'
 import {normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
+import {validStampPhoto} from '../public/make/shared.js'
 
 export const storefront=env=>['public','walkthrough'].includes(env.DEARLY_MODE)
 export function merchant(env){
@@ -37,6 +38,7 @@ export function snapshot(card){
  const style=normalizeTemplate(card)
  if(style)result.design=style.design
  if(inkDrawing(card.artwork))result.artwork=card.artwork
+ if(card.stationery==='postcard-v1'&&validStampPhoto(card.stampPhoto))result.stampPhoto=card.stampPhoto
  result.pages=card.pages.map(page=>take(page,['type','title','text','action','egg','surprise','pics','html','effect','turn','captions']))
  return result
 }

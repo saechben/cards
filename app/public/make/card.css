@@ -130,6 +130,31 @@
 .postal .longAddress:before{display:none}
 .postal button.imprint{padding:0;cursor:pointer}
 .postal button.imprint:hover,.postal button.imprint:focus-visible{transform:rotate(3deg) scale(1.05)}
+.postal .imprint[aria-haspopup=dialog]:after{
+ content:'✦';position:absolute;right:-5%;top:-9%;color:var(--gold);
+ font:clamp(16px,4cqw,26px)/1 Georgia,serif;text-shadow:0 0 3px var(--paper)
+}
+@media(prefers-reduced-motion:no-preference){
+ .postal:not(.still) .imprint[aria-haspopup=dialog]:after{animation:stampGlint 1.4s 1s 2}
+ @keyframes stampGlint{35%{transform:scale(.6) rotate(-12deg)}65%{transform:scale(1.26) rotate(12deg)}}
+}
+.keepsake .stampReveal{
+ position:fixed;inset:0;width:min(94vw,420px);max-height:96dvh;margin:auto;
+ border:0;border-radius:0;padding:16px;background:none;color:var(--dark);text-align:center;overscroll-behavior:contain
+}
+.stampReveal::backdrop{background:#17100ed6}
+.stampPrint{
+ position:relative;margin:0;padding:12px 12px 22px;max-height:calc(96dvh - 100px);overflow:auto;
+ background:var(--grain),#fffefa;box-shadow:0 4px 12px #100b0944;transform:rotate(-1.5deg)
+}
+.stampPrint:before{
+ content:'';position:absolute;top:2px;left:35%;width:30%;height:20px;transform:rotate(3deg);
+ background:color-mix(in srgb,var(--stock) 70%,transparent);pointer-events:none
+}
+.stampImage{display:block;width:100%;aspect-ratio:auto 1;max-height:min(53dvh,460px);object-fit:contain}
+.stampCaption{font:clamp(23px,6.8vw,31px)/1.07 Hand,cursive;margin:14px 5px 0;white-space:pre-wrap;overflow-wrap:anywhere;text-wrap:balance}
+.stampReveal .stampBack{display:block;margin:18px auto 0;padding:12px 22px;min-height:44px;background:var(--paper);border-radius:40px;font:700 15px DM,sans-serif}
+.stampReveal .stampBack:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
 .postal .postscript{color:var(--accent);font:6cqw/1.15 Hand,cursive;text-align:left;white-space:pre-wrap}
 .postal .sender{color:var(--accent);font-size:7cqw;text-align:left}
 .postal .composition .printPhoto{position:relative;background:#fffefa;padding:1.55cqw 1.55cqw 4cqw;box-shadow:0 .25cqw .4cqw #41281326,0 1.1cqw 2.8cqw #41281330}

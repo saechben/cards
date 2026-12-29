@@ -22,7 +22,7 @@ Try the [two pivots in David DeSandro’s demo](https://3dtransforms.desandro.co
 
 ## Seven Easter eggs to keep in reserve
 
-Use these as prompts for a conversation. Today’s editor supports a hidden text note. These richer photo and object interactions are ideas for later. Ask before including anything embarrassing. Keep the actual gift accessible without finding a secret.
+Use these as prompts for a conversation. The stamp on the reverse can hide a note, one sender-supplied image, or both. Keep the punchline in the sender’s words. Other objects and triggers are ideas for later. Ask before including anything embarrassing. Keep the actual gift accessible without finding a secret.
 
 | Format | Trigger | Payoff | Leave it out if… |
 | --- | --- | --- | --- |

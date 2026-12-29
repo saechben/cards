@@ -46,8 +46,8 @@ export async function reader(request,env){
   return new Response(`<!doctype html><html lang="${lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>${lang==='de'?'Eine Karte für dich':'A card for you'} · Dear Memori</title>
-<link rel="stylesheet" href="/make/card.css?v=18"><link rel="stylesheet" href="/make/receive.css?v=1">
-<script type="module" src="/make/receive.js?v=1"></script></head>
+<link rel="stylesheet" href="/make/card.css?v=19"><link rel="stylesheet" href="/make/receive.css?v=1">
+<script type="module" src="/make/receive.js?v=2"></script></head>
 <body><main><p role="status">${lang==='de'?'Deine Karte wird geladen …':'Getting your card…'}</p></main></body></html>`,
    {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}})
  }

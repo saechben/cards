@@ -5,13 +5,17 @@ import {standalone} from '../public/make/card.js'
 
 // Exercise the actual offline script, which has no imports or browser globals
 // beyond the DOM. A static text assertion would miss a misplaced dependency.
-function readCard(design,artwork,reverse,{name='Nina',front}={}){
+function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,language='de'}={}){
  function element(tag){
   const node={tag,className:'',children:[],dataset:{},style:{setProperty(key,value){this[key]=value}},
    setAttribute(key,value){this[key==='class'?'className':key]=value},
    replaceChildren(...items){this.children=items},
    prepend(...items){this.children.unshift(...items)},
-   append(...items){this.children.push(...items)},
+   append(...items){this.children.push(...items);for(const n of items)n.parent=this},
+   remove(){this.parent.children=this.parent.children.filter(n=>n!==this)},
+   showModal(){this.open=true},
+   close(){this.open=false;this.onclose()},
+   focus(){this.focused=true},
    get lastElementChild(){return this.children.at(-1)},
    get firstElementChild(){return this.children[0]},
    querySelectorAll(selector){
@@ -36,7 +40,7 @@ function readCard(design,artwork,reverse,{name='Nina',front}={}){
   {type:'album',html:'{{1}}{{2}}',pics:[1,2],captions:['Dawn','Dusk']},
   {type:'end',html:'{{text}}',text:'Bis bald',pics:[],effect:'none'}
  ]
- const delivery={name,language:'de',stationery:'postcard-v1',design,artwork,pages,photos:['a','b','c']}
+ const delivery={name,language,stationery:'postcard-v1',design,artwork,pages,stampPhoto,photos:['a','b','c']}
  const html=standalone(delivery,[],'','')
  runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,matchMedia:()=>({matches:true})})
  return host
@@ -100,6 +104,47 @@ test('without a cover photo, the panel uses the actual illustration ahead of the
  assert.equal(host.querySelector('.inkPanel').firstElementChild.firstElementChild.d,artwork)
  assert.equal(host.querySelector('.headpiece'),undefined)
  assert.equal(host.querySelector('.printPhoto'),undefined)
+})
+
+test('the offline stamp opens a private print with an optional caption and returns to the letter',async()=>{
+ const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
+ for(const [language,egg,label] of [['de','<b>Nur für dich</b>','Zurück zur Karte'],['en','','Back to card']]){
+  const reverse={type:'note',html:'{{text}}',text:'Hi',effect:'none',pics:[],egg}
+  const host=readCard(undefined,'',reverse,{stampPhoto,language})
+  const next=host.querySelector('.advance')
+  await next.onclick();next.onclick()
+  const stamp=host.querySelector('.imprint')
+  assert.equal(stamp.tag,'button')
+  assert.equal(stamp['aria-haspopup'],'dialog')
+  assert.equal(host.querySelector('.postscript'),undefined)
+  assert.equal(host.querySelector('.stampImage'),undefined)
+  for(let turn=0;turn<2;turn++){
+   stamp.onclick()
+   const popup=host.querySelector('.stampReveal')
+   assert.equal(popup.open,true)
+   assert.equal(popup.querySelector('.stampImage').src,stampPhoto)
+   assert.equal(popup.querySelector('.stampCaption')?.textContent,egg||undefined)
+   const back=popup.querySelector('.stampBack')
+   assert.equal(back.textContent,label)
+   if(turn===0)back.onclick()
+   else popup.close()
+   assert.equal(host.querySelector('.stampReveal'),undefined)
+   assert.equal(host.querySelector('.imprint'),stamp)
+   assert.equal(stamp.focused,true)
+  }
+ }
+})
+
+test('empty stamps and remote or oversized pictures have no photo trigger',async()=>{
+ for(const stampPhoto of [undefined,'https://example.test/hidden.jpg','data:image/jpeg;base64,/9j/'+'A'.repeat(400000)]){
+  const host=readCard(undefined,'',undefined,{stampPhoto})
+  const next=host.querySelector('.advance')
+  await next.onclick();next.onclick()
+  const stamp=host.querySelector('.imprint')
+  assert.equal(stamp.tag,'div')
+  assert.equal(stamp['aria-hidden'],'true')
+  assert.equal(stamp['aria-haspopup'],undefined)
+ }
 })
 
 test('legacy cards retain their original cover and unsupported artwork never becomes a path',async()=>{

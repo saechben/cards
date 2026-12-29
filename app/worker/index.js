@@ -12,6 +12,7 @@ import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
 import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
+import {validStampPhoto} from '../public/make/shared.js'
 import {manageShare} from './shares.js'
 import {saveFeedback} from './feedback.js'
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
@@ -37,6 +38,7 @@ function validate(c){
  check(c.lettering===undefined||['hand','serif','sans'].includes(c.lettering))
  check(c.signOnLetter===undefined||typeof c.signOnLetter==='boolean')
  check(c.stationery===undefined||c.stationery==='postcard-v1')
+ if(c.stampPhoto!==undefined)check(c.stationery==='postcard-v1'&&validStampPhoto(c.stampPhoto))
  check(c.design===undefined||normalizeTemplate(c))
  check(c.artwork===undefined||c.artwork===inkDrawing(c.artwork))
  check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))

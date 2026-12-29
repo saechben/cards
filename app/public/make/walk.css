@@ -284,3 +284,16 @@ html[lang=de] .workshop h1{text-wrap:balance}
 .shareCard .link{font-size:14px;min-height:36px}
 .shareActions .pill,.shareActions .minor{padding:0 20px;flex:1 0 auto;min-height:48px;height:auto}
 .shareActions .link{margin:auto;display:inline-flex;align-items:center}
+
+/* The optional photo stays beside the note under the stamp, outside the album. */
+.stampFields{margin-top:12px}
+.stampHead,.stampLine,.stampActions{display:flex;align-items:center;gap:6px 12px}
+.stampHead,.stampActions{justify-content:space-between;flex-wrap:wrap}
+.stampFields .stampHead label{margin:0;font-size:15px}
+.stampFields .link{min-height:40px;font-size:14px}
+.stampFields input[hidden]{display:none}
+.stampFields .stampLine input{flex:1;min-width:0;margin:0}
+.stampLine img{width:62px;height:66px;object-fit:contain;background:white;padding:4px 4px 9px;box-shadow:0 2px 6px #352a1b33;transform:rotate(-4deg)}
+.stampActions [data-act=stampTry]{margin-left:auto;color:var(--red)}
+.review .stampEditor summary{margin:0;min-height:32px;line-height:32px}
+.review .stampEditor{margin:16px 0}

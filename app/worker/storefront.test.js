@@ -157,13 +157,30 @@ test('only active, paid cards from the current payment environment are available
  assert.ok(!JSON.stringify(orders).includes(token))
 })
 
+test('checkout rejects a malformed or remote stamp before saving the card or contacting Stripe',async t=>{
+ const {env,post,signIn}=await setup()
+ const sender=await signIn('author')
+ const provider=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ for(const stampPhoto of ['https://example.test/a.jpg','data:image/png;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==',
+  'data:image/jpeg;base64,/9j/AAAA','data:image/jpeg;base64,/9j/'+'A'.repeat(400000)+'AAAA/9k=',null,[]]){
+  const id=uuid()
+  const result=await post('checkout',{id,expected:'test',acceptTerms:true,card:{...card,stationery:'postcard-v1',stampPhoto}},sender)
+  assert.equal(result.status,400)
+  assert.equal(await env.BUCKET.get('cards/'+id),null)
+ }
+ assert.equal(provider.mock.callCount(),0)
+})
+
 test('test checkout, Stripe return and delivery stay scoped to the sender until shared or deleted',async t=>{
  const {env,signIn,post}=await setup()
  const sender=await signIn('lou'),other=await signIn('sam'),id=uuid()
  const session={id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',status:'open',payment_status:'unpaid',
   amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
  const stripe=t.mock.method(globalThis,'fetch',async()=>Response.json(session))
- const checkout={id,expected:'test',email:'ignored@example.test',card:{...card,interview:'private',pages:card.pages.map(p=>({...p,transcript:'private'}))}}
+ // A single red pixel, independent of the visible photo set.
+ const stampPhoto='data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCfAEKK/9k='
+ const delivery={...card,stationery:'postcard-v1',stampPhoto}
+ const checkout={id,expected:'test',email:'ignored@example.test',card:{...delivery,interview:'private',pages:card.pages.map(p=>({...p,transcript:'private'}))}}
  assert.equal((await post('checkout',checkout,sender)).status,422)
  assert.equal(stripe.mock.callCount(),0)
  assert.equal(await env.BUCKET.get('cards/'+id),null)
@@ -173,6 +190,7 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  assert.equal(url,'https://api.stripe.com/v1/checkout/sessions')
  assert.equal(body.get('success_url'),origin+'/#order/'+id)
  assert.equal(body.get('customer_email'),'lou@example.test')
+ assert.ok(![...body.values()].some(value=>value.includes(stampPhoto)))
  assert.equal(body.get('payment_intent_data[receipt_email]'),'lou@example.test')
  const order=async()=>(await post('order',{id},sender)).json()
  const history=async person=>(await (await post('orders',{},person)).json()).orders
@@ -191,9 +209,10 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  assert.equal(entry.title,card.title)
  assert.equal(entry.state,'paid')
  assert.ok(!Object.hasOwn(entry,'token'))
+ assert.ok(!Object.hasOwn(entry,'stampPhoto'))
  assert.deepEqual(await history(other),[])
  for(const path of ['order','delete'])assert.equal((await post(path,{id},other)).status,404)
- assert.deepEqual(await (await post('open',{token:paid.token})).json(),card)
+ assert.deepEqual(await (await post('open',{token:paid.token})).json(),delivery)
  assert.equal((await post('delete',{id},sender)).status,200)
  assert.equal((await post('open',{token:paid.token})).status,404)
  assert.equal(await env.BUCKET.get('cards/'+id),null)

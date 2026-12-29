@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {services} from '../dev.mjs'
-import {sealCard,parseLink,unsealCard} from '../public/make/shared.js'
+import {sealCard,parseLink,unsealCard,validStampPhoto} from '../public/make/shared.js'
+import {templateFor} from './templates.js'
 import {reserve} from './budget.js'
 import edge from './cloudflare.js'
 
@@ -112,17 +113,18 @@ test('a guest can send a finished card without the interview, unused photos or t
  const sender=await guest(),draft=crypto.randomUUID()
  await reserve(env,sender['X-Dearly-Account'],draft,'composed',1)
  const photo='data:image/jpeg;base64,/9j/QQ=='
+ const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
  const {body,key}=await sealCard({
   stationery:'postcard-v1',name:'Mia',title:'Für dich',language:'de',turns:['Private interview'],
-  photos:['data:image/jpeg;base64,/9j/Qg==',photo],
-  pages:[{type:'cover',title:'Für dich',pics:[1]},{type:'end',text:'Bis bald!',pics:[]}]
+  stampPhoto,photos:['data:image/jpeg;base64,/9j/Qg==',photo],
+  pages:[{type:'cover',title:'Für dich',pics:[1]},{type:'end',text:'Bis bald!',egg:'PS!',pics:[]}]
  })
  const reply=await share(body,{...sender,'X-Dearly-Draft':draft})
  assert.equal(reply.status,200)
  const {id}=await reply.json()
  const link=parseLink(id+'.'+key)
  const stored=await new Response((await object(id)).body).text()
- for(const value of [key,'Private interview','Für dich',photo]){
+ for(const value of [key,'Private interview','Für dich',photo,stampPhoto]){
   assert.ok(!stored.includes(value))
   assert.ok(!JSON.stringify([await row(id),logs]).includes(value))
  }
@@ -130,9 +132,46 @@ test('a guest can send a finished card without the interview, unused photos or t
  const card=await unsealCard(await response.arrayBuffer(),link.key)
  assert.equal(card.title,'Für dich')
  assert.equal(card.pages[1].text,'Bis bald!')
+ assert.equal(card.pages[1].egg,'PS!')
+ assert.equal(card.stampPhoto,stampPhoto)
  assert.deepEqual(card.photos,[photo])
  assert.deepEqual(card.pages[0].pics,[0])
  assert.equal(card.turns,undefined)
+})
+
+test('a stamp never consumes an album slot or enters a reusable design',async()=>{
+ const stampPhoto='data:image/jpeg;base64,/9j/'+'A'.repeat(399964)+'AAAA/9k='
+ assert.equal(stampPhoto.length,399999)
+ assert.ok(validStampPhoto(stampPhoto))
+ assert.equal(validStampPhoto(stampPhoto.replace('/9j/','/9j/AAAA')),false)
+ const original={stationery:'postcard-v1',name:'Lou',title:'Hello',theme:'pine',motion:'auto',lettering:'hand',
+  photos:Array(12).fill('data:image/jpeg;base64,/9j/QQ=='),
+  pages:['cover','note','end'].map((type,i)=>({type,pics:[0,1,2,3].map(j=>i*4+j)}))}
+ const withStamp={...original,stampPhoto}
+ assert.deepEqual(templateFor(withStamp),templateFor(original))
+ const {body,key}=await sealCard(withStamp)
+ const card=await unsealCard(body,key)
+ assert.equal(card.stampPhoto,stampPhoto)
+ assert.equal(card.photos.length,12)
+ assert.deepEqual(card.pages,original.pages)
+ const plain=await sealCard(original)
+ assert.equal(Object.hasOwn(await unsealCard(plain.body,plain.key),'stampPhoto'),false)
+})
+
+test('invalid hidden image data is rejected before encryption and after decryption',async t=>{
+ const card={stationery:'postcard-v1',name:'Lou',title:'Hello',photos:[],
+  pages:[{type:'cover',pics:[]},{type:'end',pics:[]}]}
+ const {body,key}=await sealCard(card)
+ for(const stampPhoto of [null,[],'','https://example.test/a.jpg','data:image/svg+xml;base64,/9j/AAAA/9k=',
+  'data:image/jpeg;base64,QkJC4AAQSkZJRgABAQAAAQABAAD/2Q==','data:image/jpeg;base64,/9j/4AAQAAAA',
+  'data:image/jpeg;base64,/9j/=AAA/9k=','data:image/jpeg;base64,/9j/AAAA/9l=',
+  'data:image/jpeg;base64,/9j/'+'A'.repeat(400000)+'AAAA/9k=']){
+  await assert.rejects(sealCard({...card,stampPhoto}),/Invalid card/)
+ }
+ // A valid key does not guarantee that the sender used our editor.
+ const fake=new TextEncoder().encode(JSON.stringify({...card,stampPhoto:'https://example.test/tracker.jpg'}))
+ t.mock.method(crypto.subtle,'decrypt',async()=>fake.buffer)
+ await assert.rejects(unsealCard(body,key),/Invalid card/)
 })
 
 test('only the author of a composed draft can share it and revoke its links',async t=>{

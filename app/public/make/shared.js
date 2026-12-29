@@ -8,6 +8,16 @@ export function parseLink(fragment){
  return !extra.length&&validLink({id,key})?{id,key}:null
 }
 function check(ok){if(!ok)throw Error('Invalid card')}
+// A single canvas JPEG, separate from the album. Check the JPEG markers
+// and canonical padding without decoding the entire picture in the Worker.
+export function validStampPhoto(value){
+ const prefix='data:image/jpeg;base64,'
+ if(typeof value!=='string'||value.length>400000||!value.startsWith(prefix+'/9j/'))return false
+ const data=value.slice(prefix.length)
+ if(data.length<12||data.length%4!==0||!/^[a-zA-Z0-9+/]+={0,2}$/.test(data))return false
+ const tail=data.slice(-8),bytes=atob(tail)
+ return bytes.endsWith('\xff\xd9')&&btoa(bytes)===tail
+}
 const strings=(value,names,max=180)=>Object.fromEntries(names.filter(name=>value[name]!=null).map(name=>{
  check(typeof value[name]==='string'&&value[name].length<=max)
  return [name,value[name]]
@@ -20,6 +30,10 @@ export function recipientCard(input){
  check(Array.isArray(input.photos)&&input.photos.length<=12)
  const card=strings(input,['name','title','sign','theme','language','lettering','motion','stationery'])
  check(card.name&&card.title)
+ if(input.stampPhoto!==undefined){
+  check(validStampPhoto(input.stampPhoto))
+  card.stampPhoto=input.stampPhoto
+ }
  card.signOnLetter=input.signOnLetter===true
  if(input.design)card.design=strings(input.design,['cover','album','motif','turn'],24)
  if(input.artwork){
