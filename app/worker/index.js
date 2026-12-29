@@ -6,7 +6,7 @@ import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
-import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency} from './payments.js'
+import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable} from './payments.js'
 import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
 import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
@@ -160,7 +160,8 @@ async function api(request,env,ctx,url,owner,account){
  if(action==='config'){
   const writer=engine.provider(env)
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
-  return json({public:publicSite,usage:await usageLimits(env,owner),account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
+  const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,mode)])
+  return json({public:publicSite,usage,firstFree,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
@@ -201,7 +202,7 @@ async function api(request,env,ctx,url,owner,account){
  if(action==='open'){
   check(isId(body.token),'This link is invalid.',404)
   const order=publicSite?
-   await database(env,"SELECT id FROM creator_orders WHERE token=? AND state='paid' AND service=? AND expires>?",body.token,env.STRIPE_MODE,Date.now()).first():
+   await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','free') AND service=? AND expires>?",body.token,env.STRIPE_MODE,Date.now()).first():
    await database(env,"SELECT id FROM creator_orders WHERE token=? AND state IN ('paid','demo') AND expires>?",body.token,Date.now()).first()
   check(order,'This card is unavailable or has expired.',404)
   const item=await env.BUCKET.get('cards/'+order.id)

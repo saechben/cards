@@ -140,10 +140,10 @@ test('login, origin and matching account scope are required for creator requests
  assert.equal((await post('orders',{},bob)).status,200)
 })
 
-test('only active, paid cards from the current payment environment are available by share token',async()=>{
+test('only delivered cards from the current payment environment are available by share token',async()=>{
  const {signIn,seed,post}=await setup()
  const sender=await signIn('sender'),owner=sender['X-Dearly-Account']
- for(const [state,mode,expires] of [['demo','demo'],['paid','live'],['pending','test'],['paid','test',1]]){
+ for(const [state,mode,expires] of [['demo','demo'],['paid','live'],['pending','test'],['paid','test',1],['free','live'],['free_pending','test'],['free','test',1]]){
   const {token}=await seed(owner,state,mode,expires)
   assert.equal((await post('open',{token})).status,404)
  }
@@ -171,8 +171,118 @@ test('checkout rejects a malformed or remote stamp before saving the card or con
  assert.equal(provider.mock.callCount(),0)
 })
 
+const freeRequest=()=>({id:uuid(),expected:'test',card,acceptTerms:true,firstFree:true})
+test('one approved card per Google account gets a 30-day link without Stripe, even after signing in again',async t=>{
+ const {env,signIn,config,post}=await setup()
+ const sender=await signIn('author'),other=await signIn('other')
+ const request=freeRequest(),{id}=request
+ const stripe=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ assert.equal((await config()).firstFree,true)
+ assert.equal((await config(sender.cookie)).firstFree,true)
+ assert.equal((await post('checkout',request)).status,401)
+ assert.equal((await post('checkout',{...request,acceptTerms:false},sender)).status,422)
+ assert.equal((await post('checkout',{...request,firstFree:'yes'},sender)).status,400)
+ assert.equal((await post('checkout',{...request,card:{...card,pages:[]}},sender)).status,400)
+ assert.equal((await config(sender.cookie)).firstFree,true)
+ const start=Date.now()
+ const claim=()=>post('checkout',{...request,card:{...card,interview:'private'}},sender)
+ for(const response of await Promise.all([claim(),claim()]))assert.deepEqual(await response.json(),{id})
+ const order=async()=>(await post('order',{id},sender)).json()
+ const {state,token,expires}=await order()
+ assert.equal(state,'free')
+ assert.ok(token&&expires>=start+30*86400000&&expires<=Date.now()+30*86400000)
+ assert.deepEqual(await (await claim()).json(),{id})
+ assert.equal((await order()).token,token)
+ assert.equal((await post('checkout',{...request,card:{...card,title:'Different'}},sender)).status,409)
+ assert.equal((await post('checkout',{...request,firstFree:false},sender)).status,409)
+ assert.equal((await post('checkout',request,other)).status,409)
+ for(const path of ['order','delete'])assert.equal((await post(path,{id},other)).status,404)
+ assert.deepEqual(await (await post('open',{token})).json(),card)
+ const {orders}=await (await post('orders',{},sender)).json()
+ assert.deepEqual(orders.map(o=>[o.id,o.state]),[[id,'free']])
+ assert.ok(!JSON.stringify(orders).includes(token))
+ assert.equal((await post('delete',{id},sender)).status,200)
+ assert.equal((await post('open',{token})).status,404)
+ assert.equal(await env.BUCKET.get('cards/'+id),null)
+ const returning=await signIn('author')
+ assert.equal((await config(returning.cookie)).firstFree,false)
+ assert.equal((await post('checkout',request,returning)).status,409)
+ assert.equal((await post('checkout',freeRequest(),returning)).status,409)
+ assert.equal((await config(other.cookie)).firstFree,true)
+ assert.equal(stripe.mock.callCount(),0)
+ // Subsequent paid orders still use the server price.
+ const second=uuid()
+ stripe.mock.mockImplementation(async()=>Response.json({id:'cs_test_second',url:'https://checkout.stripe.com/c/pay/second',
+  status:'open',payment_status:'unpaid',amount_total:1000,mode:'payment',currency:'chf',client_reference_id:second,livemode:false}))
+ const paid=await post('checkout',{...request,id:second,firstFree:false},returning)
+ assert.equal((await paid.json()).url,'https://checkout.stripe.com/c/pay/second')
+ assert.equal(stripe.mock.calls[0].arguments[1].body.get('line_items[0][price_data][unit_amount]'),'1000')
+})
+
+test('two drafts racing for the same benefit release only one link and cleanup never reissues it',async()=>{
+ const {env,signIn,config,post}=await setup()
+ const sender=await signIn('author'),requests=[freeRequest(),freeRequest()]
+ const original=env.BUCKET.put,ready=Promise.withResolvers()
+ let writes=0
+ env.BUCKET.put=async(...args)=>{
+  if(++writes===2)ready.resolve()
+  await ready.promise
+  await original(...args)
+ }
+ const results=await Promise.all(requests.map(r=>post('checkout',r,sender)))
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+ const {orders}=await (await post('orders',{},sender)).json()
+ assert.equal(orders.length,1)
+ assert.equal(orders[0].id,requests[results.findIndex(r=>r.ok)].id)
+ await sql(env,'UPDATE creator_orders SET expires=0').run()
+ const tasks=[]
+ await worker.scheduled({},env,{waitUntil:p=>tasks.push(p)})
+ await Promise.all(tasks)
+ for(const {id} of requests)assert.equal(await env.BUCKET.get('cards/'+id),null)
+ assert.equal((await config(sender.cookie)).firstFree,false)
+ assert.equal((await post('checkout',freeRequest(),sender)).status,409)
+})
+
+test('failed uploads keep the offer and retry the same snapshot without starting a payment',async t=>{
+ const {env,signIn,config,post}=await setup()
+ const sender=await signIn('author'),request=freeRequest()
+ const put=t.mock.method(env.BUCKET,'put')
+ put.mock.mockImplementationOnce(async()=>{throw Error('storage unavailable')})
+ assert.equal((await post('checkout',request,sender)).status,500)
+ assert.equal((await config(sender.cookie)).firstFree,true)
+ assert.deepEqual((await (await post('orders',{},sender)).json()).orders,[])
+ assert.equal((await post('order',{id:request.id},sender)).status,404)
+ assert.equal((await post('checkout',{...request,firstFree:false},sender)).status,409)
+ assert.equal((await post('checkout',request,sender)).status,200)
+ assert.equal((await config(sender.cookie)).firstFree,false)
+})
+
+test('free checkout respects the launch gates and separates test from live receipts',async()=>{
+ const {env,signIn,config,post}=await setup()
+ const sender=await signIn('author'),request=freeRequest()
+ env.DEARLY_MODE='walkthrough'
+ assert.equal((await config(sender.cookie)).firstFree,false)
+ assert.equal((await post('checkout',request,sender)).status,404)
+ env.DEARLY_MODE='public'
+ env.FIRST_CARD_FREE='no'
+ assert.equal((await config()).firstFree,false)
+ assert.equal((await post('checkout',request,sender)).status,409)
+ delete env.FIRST_CARD_FREE
+ assert.equal((await post('checkout',request,sender)).status,200)
+ assert.equal((await config(sender.cookie)).firstFree,false)
+ Object.assign(env,{STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',SELLER_NAME:'Example',SELLER_ADDRESS:'Test',SUPPORT_EMAIL:'support@example.test'})
+ const live={...freeRequest(),expected:'live'}
+ assert.equal((await config(sender.cookie)).firstFree,false)
+ assert.equal((await post('checkout',live,sender)).status,503)
+ env.ENABLE_SALES='yes'
+ assert.equal((await config(sender.cookie)).firstFree,true)
+ assert.equal((await post('order',{id:request.id},sender)).status,404)
+ assert.equal((await post('checkout',live,sender)).status,200)
+ assert.equal((await config(sender.cookie)).firstFree,false)
+})
+
 test('test checkout, Stripe return and delivery stay scoped to the sender until shared or deleted',async t=>{
- const {env,signIn,post}=await setup()
+ const {env,signIn,post,config}=await setup()
  const sender=await signIn('lou'),other=await signIn('sam'),id=uuid()
  const session={id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',status:'open',payment_status:'unpaid',
   amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
@@ -196,6 +306,8 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  const history=async person=>(await (await post('orders',{},person)).json()).orders
  const pending=await order()
  assert.equal(pending.state,'pending')
+ assert.equal((await config(sender.cookie)).firstFree,true)
+ assert.equal((await post('checkout',{...checkout,acceptTerms:true,firstFree:true},sender)).status,409)
  assert.equal(pending.token,null)
  assert.equal(pending.url,session.url)
  assert.deepEqual((await history(sender)).map(o=>[o.id,o.state]),[[id,'pending']])
@@ -203,6 +315,7 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  Object.assign(session,{payment_status:'paid',status:'complete',payment_intent:'pi_test_order'})
  const paid=await order()
  assert.equal(paid.state,'paid')
+ assert.equal((await config(sender.cookie)).firstFree,false)
  assert.ok(paid.token)
  assert.equal((await order()).token,paid.token)
  const [entry]=await history(sender)
@@ -219,14 +332,19 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  assert.deepEqual(await history(sender),[])
 })
 
-test('Stripe can notify the Worker without a browser session, while unsigned notifications are rejected',async()=>{
- const {env,post}=await setup()
- const event={type:'checkout.session.completed',livemode:false,data:{object:{}}}
+test('Stripe can notify the Worker without a browser session but never converts a free delivery',async()=>{
+ const {env,post,signIn}=await setup()
+ const sender=await signIn('author'),request=freeRequest(),{id}=request
+ assert.equal((await post('checkout',request,sender)).status,200)
+ const original=await (await post('order',{id},sender)).json()
+ const event={type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_other',client_reference_id:id,livemode:false,
+  status:'complete',payment_status:'paid',payment_intent:'pi_test_other',mode:'payment',currency:'chf',amount_total:1000}}}
  const stamp=Math.floor(Date.now()/1000)
  const mac=createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(stamp+'.'+JSON.stringify(event)).digest('hex')
  assert.equal((await post('stripe-hook',event,{},{Origin:null})).status,403)
  const response=await post('stripe-hook',event,{},{Origin:null,'Stripe-Signature':'t='+stamp+',v1='+mac})
  assert.deepEqual(await response.json(),{received:true})
+ assert.deepEqual(await (await post('order',{id},sender)).json(),original)
 })
 
 test('scheduled cleanup revokes expired sessions and cards while preserving current customer data',async()=>{

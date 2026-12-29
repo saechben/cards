@@ -2,6 +2,8 @@ import {authConfigured,authRoute,accountFor,googleConfigured,previewPasswordEnab
 import app from './index.js'
 import {requestLanguage} from '../public/make/locale.js'
 import {googleButton} from '../public/make/google-button.js'
+import {memes} from '../public/make/memes.js'
+import {providerFetch} from './provider-fetch.js'
 
 // The separate recipient reader is handled before this invitation gate.
 const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal.woff2',
@@ -69,6 +71,30 @@ button span{margin-left:6px}.divider{display:flex;align-items:center;gap:12px;co
 </main></body></html>`,{status,headers:{...headers,'Content-Language':lang,'Content-Type':'text/html; charset=utf-8'}})
 }
 
+// Send only the catalog filename. Never forward a browser request or follow redirects.
+async function reaction(file){
+ if(!memes.some(([name])=>name===file))return new Response(null,{status:404})
+ const type=file.endsWith('.png')?'image/png':'image/jpeg',max=2*1024*1024
+ const unavailable=()=>new Response(null,{status:502})
+ try{
+  const image=await providerFetch('https://i.imgflip.com/'+file,{signal:AbortSignal.timeout(8000)})
+  if(image.status!==200||image.headers.get('Content-Type')?.split(';')[0]!==type||
+     Number(image.headers.get('Content-Length'))>max)return unavailable()
+  let size=0
+  const chunks=[]
+  for await(const chunk of image.body||[]){
+   size+=chunk.byteLength
+   if(size>max)return unavailable()
+   chunks.push(chunk)
+  }
+  const blob=new Blob(chunks,{type})
+  const signature=type==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255]
+  const head=new Uint8Array(await blob.slice(0,8).arrayBuffer())
+  if(!signature.every((byte,i)=>head[i]===byte))return unavailable()
+  return new Response(blob,{headers:{'Content-Type':type}})
+ }catch{return unavailable()}
+}
+
 // Only known page navigations may receive HTML. Never reuse an OAuth URL,
 // error body or upstream headers in a recovery page.
 export function previewFailure(request,response){
@@ -98,5 +124,6 @@ export async function walkthrough(request,env,ctx){
   return pathname==='/'&&request.method==='GET'?signIn(env,request):reject(401)
  }
  if(pathname.startsWith('/api/')&&!allowedAPIs.has(pathname))return reject(404)
+ if(pathname.startsWith('/reactions/'))return request.method==='GET'?reaction(pathname.slice('/reactions/'.length)):reject(405)
  return app.fetch(request,env,ctx,account.id,account)
 }

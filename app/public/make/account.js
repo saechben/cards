@@ -11,6 +11,7 @@ const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" st
 
 export const isWalkthrough=config=>config?.public===true&&config.service==='walkthrough'
 export const isPreviewGuest=config=>isWalkthrough(config)&&typeof config.account?.scope==='string'&&config.account.scope.startsWith('guest:')
+export const firstFree=config=>config.public===true&&config.firstFree===true&&['live','test'].includes(config.service)
 
 // Counts are advisory. A stale tab must never block a new draft or an edit.
 function validUsage(value){
@@ -98,6 +99,7 @@ function showAccount(failed=false){
    '<p>'+(failed?(privatePreview||config.service==='test'?t('The preview is invite-only. Try signing in with the Google account that was invited.','Die Vorschau ist nur auf Einladung zugänglich. Versuch es mit dem eingeladenen Google-Konto.'):
     t('Sign-in didn’t finish. Try your Google account again or return to Dear Memori.','Die Anmeldung hat nicht geklappt. Versuch es erneut mit deinem Google-Konto oder kehre zu Dear Memori zurück.')):
     privatePreview?t('Use your invited Google account to create a card in the private preview.','Melde dich mit dem eingeladenen Google-Konto an, um eine Karte zu gestalten.'):
+    firstFree(config)?t('New here? Your first card is free. Sign in to create, share and download it.','Neu hier? Deine erste Karte ist gratis. Melde dich an, um sie zu gestalten, zu teilen und herunterzuladen.'):
     t('Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.','Gestalte deine Karte, sieh dir deine Bestellungen an und lade eine Kopie herunter. Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.'))+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
@@ -148,7 +150,7 @@ async function signOut(dialog,guest){
 }
 const date=new Intl.DateTimeFormat(de?'de-CH':'en-GB',{day:'numeric',month:'short',year:'numeric'})
 function orderRow(order){
- const paid=order.state==='paid'
+ const ready=order.state==='paid'||order.state==='free'
  const link=document.createElement('a')
  link.className='accountOrder'
  link.href='#order/'+order.id
@@ -156,8 +158,10 @@ function orderRow(order){
  const title=document.createElement('strong')
  title.textContent=order.title||t('Digital card','Digitale Karte')
  const details=document.createElement('span')
- details.textContent=(order.service==='test'?t('Test order · ','Testbestellung · '):'')+(paid?t('Link expires ','Link gültig bis '):t('Payment pending · ','Zahlung ausstehend · '))+date.format(paid?order.expires:order.created)
- if(paid)details.title=new Date(order.expires).toLocaleString(de?'de-CH':undefined)
+ details.textContent=(order.service==='test'?t('Test order · ','Testbestellung · '):'')+
+  (order.state==='free'?t('Free · ','Gratis · '):'')+
+  (ready?t('Link expires ','Link gültig bis '):t('Payment pending · ','Zahlung ausstehend · '))+date.format(ready?order.expires:order.created)
+ if(ready)details.title=new Date(order.expires).toLocaleString(de?'de-CH':undefined)
  copy.append(title,details)
  const arrow=document.createElement('span')
  arrow.setAttribute('aria-hidden','true')
@@ -177,9 +181,10 @@ async function loadOrders(dialog){
   }
   if(!response.ok)throw Error()
   const {orders}=await response.json()
-  const rows=orders.filter(order=>['pending','paid'].includes(order.state)&&/^[a-f0-9-]{36}$/.test(order.id))
+  const rows=orders.filter(order=>['pending','paid','free'].includes(order.state)&&/^[a-f0-9-]{36}$/.test(order.id))
   if(!rows.length){
-   list.textContent=t('Your orders will appear here. You can reopen a card or download it while its link is active.','Hier findest du deine Bestellungen. Solange der Link gültig ist, kannst du die Karte öffnen oder herunterladen.')
+   list.textContent=(firstFree(config)?t('Your first card is free. ','Deine erste Karte ist gratis. '):t('Your cards will appear here. ','Hier findest du deine Karten. '))+
+    t('You can reopen a card or download it while its link is active.','Solange der Link gültig ist, kannst du die Karte öffnen oder herunterladen.')
    return
   }
   list.replaceChildren(...rows.map(orderRow))

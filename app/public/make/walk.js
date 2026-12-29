@@ -1,5 +1,5 @@
-import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,accountUsage,updateUsage,resetLabel} from './account.js?v=21'
-import {agreement,gate,shopHome,policy} from './shop.js?v=25'
+import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
+import {agreement,gate,shopHome,policy} from './shop.js?v=26'
 import {readReply,report,reportStartup} from './recovery.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
@@ -8,6 +8,7 @@ import {building} from './building.js?v=1'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=21'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
+import {memes} from './memes.js?v=1'
 import {validStampPhoto} from './shared.js?v=2'
 import {activeLink,sharePanel,share} from './sharing.js?v=2'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
@@ -68,7 +69,7 @@ function restore(saved){
   const oldProof=localTitle&&!saved.sign&&!reverse.title&&saved.pages.slice(2).every(p=>!p.title&&!p.text&&!p.captions?.some(Boolean))
   draft.layoutOnly=!!(copied||oldProof)
  }
- if(!validStampPhoto(draft.stampPhoto))delete draft.stampPhoto
+ if(!validStampPhoto(draft.stampPhoto)){delete draft.stampPhoto;delete draft.stampReaction}
  delete draft.messages
  delete draft.sharePreviews
  return draft
@@ -297,18 +298,58 @@ function composer(){
  btn('send',t('Apply change','Änderung übernehmen')+arrow,'pill',!data.change.trim())+'</div></div>'+
  '<small id="voiceInfo" role="status">'+speakingNotice()+t(' Review before sending.',' Vor dem Senden bitte prüfen.')+'</small>'
 }
+// Load only when the optional panel opens. Reuse the same image elements
+// across redraws. An unavailable template never blocks a personal upload.
+const reactionImages=new Map()
+function loadReactions(retry=true){
+ if(!isWalkthrough(config))return
+ for(const [file] of memes){
+  const button=$('[data-act="reaction:'+file+'"]')
+  if(!button)continue
+  let image=reactionImages.get(file)
+  if(!image){
+   if(!retry){button.hidden=true;continue}
+   image=new Image()
+   image.alt=''
+   image.onload=()=>{image.parentElement.disabled=false}
+   image.onerror=()=>{
+    reactionImages.delete(file)
+    image.parentElement.hidden=true
+   }
+   reactionImages.set(file,image)
+   button.hidden=false
+   button.append(image)
+   image.src='/reactions/'+file
+  }else{
+   button.append(image)
+   button.disabled=!image.naturalWidth
+  }
+ }
+}
+function reactionImage(file){
+ const image=reactionImages.get(file)
+ if(!image?.naturalWidth)throw Error(t('Choose another image.','Wähle ein anderes Bild.'))
+ return encodePhoto(image,image.naturalWidth,image.naturalHeight,720,400000)?.src
+}
 function stampFields(){
  const photo=data.stampPhoto
  const caption=data.step==='preview'?data.pages[1]?.egg||'':data.secret
+ const selected=photo?data.stampReaction:undefined
+ const gallery=isWalkthrough(config)
+ const choices=gallery?memes.map(([file,label])=>'<button type="button" class="reaction" data-act="reaction:'+file+
+  '" aria-pressed="'+(selected===file)+'" aria-label="'+h(label)+'" title="'+h(label)+'" disabled></button>').join(''):''
+ const upload=t('Upload your own image','Eigenes Bild hochladen')
  return '<div class="stampFields">'+
   '<div class="stampHead"><label for="stampLine">'+t('Under the stamp','Unter der Briefmarke')+'</label>'+
-  btn('stampPick',photo?t('Replace image','Bild ersetzen'):t('+ Hide an image','+ Bild verstecken'),'link')+'</div>'+
+  (photo?btn('stampRemove',t('Remove image','Bild entfernen'),'link'):'')+'</div>'+
+  '<div id="stampChoices" class="stampChoices'+(gallery?' gallery':'')+'" role="group" aria-label="'+t('Hide a picture','Bild verstecken')+'">'+choices+
+  '<button type="button" class="stampUpload" data-act="stampPick" aria-label="'+upload+'"><span aria-hidden="true">+</span>'+(gallery?t('Upload','Eigenes'):upload)+'</button></div>'+
+  (gallery?'<a class="stampSource" href="https://imgflip.com/" target="_blank" rel="noopener noreferrer">'+t('Memes via Imgflip','Memes von Imgflip')+'</a>':'')+
   '<input type="file" id="stampFile" accept="image/jpeg,image/png,image/webp,image/avif" hidden>'+
   '<div class="stampLine">'+(photo?'<img alt="'+t('Hidden picture','Verstecktes Bild')+'" src="'+h(photo)+'">':'')+
   '<input id="stampLine" data-field="secret" maxlength="190" value="'+h(caption)+'" placeholder="'+
   (photo?t('Punchline (optional)','Dein Spruch (optional)'):t('A little P.S.','Ein kleines PS'))+'"></div>'+
-  '<div class="stampActions">'+(photo?btn('stampRemove',t('Remove image','Bild entfernen'),'link'):'')+
-  (data.step==='preview'?btn('stampTry',t('Try it','Ausprobieren'),'link',!photo&&!caption.trim()):'')+'</div></div>'
+  (data.step==='preview'?'<div class="stampActions">'+btn('stampTry',t('Try it','Ausprobieren'),'link',!photo&&!caption.trim())+'</div>':'')+'</div>'
 }
 function interviewEntry(){
  if(!config.realtime)data.channel='write'
@@ -335,7 +376,7 @@ function interviewEntry(){
  limitNotice()+'<div class="methods" role="group" aria-label="'+t('Interview mode','Art des Interviews')+'">'+(config.realtime?mode('talk',wave,t('Talk','Sprechen'),talk):'')+mode('write',pen,t('Write','Schreiben'),t('Chat by text','Im Chat'))+'</div>'+
  btn('begin',(data.turns.length?t('Resume interview','Interview fortsetzen'):t('Start interview','Interview starten'))+arrow,'pill begin')+
  (data.channel==='talk'?'<small class="notice">'+voiceNotice+'</small>':'')+
- '<details class="extras" '+(data.secret||data.gift||data.stampPhoto?'open':'')+'><summary>'+t('Hide an image, note or gift','Bild, Nachricht oder Geschenk verstecken')+'</summary>'+
+ '<details id="stampExtras" class="extras" '+(data.secret||data.gift||data.stampPhoto?'open':'')+'><summary>'+t('Hide an image, note or gift','Bild, Nachricht oder Geschenk verstecken')+'</summary>'+
  stampFields()+
  '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label></details></section>'
 }
@@ -392,12 +433,17 @@ function preview(){
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,t('Restore full photo ','Ganzes Foto zeigen · ')+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
- '<details class="extras stampEditor"><summary>'+t('Stamp surprise','Überraschung unter der Briefmarke')+'</summary>'+stampFields()+'</details>'+
+ '<details id="stampExtras" class="extras stampEditor"><summary>'+t('Stamp surprise','Überraschung unter der Briefmarke')+'</summary>'+stampFields()+'</details>'+
  checkoutPanel()+feedbackPanel(data.feedbackSent)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
  if(isWalkthrough(config))return sharePanel(data.shared)
  const test=config.service==='demo',available=config.service==='test'||config.service==='live'
+ if(config.public&&available&&data.order&&data.order===data.freeDelivery)
+  return btn('openFree',t('View my free card','Meine Gratiskarte ansehen'))
+ if(firstFree(config))return '<div class="bill"><b>'+t('Your first card','Deine erste Karte')+'</b><b>'+t('Free','Gratis')+'</b></div>'+
+  agreement(config)+btn('checkout',t('Get my free card','Gratiskarte erhalten'),'pill',true)+
+  '<small>'+t('No payment details needed. Additional cards cost CHF '+config.price/100+' each.','Keine Zahlungsdaten nötig. Jede weitere Karte kostet CHF '+config.price/100+'.')+'</small>'
  return '<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
  btn('checkout',test?t('Try demo checkout','Bezahlung ausprobieren'):!available?t('Checkout unavailable','Bezahlung nicht verfügbar'):config.service==='test'?t('Test Stripe checkout','Stripe-Zahlung testen'):t('Pay CHF ','CHF ')+config.price/100+t(' with Stripe',' mit Stripe bezahlen'),'pill',config.service==='disabled'||config.public)+
@@ -419,16 +465,17 @@ function draw(scroll=true,openAt){
 async function decodePhoto(file,{limit=1200,maxLength=Infinity}={}){
  if(!file.type.startsWith('image/')||file.type==='image/svg+xml')return null
  const img=await createImageBitmap(file)
- try{
-  const scale=Math.min(1,limit/Math.max(img.width,img.height)),canvas=document.createElement('canvas')
-  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
-  const ctx=canvas.getContext('2d')
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height)
-  let src=canvas.toDataURL('image/jpeg',.82)
-  if(src.length>maxLength)src=canvas.toDataURL('image/jpeg',.62)
-  if(!src.startsWith('data:image/jpeg;base64,'))return null
-  return {src,ratio:Number((canvas.width/canvas.height).toFixed(3))}
- }finally{img.close()}
+ try{return encodePhoto(img,img.width,img.height,limit,maxLength)}finally{img.close()}
+}
+function encodePhoto(img,width,height,limit,maxLength){
+ const scale=Math.min(1,limit/Math.max(width,height)),canvas=document.createElement('canvas')
+ canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale))
+ const ctx=canvas.getContext('2d')
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height)
+ let src=canvas.toDataURL('image/jpeg',.82)
+ if(src.length>maxLength)src=canvas.toDataURL('image/jpeg',.62)
+ if(!src.startsWith('data:image/jpeg;base64,'))return null
+ return {src,ratio:Number((canvas.width/canvas.height).toFixed(3))}
 }
 // A private picture is never an album photo. Only the local preview and
 // the approved delivery receive it. A published link keeps its snapshot.
@@ -445,19 +492,21 @@ function updateStamp(){
  const mock=$('#mock')
  if(mock)mountKeepsake(mock,pageCard(),1,false,true)
 }
-async function setStampPhoto(file){
+async function setStampPhoto(file,reaction){
  const draft=data,seq=epoch
- if(file){
-  const image=await decodePhoto(file,{limit:720,maxLength:400000}).catch(()=>null)
-  if(!validStampPhoto(image?.src))throw Error(t('Choose a smaller JPEG, PNG, WebP or AVIF image.','Wähle ein kleineres Bild als JPEG, PNG, WebP oder AVIF.'))
-  draft.stampPhoto=image.src
+ if(file||reaction!==undefined){
+  const src=file?(await decodePhoto(file,{limit:720,maxLength:400000}).catch(()=>null))?.src:reactionImage(reaction)
+  if(!validStampPhoto(src))throw Error(t('Choose a smaller JPEG, PNG, WebP or AVIF image.','Wähle ein kleineres Bild als JPEG, PNG, WebP oder AVIF.'))
+  draft.stampPhoto=src
  }else delete draft.stampPhoto
+ if(reaction===undefined)delete draft.stampReaction
+ else draft.stampReaction=reaction
  if(data!==draft)return
  updateStamp()
  if(seq===epoch){
   const panel=$('.stampFields')
-  if(panel)panel.outerHTML=stampFields()
-  $('[data-act=stampPick]')?.focus({preventScroll:true})
+  if(panel){panel.outerHTML=stampFields();loadReactions(false)}
+  $(reaction===undefined?'[data-act=stampPick]':'.reaction[aria-pressed=true]')?.focus({preventScroll:true})
  }
  await save()
 }
@@ -507,11 +556,30 @@ async function checkout(){
  if(data.layoutOnly)throw Error(t('Write the card before checkout.','Schreib die Karte vor dem Bezahlen fertig.'))
  if(!valid())throw Error(t('Your draft is incomplete. Start a new card to continue.','Dein Entwurf ist unvollständig. Beginne mit einer neuen Karte.'))
  if(config.public&&!$('#acceptTerms')?.checked)throw Error(t('Please review the terms first.','Bitte lies zuerst die Bedingungen.'))
+ const free=firstFree(config)
  if(!data.order)data.order=newId()
- if(!await save())throw Error(t('Please enable browser storage before continuing to checkout.','Aktiviere vor dem Bezahlen den Browserspeicher.'))
+ if(!await save())throw Error(t('Please enable browser storage to continue.','Aktiviere den Browserspeicher, um fortzufahren.'))
  let result
- try{result=await request('checkout',{id:data.order,expected:config.service,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
- catch(e){if([409,410].includes(e.status)){data.order='';save()}throw e}
+ try{result=await request('checkout',{id:data.order,expected:config.service,firstFree:free,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
+ catch(e){
+  if([409,410].includes(e.status)){
+   data.order='';await save()
+   if(free){
+    // Another tab may already have redeemed it. Refresh the offer and
+    // require fresh confirmation before ever going to a paid checkout.
+    await configure()
+    if(location.hash==='#create/preview')draw(false)
+    if(!firstFree(config))e.message=t('Your free card is no longer available. Check My cards. You haven’t been charged.','Deine Gratiskarte ist nicht mehr verfügbar. Schau unter „Meine Karten“ nach. Es wurde nichts abgebucht.')
+   }
+  }
+  throw e
+ }
+ if(free){
+  if(result.url||result.id!==data.order)throw Error(t('Check My cards before trying again.','Schau vor einem neuen Versuch unter „Meine Karten“ nach.'))
+  config.firstFree=false;shopHome(config)
+  data.freeDelivery=result.id
+  await save()
+ }
  if(!config.public)try{localStorage.setItem('dearly-order',data.order)}catch{}
  if(result.url){location.assign(result.url);return}
  location.hash='order/'+result.id
@@ -542,7 +610,7 @@ async function order(id){
  link=location.origin+'/#card/'+status.token
  document.title=t('Dear Memori · Your card','Dear Memori · Deine Karte')
  asPage('<div class="proof"><div>'+intro(t('Yours to <em>share.</em>','Bereit zum <em>Teilen.</em>'))+
- '<p>'+(status.state==='demo'?t('Demo complete. No payment was taken.','Demo abgeschlossen. Es wurde nichts abgebucht.'):status.service==='live'?t('Payment received. Your card is ready.','Zahlung erhalten. Deine Karte ist bereit.'):t('Stripe test payment confirmed. No real charge.','Stripe-Testzahlung bestätigt. Es wurde nichts abgebucht.'))+'</p>'+
+ '<p>'+(status.state==='free'?t('Your first card is free. Enjoy sharing it!','Deine erste Karte ist gratis. Viel Freude beim Verschenken!'):status.state==='demo'?t('Demo complete. No payment was taken.','Demo abgeschlossen. Es wurde nichts abgebucht.'):status.service==='live'?t('Payment received. Your card is ready.','Zahlung erhalten. Deine Karte ist bereit.'):t('Stripe test payment confirmed. No real charge.','Stripe-Testzahlung bestätigt. Es wurde nichts abgebucht.'))+'</p>'+
  '<div class="demoNotice">'+(config.public?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleDateString(de?'de-CH':'en-GB',{day:'numeric',month:'long',year:'numeric'})+t('. Download a copy to keep it.','. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
  '<small class="orderInfo">'+t('Order ','Bestellung ')+h(id)+'</small>'+
  '<label class="mkField">'+t('Card link','Kartenlink')+'<input readonly id="cardLink" value="'+h(link)+'"></label>'+
@@ -1021,6 +1089,7 @@ async function act(action){
  if(a==='step')return move(k)
  if(a==='story')return move('chat')
  if(a==='stampPick')return $('#stampFile').click()
+ if(a==='reaction'&&isWalkthrough(config)&&data.stampReaction!==k)return setStampPhoto(null,k)
  if(a==='stampRemove')return setStampPhoto()
  if(a==='stampTry'&&data.step==='preview'){
   const mock=$('#mock')
@@ -1037,6 +1106,7 @@ async function act(action){
   draw(false)
   await save()
  }
+ else if(a==='openFree'&&data.order&&data.freeDelivery===data.order)location.hash='order/'+data.order
  else if(a==='checkout')await checkout()
  else if(a==='copy'){try{await navigator.clipboard.writeText(link);note(t('Private link copied.','Privater Link kopiert.'))}catch{$('#cardLink').select();note(t('Copy the selected link.','Kopiere den markierten Link.'))}}
  else if(a==='download')await download()
@@ -1053,6 +1123,7 @@ async function act(action){
 // the photos or interrupting an interview if the library is unavailable.
 host.addEventListener('toggle',async event=>{
  const picker=event.target
+ if(picker.id==='stampExtras'&&picker.open&&picker.isConnected)return loadReactions()
  if(picker.id==='designTray'&&picker.isConnected){trayOpen=picker.open;latestQuestion();return}
  if(picker.id!=='templates'||!picker.open||picker.dataset.loaded)return
  picker.dataset.loaded='1'

@@ -1,7 +1,7 @@
 import {providerFetch} from './provider-fetch.js'
 import {supportEmail} from './contact.js'
 
-// Fixed, server-priced product. Only Stripe or a private demo can release a link.
+// The first-card offer never changes the price of a Stripe session.
 export const day=86400000,price=1000,currency='chf'
 const json=value=>Response.json(value,{headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 const sql=(env,query,...values)=>env.DB.prepare(query).bind(...values)
@@ -105,15 +105,53 @@ function checkoutLink(session){
  return link.href
 }
 
-export async function checkout(env,owner,{id,card,expected},origin,verifiedEmail){
+function offerEnabled(env,mode){
+ return env.DEARLY_MODE==='public'&&env.FIRST_CARD_FREE!=='no'&&['test','live'].includes(mode)
+}
+export async function firstCardAvailable(env,owner,mode){
+ if(!offerEnabled(env,mode))return false
+ if(!owner)return true // The signed-out storefront can advertise the offer.
+ return owner.startsWith('google:')&&!await sql(env,'SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?',mode,owner).first()
+}
+
+async function deliverFree(env,order){
+ // The migration records the receipt in the same statement as delivery.
+ // A failed R2 write never reaches this point and a lost response can retry.
+ const now=Date.now()
+ const claimed=await sql(env,`UPDATE creator_orders SET state='free',token=?,expires=?
+  WHERE id=? AND owner=? AND service=? AND digest=? AND state='free_pending' AND expires>?
+  AND NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?) RETURNING id`,
+  crypto.randomUUID(),now+30*day,order.id,order.owner,order.service,order.digest,now,order.service,order.owner).first()
+ if(!claimed){
+  // Two distinct drafts may have uploaded at the same time. Retire only
+  // the losing draft. A duplicate request for the winner keeps its token.
+  await sql(env,`UPDATE creator_orders SET state='expired',expires=0
+   WHERE id=? AND owner=? AND service=? AND digest=? AND state='free_pending'`,
+   order.id,order.owner,order.service,order.digest).run()
+  const saved=await byId(env,order.id)
+  check(saved?.state==='free'&&saved.owner===order.owner&&saved.digest===order.digest&&saved.service===order.service&&saved.expires>now,
+   409,'Your free card is no longer available. Refresh to see your cards.')
+ }
+ return json({id:order.id})
+}
+
+export async function checkout(env,owner,{id,card,expected,firstFree=false},origin,verifiedEmail){
  const mode=service(env)
  check(owner&&isId(id)&&expected===mode&&mode!=='disabled',409,'Checkout settings changed. Refresh first.')
  if(env.DEARLY_MODE==='public')check(origin===env.APP_ORIGIN,403,'Wrong checkout origin.')
+ check(typeof firstFree==='boolean')
+ if(firstFree)check(offerEnabled(env,mode)&&owner.startsWith('google:'),409,'The free card offer is unavailable. Please refresh.')
  const data=JSON.stringify(card),hash=await digest(data),now=Date.now()
  await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title)
-   VALUES(?,?,?,'pending',?,?,?,?)`,id,owner,hash,now+2*day,mode,now,card.title).run()
+   SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?)`,
+   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,Number(firstFree),mode,owner).run()
  let order=await byId(env,id)
  check(order?.owner===owner&&order.digest===hash&&order.service===mode&&order.expires>now,409,'This checkout no longer matches the card.')
+ check(firstFree===['free_pending','free'].includes(order.state),409,'Checkout changed. Please refresh.')
+ if(order.state==='free_pending'){
+  await env.BUCKET.put('cards/'+id,data)
+  return deliverFree(env,order)
+ }
  if(order.state!=='pending')return json({id})
  if(!order.checkout)await env.BUCKET.put('cards/'+id,data)
  if(mode==='demo'){
@@ -176,7 +214,7 @@ export async function webhook(request,env){
 async function ownedOrder(env,owner,id){
  check(owner&&isId(id))
  const order=await byId(env,id)
- check(order?.owner===owner&&order.expires>Date.now(),404,'This order is unavailable.')
+ check(order?.owner===owner&&order.expires>Date.now()&&order.state!=='free_pending',404,'This order is unavailable.')
  return order
 }
 export async function getOrder(env,owner,id){
@@ -208,7 +246,7 @@ export async function removeOrder(env,owner,id){
  check(order.state!=='pending',409,'Cannot delete a pending checkout.')
  const now=Date.now(),until=now+lease
  const claimed=await sql(env,`UPDATE creator_orders SET state='deleted',token=NULL,expires=0,title='',purge_after=?
-  WHERE id=? AND owner=? AND expires>? AND state IN ('paid','demo') RETURNING id`,until,id,owner,now).first()
+  WHERE id=? AND owner=? AND expires>? AND state IN ('paid','free','demo') RETURNING id`,until,id,owner,now).first()
  if(claimed)try{await erase(env,id,until)}catch{return json({deleted:true,cleanupPending:true})}
  return json({deleted:true})
 }

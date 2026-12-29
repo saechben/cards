@@ -25,7 +25,7 @@ export function checkoutMode(env){
 export async function listOrders(env,owner){
  const {results}=await env.DB.prepare(`SELECT id,title,created,expires,state,service
   FROM creator_orders WHERE owner=? AND expires>? AND service=?
-  AND (state='paid' OR (state='pending' AND checkout IS NOT NULL))
+  AND (state IN ('paid','free') OR (state='pending' AND checkout IS NOT NULL))
   ORDER BY created DESC LIMIT 100`).bind(owner,Date.now(),env.STRIPE_MODE).all()
  return results
 }

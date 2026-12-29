@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {memes} from '../public/make/memes.js'
 import assert from 'node:assert/strict'
 import {setImmediate as settle} from 'node:timers/promises'
 
@@ -12,7 +13,7 @@ function install(t,key,value,target=globalThis){
 
 // Exercise the real event handlers and imported modules. Only the browser APIs
 // are fakes. Clone writes so mutating a draft in memory cannot pass a save test.
-async function workshop(t,initial={},other){
+async function workshop(t,initial={},other,store={}){
  t.mock.timers.enable({apis:['setTimeout']})
  const id=crypto.randomUUID()
  const state={requests:[],stopped:0}
@@ -45,7 +46,7 @@ async function workshop(t,initial={},other){
  install(t,'indexedDB',{open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req}})
  install(t,'IDBKeyRange',{bound(){}})
  const node=()=>({dataset:{},style:{setProperty(){}},value:'',classList:{add(){},remove(){},toggle(){}},
-  append(){},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
+  append(child){if(child)child.parentElement=this},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
   addEventListener(name,fn){this[name]=fn}})
  const host=node(),elements=new Map(),listeners=new Map()
  const win={addEventListener(name,fn){
@@ -77,11 +78,11 @@ async function workshop(t,initial={},other){
  install(t,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[{stop(){state.stopped++}}]})},navigator)
  t.mock.method(globalThis,'fetch',async(path,options)=>{
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
-   account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true})
+   account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
   state.requests.push(path)
   if(path==='/api/realtime')return Response.json({answer:'test'})
-  if(path==='/api/studio'||path==='/api/feedback')return state.respond(JSON.parse(options.body))
+  if(['/api/studio','/api/feedback','/api/checkout'].includes(path))return state.respond(JSON.parse(options.body))
   throw Error('Unexpected request')
  })
  await import('../public/make/walk.js?test='+id)
@@ -711,6 +712,86 @@ test('new card after preview opens an empty picker without confirming or overwri
 })
 
 const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
+const newShopper=()=>({service:'live',account:{scope:'google:fixture'},price:1000,firstFree:true})
+test('a free delivery needs approval, never opens Stripe and can be reopened from its draft',async t=>{
+ const {host,select,click,state,saved,navigate}=await workshop(t,card,undefined,newShopper())
+ assert.match(host.innerHTML,/Get my free card/)
+ assert.doesNotMatch(host.innerHTML,/Pay CHF|reaction:|imgflip/)
+ await click('checkout')
+ assert.deepEqual(state.requests,[])
+ let payload
+ state.respond=body=>{payload=body;return Response.json({id:body.id})}
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.equal(payload.firstFree,true)
+ assert.equal(payload.acceptTerms,true)
+ assert.equal(saved().freeDelivery,payload.id)
+ assert.equal(location.hash,'#order/'+payload.id)
+ await navigate('#create/preview')
+ assert.match(host.innerHTML,/View my free card/)
+ assert.deepEqual(state.requests,['/api/checkout'])
+})
+
+test('a stale free offer needs fresh consent and never retries as a paid checkout',async t=>{
+ const store=newShopper()
+ const {host,select,click,state,saved}=await workshop(t,card,undefined,store)
+ state.respond=()=>{store.firstFree=false;return Response.json({error:'Already used'},{status:409})}
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.equal(location.hash,'#create/preview')
+ assert.equal(saved().order,'')
+ assert.deepEqual(state.requests,['/api/checkout'])
+ assert.match(host.innerHTML,/data-act="checkout" disabled>Pay CHF 10 with Stripe/)
+ assert.match(select('#mkStatus').innerHTML,/haven’t been charged/)
+})
+
+test('the stamp loads memes only on demand and a failed gallery still allows uploads and retries',async t=>{
+ const loads=[]
+ install(t,'Image',class{set src(url){loads.push(url);this.onerror()}})
+ const {host,select,click}=await workshop(t)
+ const toggle=open=>host.toggle({target:{id:'stampExtras',isConnected:true,open}})
+ await toggle(false)
+ assert.deepEqual(loads,[])
+ await toggle(true)
+ assert.deepEqual(loads,memes.map(([file])=>'/reactions/'+file))
+ let picked=false
+ select('#stampFile').click=()=>{picked=true}
+ await click('stampPick')
+ assert.equal(picked,true)
+ await toggle(false);await toggle(true)
+ assert.equal(loads.length,2*memes.length)
+})
+
+test('switching memes embeds a full still, preserves the caption and never changes the album',async t=>{
+ const {host,doc,state,click,type,saved,navigate}=await workshop(t,{photos:[original],ratios:[1.5]})
+ const loads=[]
+ install(t,'Image',class{naturalWidth=1200;naturalHeight=800;set src(url){loads.push(url);this.onload()}})
+ const crops=[],make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(_image,...rect){crops.push(rect)}}),
+  toDataURL:()=>stampPhoto
+ }
+ await host.toggle({target:{id:'stampExtras',isConnected:true,open:true}})
+ await click('reaction:4acd7j.png')
+ assert.equal(saved().stampReaction,'4acd7j.png')
+ assert.equal(saved().stampPhoto,stampPhoto)
+ type('secret','Caught you!')
+ await click('reaction:1h7in3.jpg')
+ assert.deepEqual(crops,[[0,0,720,480],[0,0,720,480]])
+ assert.equal(loads.length,memes.length)
+ assert.equal(saved().stampReaction,'1h7in3.jpg')
+ assert.equal(saved().secret,'Caught you!')
+ assert.deepEqual(saved().photos,[original])
+ await navigate('#create/chat')
+ assert.ok(host.innerHTML.includes('data-act="reaction:1h7in3.jpg" aria-pressed="true"'))
+ await click('stampRemove')
+ assert.equal(saved().stampReaction,undefined)
+ assert.equal(saved().stampPhoto,undefined)
+ assert.equal(saved().secret,'Caught you!')
+ assert.deepEqual(saved().ratios,[1.5])
+ assert.deepEqual(state.requests,[])
+})
+
 test('a stamp image alone keeps a draft and never enters the album or the interview',async t=>{
  const {host,doc,state,saved,click,type}=await workshop(t)
  let closed=false

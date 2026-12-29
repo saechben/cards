@@ -19,7 +19,7 @@ test('German account, privacy and checkout text preserve names, prices and links
   globalThis[key]=value
   t.after(()=>delete globalThis[key])
  }
- const account=await import('../public/make/account.js?v=21')
+ const account=await import('../public/make/account.js?v=22')
  const {shopHome,policy,agreement,gate}=await import('../public/make/shop.js')
  const counter={remaining:1,limit:2}
  const config={public:true,service:'walkthrough',account:{scope:'guest:test',name:'Guest'},supportEmail:'hello@example.test',
@@ -50,4 +50,12 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.match(agreement(live),/Verkaufsbedingungen/)
  assert.match(policy('terms',live),/CHF 4\.50/)
  assert.match(policy('privacy',live),/Pictures &amp; Words<br>Lindenweg 2/)
+ const offer={...live,firstFree:true}
+ shopHome(offer)
+ assert.match(element('shopPrice').textContent,/erste Karte ist gratis.*CHF 4\.50 pro Karte/)
+ assert.match(gate({...offer,account:null}),/gratis für neue Konten.*Drei Änderungen.*30 Tage/)
+ assert.match(agreement(offer),/kostenlose Karte jetzt/)
+ assert.doesNotMatch(agreement(offer),/Zahlung|Kauf/)
+ assert.match(policy('terms',{...offer,firstFree:false}),/Speichern fehl.*einmal pro Konto/)
+ assert.match(policy('privacy',offer),/Stripe nicht zum Einsatz.*nach Ablauf oder Löschung/)
 })
