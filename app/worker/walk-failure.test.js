@@ -237,11 +237,12 @@ test('Interview in the Photos menu returns directly to the active chat with edit
  assert.deepEqual(state.requests,[])
 })
 
-test('only voice shows an interview notice and both modes retain the optional extras',async t=>{
+test('switching interview modes keeps the optional extras without a notice under Start',async t=>{
  const {host,click}=await workshop(t)
  for(const channel of ['write','talk','write']){
   await click('choose:'+channel)
-  assert.equal(host.innerHTML.includes('class="notice"'),channel==='talk')
+  assert.doesNotMatch(host.innerHTML,/class="notice"|Audio streams to OpenAI|Audio wird an OpenAI/)
+  assert.match(host.innerHTML,/data-act="begin"/)
   assert.doesNotMatch(host.innerHTML,/Your answers go to|These two fields stay out/)
   assert.match(host.innerHTML,/data-field="secret"/)
   assert.match(host.innerHTML,/data-field="gift"/)

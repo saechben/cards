@@ -166,7 +166,7 @@
 .method i{margin-left:auto;width:17px;height:17px;border-radius:50%;border:1px solid #c5b7a8;background:white}
 .method[aria-pressed=true] i{border:5px solid var(--red)}
 .welcome .begin{min-width:228px}
-.welcome .notice,.thread .chatTip{font-size:13px;margin:13px auto 0;text-align:center;text-wrap:balance}
+.thread .chatTip{font-size:13px;margin:13px auto 0;text-align:center;text-wrap:balance}
 .welcome .extras{max-width:450px;margin-top:24px}
 .welcome .extras summary{color:#654a3f}
 .interviewBar,.switchMode,.endInterview,.sendReply{display:flex;align-items:center;justify-content:center}
