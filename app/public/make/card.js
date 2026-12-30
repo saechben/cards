@@ -304,16 +304,16 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   const anim=[leaf.animate([{height:from+'px'},{height:to+'px'}],
    accent?{...timing,easing:'cubic-bezier(.33333,0,.66667,1)'}:timing)]
   const move=(side,frames)=>anim.push(side.animate(frames,turn))
-  let overlay
+  let customTurn=false
   if(accent){
-   try{overlay=contextTurn(leaf,front,reverse,accent,back,anim)}
+   try{customTurn=contextTurn(leaf,front,reverse,accent,back,anim)}
    catch{
     // Older SVG implementations may not support path sampling or animation.
     // Keep the normal paper turn and the original height animation.
     for(const a of anim.splice(1))a.cancel()
    }
   }
-  if(!overlay&&kind==='flip'){
+  if(!customTurn&&kind==='flip'){
    const tall=first&&reverse.offsetHeight>w
    const frame=(index,side)=>{
     const t=index/32,edge=Math.sin(Math.PI*t)
@@ -324,7 +324,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
      filter:'brightness('+(1-.38*edge)+')',boxShadow:'0 '+(6+edge*14)+'px '+(10+edge*23)+'px #21120961'}
    }
    for(const [side,node] of [front,reverse].entries())move(node,Array.from({length:33},(_,j)=>frame(j,side)))
-  }else if(!overlay){
+  }else if(!customTurn){
    front.style.zIndex='2'
    if(kind==='fold')front.style.transformOrigin='0 50%'
    const out=kind==='fold'?'rotateY(-91deg)':kind==='fade'?'none':'translateX(-104%) rotate(-5deg)'
@@ -334,7 +334,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
    move(reverse,[{transform:'scale(.945)',filter:'brightness(.76)'},{transform:'none',filter:'brightness(1)'}])
   }
   Promise.allSettled(anim.map(a=>a.finished)).then(()=>{
-   overlay?.remove()
+   leaf.querySelector('.turnInk')?.remove()
    old.remove()
    leaf.classList.remove('inTransit')
    for(const a of anim)a.cancel()

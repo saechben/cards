@@ -5,12 +5,12 @@ import {standalone} from '../public/make/card.js'
 
 // Exercise the actual offline script, which has no imports or browser globals
 // beyond the DOM. A static text assertion would miss a misplaced dependency.
-function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,choreography,language='de'}={}){
+function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,choreography,animations,language='de'}={}){
  function element(tag){
   const node={tag,className:'',children:[],dataset:{},style:{setProperty(key,value){this[key]=value}},
    setAttribute(key,value){this[key==='class'?'className':key]=value},
-   replaceChildren(...items){this.children=items},
-   prepend(...items){this.children.unshift(...items)},
+   replaceChildren(...items){this.children=[];this.append(...items)},
+   prepend(...items){this.children.unshift(...items);for(const n of items)n.parent=this},
    append(...items){this.children.push(...items);for(const n of items)n.parent=this},
    remove(){this.parent.children=this.parent.children.filter(n=>n!==this)},
    showModal(){this.open=true},
@@ -23,7 +23,12 @@ function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,choreogra
    },
    querySelector(selector){return this.querySelectorAll(selector)[0]},
    getAnimations(){return []},contains(){return false},
-   animate(){throw Error('Reduced motion must skip animations')}
+   isConnected:true,clientWidth:360,offsetWidth:360,offsetHeight:240,
+   animate(frames,timing){
+    if(!animations)throw Error('Reduced motion must skip animations')
+    animations.push({node:this,frames,timing})
+    return {finished:Promise.resolve(),cancel(){}}
+   }
   }
   node.classList={
    add(...names){node.className+=' '+names.join(' ')},
@@ -42,7 +47,7 @@ function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,choreogra
  ]
  const delivery={name,language,motion:'auto',choreography,stationery:'postcard-v1',design,artwork,pages,stampPhoto,photos:['a','b','c']}
  const html=standalone(delivery,[],'','')
- runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,matchMedia:()=>({matches:true})})
+ runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,matchMedia:()=>({matches:!animations})})
  return host
 }
 
@@ -179,15 +184,43 @@ test('the compiled margin sketch appears on the reverse of a standalone card',as
  assert.equal(sheet.querySelector('.setText').textContent,record.letter)
 })
 
-test('reduced motion skips the landing and a custom turn in a downloaded card',async()=>{
- const choreography={arrival:'drift',page:3,action:'trace',ink:'sea',durationMs:1220,path:'M 10 90 Q 85 11 133 25',mark:''}
- const host=readCard({cover:'print',turn:'flip',album:'stack',motif:'none'},'',undefined,{choreography})
- const next=host.querySelector('.advance')
- await next.onclick()
- next.onclick()
- next.onclick()
- assert.ok(host.querySelector('.collection-stack'))
- assert.ok(!host.querySelector('.turnInk'))
- host.querySelector('.rewind').onclick()
- assert.equal(host.querySelector('.setText').textContent,'The sky over the lake.')
+const quiet={arrival:'drift',page:2,action:'turn',ink:'ink',durationMs:1500,path:'',mark:''}
+test('downloaded quiet cards move both faces for the authored time, and can turn back',async()=>{
+ const animations=[]
+ const host=readCard({cover:'print',turn:'slide',motif:'none'},'',undefined,{choreography:quiet,animations})
+ await host.querySelector('.advance').onclick()
+ for(const [button,direction] of [['.advance','normal'],['.rewind','reverse']]){
+  animations.length=0
+  host.querySelector(button).onclick()
+  const faces=animations.filter(({node})=>node.classList.contains('paperFace'))
+  assert.equal(faces.length,2)
+  assert.ok(!host.querySelector('.turnInk'))
+  for(const {frames,timing} of faces){
+   assert.equal(timing.duration,quiet.durationMs)
+   assert.equal(timing.direction,direction)
+   // A generic flip could inherit the timing but would not lift off the desk.
+   const middle=frames[Math.floor(frames.length/2)]
+   assert.match(middle.transform,/translate3d\([^,]+,[^,]+,[1-9][\d.]*px\)/)
+   assert.notEqual(middle.boxShadow,frames[0].boxShadow)
+   assert.ok(frames.every(frame=>!frame.transform.includes('NaN')))
+  }
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(host.querySelectorAll('.paperFace').length,1)
+  assert.ok(!host.querySelector('.inTransit'))
+ }
+})
+
+test('reduced motion skips the landing and custom turns in downloaded cards',async()=>{
+ const trace={arrival:'drift',page:3,action:'trace',ink:'sea',durationMs:1220,path:'M 10 90 Q 85 11 133 25',mark:''}
+ for(const choreography of [trace,quiet]){
+  const host=readCard({cover:'print',turn:'flip',album:'stack',motif:'none'},'',undefined,{choreography})
+  const next=host.querySelector('.advance')
+  await next.onclick()
+  next.onclick()
+  next.onclick()
+  assert.ok(host.querySelector('.collection-stack'))
+  assert.ok(!host.querySelector('.turnInk'))
+  host.querySelector('.rewind').onclick()
+  assert.equal(host.querySelector('.setText').textContent,'The sky over the lake.')
+ }
 })

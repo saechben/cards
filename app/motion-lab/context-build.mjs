@@ -23,7 +23,7 @@ for(const [id,story] of Object.entries(interviews)){
  const photo=id==='quiet'?'shore':id
  pictures[photo]??='data:image/jpeg;base64,'+(await readFile(path.join(fixtures,photo+'.jpg'))).toString('base64')
  const record=records[id]
- // Offline replay of the actual agent's response, through the same studio
+ // Replay the reviewed writer samples through the same studio
  // parser, copy checks and validation as a live interview. No API credentials.
  const request=prepareStudio({messages:['What’s the story behind this photograph?',story],interview:true,finish:true,ratios:[1.5]})
  engine.complete=async(_env,_rules,_input,schema)=>{
@@ -34,6 +34,9 @@ for(const [id,story] of Object.entries(interviews)){
  assert.equal(card.usage.attempts,1)
  assert.equal(card.pages.length,2)
  assert.deepEqual(card.choreography,record.motion==='auto'?record.choreography:undefined)
+ // The quiet example needs a real, unillustrated turn. A static response
+ // would otherwise pass validation and silently disable the player.
+ if(id==='quiet')assert.equal(card.choreography?.action,'turn')
  const {name,sign,letterArt,choreography,motion,theme,lettering}=card
  cards[id]={photo,name,sign,letterArt,choreography,motion,theme,lettering,story,
   title:card.pages[0].title,hello:card.pages[1].title,text:card.pages[1].text}

@@ -14,6 +14,8 @@ Use one idea when it fits the interview. Open the source to study the technique.
 
 ## How the object moves
 
+See the [four examples in the card guide](../app/ENGINE.md#four-examples-from-the-motion-study). Compare the surf in Homecoming with the slow paper turn in Thank you. The photograph is identical. The sender’s reason for choosing it changes the movement.
+
 Try the [two pivots in David DeSandro’s demo](https://3dtransforms.desandro.com/card-flip) and compare the [stiff and flexible leaves in StPageFlip](https://nodlik.github.io/StPageFlip/). Use [Material’s elevation guide](https://m3.material.io/styles/elevation/applying-elevation) to study the relationship between contact and shadow.
 
 - A folded cover pivots on the crease. Keep the inside below it still. Use a short contact shadow in the fold and make the lifted edge’s shadow broader as the angle increases. A loose print flips around its centre. Render the reverse separately so letters never mirror.

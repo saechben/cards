@@ -13,6 +13,31 @@ export function contextTurn(leaf,front,reverse,cue,back,animations){
  const move=(node,frames,easing='linear')=>animations.push(node.animate(frames,{
   duration:durationMs,direction:back?'reverse':'normal',fill:'both',easing
  }))
+ // For an understated turn, lift the free edge first. The card changes
+ // hands over its centre and settles without a bounce or a drawn layer.
+ if(action==='turn'){
+  const width=leaf.clientWidth
+  for(const [side,node] of [front,reverse].entries()){
+   move(node,Array.from({length:73},(_,j)=>{
+    const t=j/72
+    const turn=t*t*(3-2*t)
+    const arc=Math.sin(Math.PI*turn)
+    const tilt=Math.sin(Math.PI*2*turn)
+    // Keep the low edge above the desk. The perspective distance is
+    // three sheet widths, so compensate as the sheet nears the viewer.
+    const lift=.51*width*arc
+    const scale=1-.19*arc
+    const angle=(side-turn)*180
+    return {
+     transform:'translate3d('+(-4.3*tilt)+'%,'+(-3.1*arc)+'%,'+lift+'px) rotateZ('+(-3.4*arc)+'deg) rotateY('+angle+'deg) scale('+scale+')',
+     filter:'brightness('+(1-.25*arc+.045*tilt)+')',
+     boxShadow:'0 '+(3+17*arc)+'px '+(8+24*arc)+'px rgb(52 31 16 / '+(.21-.11*arc)+')'
+    }
+   }))
+  }
+  return true
+ }
+ if(action==='none')return false
  const overlay=svg('svg',{viewBox:'0 0 160 100',preserveAspectRatio:'none','aria-hidden':'true',
   fill:'none','stroke-linejoin':'round','stroke-linecap':'round',class:'turnInk'})
  Object.assign(overlay.style,{position:'absolute',inset:'0',width:'100%',height:'100%',zIndex:'3',pointerEvents:'none',overflow:'hidden'})
@@ -106,5 +131,5 @@ export function contextTurn(leaf,front,reverse,cue,back,animations){
   }))
  }
  leaf.prepend(overlay)
- return overlay
+ return true
 }

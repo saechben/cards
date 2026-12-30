@@ -8,7 +8,7 @@ const captions={
  ridge:['That red cabin was our entire first date.','A small ink gondola follows the angle of the real cable as the card turns. The pylon reappears in the margin.'],
  shore:['I’d like my terrible Saturday alarm back.','The shore in the photograph gives the page turn its shape. The two boards turn up again beside the letter.'],
  bake:['We both tried to catch the last cherry…','One little cherry comes loose, falls and bounces twice. A splatter of cream signs off the joke.'],
- quiet:['We just sat out there on those two boards in silence.','The same photograph has a different meaning here. The page changes on a tap, without a moving illustration or an animated envelope.']
+ quiet:['We just sat out there on those two boards in silence.','The envelope drifts down. The photograph lifts and turns slowly in the light, leaving the water undisturbed.']
 }
 const desk=$('.plane'),player=makePlayer(desk)
 const {sheet,front,back,insert,pageShade}=player
@@ -67,21 +67,29 @@ function select(next,first=false){
  // Build once on visible faces so sampled paths use real dimensions.
  player.sheet.hidden=false
  measure()
- if(cue&&!still()){
+ if(!still()){
   front.hidden=back.hidden=false
-  contextTurn(sheet,front,back,cue,false,turnTimes)
+  const duration=(end-turn)*1000
+  if(card.motion==='fade'){
+   for(const [side,node] of [front,back].entries())turnTimes.push(node.animate(
+    [{opacity:1-side},{opacity:side}],{duration,fill:'both',easing:'ease-in-out'}))
+  }else if(!cue||!contextTurn(sheet,front,back,cue,false,turnTimes)){
+   contextTurn(sheet,front,back,{action:'turn',durationMs:duration},false,turnTimes)
+  }
   for(const a of turnTimes){a.pause();a.currentTime=0}
  }
  render(turn)
- if(!first&&!still())play(turn-.46)
+ if(!first&&!still())play(turn)
 }
 function render(time){
  now=Math.max(0,Math.min(time,marks[4]))
+ pageShade.style.translate=''
+ pageShade.style.scale=''
  let t=Math.min(now,marks[2])
  if(still())t=now<marks[1]?marks[1]:marks[2]
  paint(player,index,t,width)
  const phase=Math.min(1,Math.max(0,(now-marks[2])/(marks[3]-marks[2])))
- for(const a of turnTimes)a.currentTime=phase*card.choreography.durationMs
+ for(const a of turnTimes)a.currentTime=phase*(marks[3]-marks[2])*1000
  const moving=turnTimes.length>0
  const reversed=phase>=.5
  if(still()){
@@ -90,10 +98,16 @@ function render(time){
  }
  front.hidden=!moving&&reversed;back.hidden=!moving&&!reversed
  front.setAttribute('aria-hidden',String(reversed));back.setAttribute('aria-hidden',String(!reversed))
- if(moving&&phase>0&&phase<1&&card.choreography.action!=='wash'){
-  const lift=Math.sin(Math.PI*Math.min(1,Math.max(0,(phase-.32)/.68)))
+ const action=card.choreography?.action
+ if(moving&&phase>0&&phase<1&&action!=='wash'&&card.motion!=='fade'){
+  const plain=!action||action==='turn'||action==='none'
+  const lift=Math.sin(Math.PI*(plain?phase*phase*(3-2*phase):Math.min(1,Math.max(0,(phase-.32)/.68))))
   pageShade.style.opacity=String(.255-.17*lift)
   pageShade.style.filter='blur('+(width*(.021+.075*lift))+'px)'
+  if(plain){
+   pageShade.style.translate=(width*.035*lift)+'px '+(width*.055*lift)+'px'
+   pageShade.style.scale=(1-.84*lift)+' 1'
+  }
  }
  const step=Math.min(3,marks.findLastIndex(m=>now>=m))
  const progress=step+(now-marks[step])/(marks[step+1]-marks[step])
@@ -117,6 +131,7 @@ function stop(){
  if(marks)status()
 }
 function tick(t){
+ if(t<last){frame=requestAnimationFrame(tick);return}
  now+=(t-last)*rate/1000;last=t
  render(now)
  if(now>=marks[4])stop()
@@ -126,12 +141,15 @@ function play(from){
  stop()
  if(still()){render(from<marks[2]?marks[2]:marks[3]);return}
  playing=true;render(from)
- last=performance.now();frame=requestAnimationFrame(tick)
+ // Let the reader register the cover. Rewinding into the opening instead
+ // would bring the departing envelope back behind the photo on replay.
+ last=performance.now()+(from===marks[2]?360:0)
+ frame=requestAnimationFrame(tick)
 }
 function togglePlay(){
  if(playing)return stop()
  if(still()){render(now>=marks[3]?marks[2]:marks[3]);return}
- play(now>=marks[3]?marks[2]-.46:now)
+ play(now>=marks[3]?marks[2]:now)
 }
 for(const button of stories){
  button.querySelector('img').src=pictures[cards[button.dataset.id].photo]
@@ -140,7 +158,7 @@ for(const button of stories){
 clips.forEach((button,j)=>button.onclick=()=>{
  stop()
  if(still()||j===3)render(still()?[0,marks[2],marks[3],marks[3]][j]:marks[4])
- else play(marks[j]-(j===2?.46:0))
+ else play(marks[j])
 })
 touch.onclick=toggle.onclick=togglePlay
 $('#other').onclick=()=>select(id==='shore'?'quiet':'shore')

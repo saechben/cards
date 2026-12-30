@@ -14,22 +14,40 @@ After each successful generation or edit, [template storage](worker/templates.js
 
 The [writer](worker/studio.js) plans the movement in the same response as the words and photographs. Start with what the sender wants the recipient to feel, then look for a physical detail with a shape or direction. Pick two adjacent pages and imagine what the reader will discover between them. The gesture should still make sense with the occasion and names removed.
 
-Consider the same photo of a park bench in two interviews. One sender remembers a dog racing back under the bench with a stolen mitten. A tiny mitten can dart along a low, crooked path just before the punchline. Another sender remembers the friend who sat beside them in silence. Let the envelope settle softly and give the note room. The photograph alone cannot make that choice.
+**Let the paper turn gently on quiet cards.** When the sender asks for restraint or no embellishments, use `motion: auto` with `action: turn`. Reserve `motion: still` for an explicit request to skip animation. A recipient’s reduced motion setting always takes priority.
 
 1. Choose how the envelope arrives. Use `drop` for a distinct landing, `drift` for a gentler descent, or `none`.
 2. With `motion: auto`, choose at most one transition to personalise. The destination `page` is one-based. Page 2 reveals the letter. Later pages can reveal a print, a short story or the closing line. Leave all other turns to the reader. Never add filler to make a transition possible.
-3. Give the gesture a path, a contrasting ink and a duration of 650 to 1800 ms. Keep it away from faces and the line the recipient is about to read. Try a short, tight movement for a quick joke or a longer, smoother one for a pause. Avoid importing personal movement from a template.
+3. Give the transition a duration of 650 to 1800 ms. Try a short movement for a quick joke or a longer one for a pause. If a drawing or contour belongs in the story, choose contrasting ink and keep the path clear of faces and the line the recipient is about to read.
+
+### Four examples from the motion study
+
+Homecoming and Thank you use the same photograph. The first sender misses a shared ritual. The second is grateful for a friend’s silence. Use the interview to decide which part of the memory deserves movement. The timings below describe these four cards only.
+
+| Story | Envelope | Transition to the letter | Why it fits |
+| --- | --- | --- | --- |
+| First date | B · Drift | `carry` · 1720 ms | A tiny gondola climbs at the angle of the photographed cable. The whole date took place in that cabin. |
+| Homecoming | B · Drift | `wash` · 1490 ms | The edge of the breaking surf sweeps across the paper, recalling the friends’ early Saturday surf sessions. |
+| Birthday | A · Drop | `carry` · 900 ms | A cherry falls from the cake and bounces twice. The letter reveals who caught the cream. |
+| Thank you | B · Drift | `turn` · 1500 ms | The photograph rests, then the paper lifts and its shadow shifts as the letter comes into view. The two friends stay undisturbed. |
+
+### Writer controls
 
 | Action | Direction for the writer |
 | --- | --- |
 | `trace` | Draw a distinctive contour or trajectory, such as a particular kink in a familiar route. |
 | `carry` | Draw a small object in `mark` and give it a path with the right weight and direction. |
 | `wash` | Let the next page appear from left to right behind a contour taken from the scene. The contour runs down the page from y=0 to y=100. Keep every x between 40 and 120 and every y at least as large as the previous y, including control points. |
+| `turn` | Use light and shadow on the paper alone. For a quiet turn, try 1350 to 1650 ms. Set the destination `page`, leave `path` and `mark` empty and set `ink` to `ink`. |
 | `none` | Keep the ordinary turn if the gesture would distract, expose private information or depend on an invented detail. Set `page` to 0, `ink` to `ink`, `durationMs` to 1000, and leave the two paths empty. |
 
 The [validator](public/make/choreography.js) bounds the writer’s `choreography`. Use a 160 × 100 frame for the trajectory or contour with the origin at top left. Start with one `M` and follow it with absolute `L`, `Q` or `C` commands. Only `carry` uses `mark`, a 32 × 32 sketch that also allows multiple strokes and `Z`. Use in-bounds integers, explicit commands and at most 480 characters per path. Choose ink from `sea`, `pine`, `rose`, `sun`, `paper` or `ink`. The reader owns the animation. No scripts, markup, remote media or explanation of the sender’s intent belong in these fields.
 
 Keep the gesture on the same story beat during edits, removing it if that beat disappears. A malformed gesture falls back to the ordinary reader without a paid repair. A sender’s fade or still preference overrides the choreography. Respect reduced motion on the recipient’s device. Keep paths and marks out of the reusable design library.
+
+### Optional animated photo study
+
+The browser renders every page turn locally. A future premium experiment could use Kling to bring one photograph to life. For the gondola, try a few seconds of travel up the cable, with the camera fixed. Keep the card, handwriting and stamp in the browser so every word stays legible. Test with synthetic photos first. Before sending a personal photo to a video provider, show the cost and get the sender’s permission for that image. Keep the still photo available if the clip fails, the reader is offline or reduced motion is enabled.
 
 ## Reference data
 

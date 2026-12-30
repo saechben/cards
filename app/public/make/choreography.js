@@ -6,9 +6,14 @@ export function normalizeChoreography(value,pageCount){
  const {arrival,page,action,path,mark,ink,durationMs}=value
  if(!['drop','drift','none'].includes(arrival))return
  if(action==='none')return {arrival,page:0,action,path:'',mark:'',ink:'ink',durationMs:1000}
- if(!['carry','trace','wash'].includes(action)||!['sea','pine','rose','sun','paper','ink'].includes(ink))return
  if(!Number.isInteger(pageCount)||!Number.isInteger(page)||page<2||page>pageCount)return
  if(!Number.isInteger(durationMs)||durationMs<650||durationMs>1800)return
+ // A timed paper turn needs a real destination, but no drawing.
+ if(action==='turn'){
+  if(path!==''||mark!==''||ink!=='ink')return
+  return {arrival,page,action,path,mark,ink,durationMs}
+ }
+ if(!['carry','trace','wash'].includes(action)||!['sea','pine','rose','sun','paper','ink'].includes(ink))return
 
  // A single continuous trajectory or an independent 32x32 pen drawing.
  // Explicit absolute commands keep every control point inside the frame.
