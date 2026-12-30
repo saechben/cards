@@ -86,3 +86,5 @@
  .thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:22px}
  #designTray .designRail{padding-inline:7px}
 }
+
+#designTray button:disabled,.methods .method:disabled{opacity:.55;cursor:default;pointer-events:none}

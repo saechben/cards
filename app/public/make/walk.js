@@ -4,7 +4,7 @@ import {readReply,report,reportStartup} from './recovery.js?v=4'
 import {collectJob} from './collect-job.js?v=1'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=19'
+import {liveInterview} from './realtime.js?v=20'
 import {building} from './building.js?v=2'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=22'
@@ -228,6 +228,7 @@ async function switchCard(id){
  if(seq!==epoch)return false
  if(id&&!draft)throw Error(t('This draft is no longer available on this device.','Dieser Entwurf ist auf diesem Gerät nicht mehr verfügbar.'))
  data=draft?restore(draft):empty()
+ trayOpen=undefined
  await save()
  return seq===epoch
 }
@@ -297,7 +298,7 @@ function photos(){
  const has=data.photos.length,old=!!data.pages.length,returning=reviewDraft===data.id
  return '<section class="upload">'+intro(t('Start with <em>your photos.</em>','Zuerst <em>deine Fotos.</em>'),t('Pick up to 12 favourites. We’ll turn them into a card together.','Wähle bis zu 12 Lieblingsfotos aus. Gemeinsam machen wir daraus eine Karte.'))+
  '<input id="mkFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden>'+
- (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="'+t('Photo ','Foto ')+(i+1)+'"><button class="cross" aria-label="'+t('Remove photo ','Foto entfernen · ')+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
+ (has?'<div class="contactSheet">'+data.photos.map((v,i)=>'<div><img src="'+v+'" alt="'+t('Photo ','Foto ')+(i+1)+'">'+(has>1?'<span class="photoIndex" aria-hidden="true">'+(i+1)+'</span>':'')+'<button class="cross" aria-label="'+t('Remove photo ','Foto entfernen · ')+(i+1)+'" data-act="removePhoto:'+i+'">×</button></div>').join('')+
  (has<12?btn('files',t('+ Add photos','+ Fotos hinzufügen'),'morePhotos'):'')+'</div>':
  '<button class="drop" data-act="files"><svg class="addPrint" viewBox="0 0 64 58" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="46" height="41" rx="6" fill="#fffcf6"/><path d="m8 40 14-13 12 11 7-7 11 10"/><circle cx="34" cy="21" r="3"/><circle cx="52" cy="12" r="10" fill="#fff3e5"/><path d="M47 12h10M52 7v10"/></svg><span class="pill">'+t('Choose photos ','Fotos auswählen ')+arrow+'</span><span>'+t('or drop them here','oder hier ablegen')+'</span></button>')+
  (has?'<small class="photoCount">'+has+t(' / 12 photos',' / 12 Fotos')+'</small>':'')+
@@ -369,8 +370,10 @@ function stampFields(){
   (photo?t('Punchline (optional)','Dein Spruch (optional)'):t('A little P.S.','Ein kleines PS'))+'"></div>'+
   (data.step==='preview'?'<div class="stampActions">'+btn('stampTry',t('Try it','Ausprobieren'),'link',!photo&&!caption.trim())+'</div>':'')+'</div>'
 }
+const voiceAvailable=()=>config.realtime&&accountUsage()?.voice.remaining!==0
+const briefHint=()=>t('Usually 2–4 questions. You can finish anytime.','Meist 2–4 Fragen. Du kannst jederzeit aufhören.')
 function interviewEntry(){
- if(!config.realtime)data.channel='write'
+ if(!voiceAvailable()||data.prompt.trim())data.channel='write'
  if(!config.ai){
   const local=['127.0.0.1','localhost'].includes(location.hostname)
   return '<section class="chatDesk welcome">'+intro(t('The interview is <em>offline.</em>','Das Interview ist <em>offline.</em>'),local?
@@ -386,10 +389,10 @@ function interviewEntry(){
   '<div class="limitActions">'+btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
   btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</div></section>'
  const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
- const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
+ const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" '+(key==='talk'&&!voiceAvailable()?'disabled ':'')+'aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="'+t('Review photos','Fotos ansehen')+'">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
- '<h1>'+t('How shall we <em>chat?</em>','Wie möchtest du <em>erzählen?</em>')+'</h1><p>'+t('Tell me about them. I’ll use your stories to write a card in your voice.','Erzähl mir, was euch verbindet. Daraus schreibe ich eine Karte, die nach dir klingt.')+'</p>'+
+ '<h1>'+t('How shall we <em>chat?</em>','Wie möchtest du <em>erzählen?</em>')+'</h1><p>'+briefHint()+'</p>'+
  limitNotice()+'<div class="methods" role="group" aria-label="'+t('Interview mode','Art des Interviews')+'">'+(config.realtime?mode('talk',wave,t('Talk','Sprechen'),talk):'')+mode('write',pen,t('Write','Schreiben'),t('Chat by text','Im Chat'))+'</div>'+
  btn('begin',(data.turns.length?t('Resume interview','Interview fortsetzen'):t('Start interview','Interview starten'))+arrow,'pill begin')+
  '<details id="stampExtras" class="extras" '+(data.secret||data.gift||data.stampPhoto?'open':'')+'><summary>'+t('Hide an image, note or gift','Bild, Nachricht oder Geschenk verstecken')+'</summary>'+
@@ -397,7 +400,7 @@ function interviewEntry(){
  '<label>'+t('Gift to unwrap','Geschenk zum Auspacken')+'<input data-field="gift" maxlength="190" value="'+h(data.gift)+'" placeholder="'+t('Dinner for two','Abendessen zu zweit')+'"></label></details></section>'
 }
 function interviewBar(talk){
- return '<div class="interviewBar">'+(config.realtime?btn('switch',talk?pen+t(' Switch to writing',' Zum Chat'):wave+t(' Switch to voice',' Zum Gespräch'),'switchMode'):'')+
+ return '<div class="interviewBar">'+(talk||voiceAvailable()?btn('switch',talk?pen+t(' Switch to writing',' Zum Chat'):wave+t(' Switch to voice',' Zum Gespräch'),'switchMode'):'')+
  btn('finish',t('End interview','Interview beenden'),'endInterview')+'</div>'
 }
 function latestQuestion(){
@@ -414,7 +417,7 @@ function showBuilding(){
 }
 function conversation(){
  if(!interviewActive)return interviewEntry()
- const examples=designTray(data.template,trayOpen??(data.turns.length>0&&!data.waiting))
+ const examples=designTray(data.template,trayOpen??(data.showDesigns===true&&!data.waiting))
  if(data.channel==='talk')return '<section class="voiceRoom" data-phase="idle">'+
  '<button class="aura" aria-label="'+t('Speak','Sprechen')+'" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
  '<div id="phase" role="status">'+t('Tap to speak','Zum Sprechen tippen')+'</div><h1>'+h(ask())+'</h1>'+
@@ -422,9 +425,9 @@ function conversation(){
  '<div id="voiceHint">'+t('You can interrupt or say “that’s all” to finish.','Du kannst mich unterbrechen oder mit „Das war’s“ aufhören.')+'</div>'+interviewBar(true)+'</section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
  return '<section class="thread"><div class="dialogue" role="log" aria-label="'+t('Your interview','Dein Interview')+'">'+[...data.turns,...(data.waiting?[]:[ask()])].map((line,i,lines)=>i>0&&i%2===0&&line===lines[i-2]?'':bubble(line,i)).join('')+'</div>'+
- examples+'<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+t('Write a reply…','Schreib eine Antwort …')+'">'+h(data.prompt)+'</textarea>'+
+ examples+'<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+(data.waiting?t('Take your time…','Lass dir Zeit …'):t('Write a reply…','Schreib eine Antwort …'))+'">'+h(data.prompt)+'</textarea>'+
  '<button aria-label="'+t('Send reply','Antwort senden')+'" class="sendReply" data-act="send" '+(data.prompt.trim()?'':'disabled')+'>'+arrow+'</button></div>'+
- interviewBar(false)+'<small class="chatTip">'+(data.waiting?t('Take your time. Continue whenever you’re ready.','Lass dir Zeit. Schreib weiter, wenn du so weit bist.'):t('You can ask for ideas or end the interview at any time.','Du kannst jederzeit nach Ideen fragen oder das Interview beenden.'))+'</small></section>'
+ interviewBar(false)+'<small class="chatTip" role="status">'+(data.waiting?t('Take your time. Continue whenever you’re ready.','Lass dir Zeit. Schreib weiter, wenn du so weit bist.'):briefHint())+'</small></section>'
 }
 function layoutCard(){
  const card=pageCard(),de=card.language==='de'
@@ -460,7 +463,10 @@ function checkoutPanel(){
  if(firstFree(config))return '<div class="bill"><b>'+t('Your first card','Deine erste Karte')+'</b><b>'+t('Free','Gratis')+'</b></div>'+
   agreement(config)+btn('checkout',t('Get my free card','Gratiskarte erhalten'),'pill',true)+
   '<small>'+t('No payment details needed. Additional cards cost CHF '+config.price/100+' each.','Keine Zahlungsdaten nötig. Jede weitere Karte kostet CHF '+config.price/100+'.')+'</small>'
- return '<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
+ const original=config.public&&available&&data.freeDelivery?
+  '<small class="terms">'+t('Your free card is unchanged. This version is a separate purchase.','Deine Gratiskarte bleibt unverändert. Diese Version kostet extra.')+
+  ' <a href="#order/'+h(data.freeDelivery)+'">'+t('View original','Original ansehen')+'</a></small>':''
+ return original+'<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
  (config.public&&available?agreement(config):'')+
  btn('checkout',test?t('Try demo checkout','Bezahlung ausprobieren'):!available?t('Checkout unavailable','Bezahlung nicht verfügbar'):config.service==='test'?t('Test Stripe checkout','Stripe-Zahlung testen'):t('Pay CHF ','CHF ')+config.price/100+t(' with Stripe',' mit Stripe bezahlen'),'pill',config.service==='disabled'||config.public)+
  (config.public?(config.service==='test'?'<small>'+t('Test payment only. No real charge.','Testzahlung. Es wird nichts abgebucht.')+'</small>':''):
@@ -498,6 +504,10 @@ function encodePhoto(img,width,height,limit,maxLength){
 function updateStamp(){
  data.order=''
  if(data.step!=='preview'||!data.pages[1])return
+ // Stamp edits update in place. Replace the old action once, leaving the
+ // active caption input and selection intact during subsequent keystrokes.
+ const free=$('[data-act=openFree]')
+ if(free)free.outerHTML=checkoutPanel()
  if(data.shared&&!data.shared.changed){
   data.shared.changed=true
   const panel=$('.shareCard')
@@ -543,6 +553,9 @@ async function importBatch(files){
   if(data!==draft)return
   if(!image){
    reasons.add(t('Some files couldn’t be opened. Try JPEG, PNG, AVIF or WebP.','Einige Dateien lassen sich nicht öffnen. Versuch es mit JPEG, PNG, AVIF oder WebP.'));continue
+  }
+  if(image.ratio>100){
+   reasons.add(t('One photo was too wide. Crop it and try again.','Ein Foto war zu breit. Schneide es zu und versuche es erneut.'));continue
   }
   if(image.src.length>1500000||size+image.src.length>11600000){
    reasons.add(t('Some photos were too large. Try smaller files.','Einige Fotos waren zu groß. Versuche es mit kleineren Dateien.'));continue
@@ -719,7 +732,7 @@ async function route(){
   if(step==='chat'&&(reviewDraft===data.id||resumeChat)){
    reviewDraft=undefined
    const usage=accountUsage()
-   if(!config.realtime||usage?.voice.remaining===0)data.channel='write'
+   if(!voiceAvailable()||data.prompt.trim())data.channel='write'
    interviewActive=config.ai&&usage?.cards.remaining!==0
   }
   draw()
@@ -771,9 +784,16 @@ function phase(state,label){
  orb.disabled=['waiting','thinking'].includes(state)
  orb.setAttribute('aria-label',({speaking:t('Skip question and listen','Frage überspringen und zuhören'),listening:t('Send answer','Antwort senden')})[state]||label)
 }
+function canSwitchToVoice(){
+ if(!voiceAvailable())return false
+ if(!data.prompt.trim())return true
+ note(t('Send or clear your reply before switching to voice.','Sende oder lösche deine Antwort, bevor du zum Gespräch wechselst.'))
+ $('.messageLine textarea')?.focus()
+ return false
+}
 function startLive(){
+ if(!canSwitchToVoice())return
  note('')
- const original=data.prompt.trim(),prior=data.turns.length
  live=liveInterview({draft:data.id,lang:language,styleHint:data.template,onStartup:ms=>{if(isWalkthrough(config))reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
   onWait:()=>{data.waiting=true;save()},
   onQuestion:q=>{
@@ -781,13 +801,18 @@ function startLive(){
    data.waiting=false;data.question=q;$('.voiceRoom h1').textContent=q;$('#heard').textContent='';save()
   },
   onTurns:turns=>{
-   if(original)turns[prior+1]=[original,turns[prior+1]].join(' ')
    if(trayOpen===undefined&&data.question&&$('#designTray'))$('#designTray').open=true
    data.turns=turns;data.prompt='';$('#heard').textContent=turns.at(-1);save()
   },
   onFinish:()=>{
    const next=afterVoice
    live=null;afterVoice=undefined
+   if(next?.exit)return saveAndLeave(next.exit)
+   if(next==='pause'){
+    if(voiceAvailable())return phase('idle',t('Paused · Tap to speak','Pausiert · Zum Sprechen tippen'))
+    data.channel='write';save();draw(false)
+    return note(t('No voice sessions left today. Continue in writing.','Für heute sind alle Sprachinterviews aufgebraucht. Schreib einfach weiter.'))
+   }
    if(next==='photos')return move('photos')
    if(next==='write'){data.channel='write';save();draw(false);startQuestion();return}
    locked(endInterview)
@@ -806,7 +831,7 @@ function startQuestion(){
  if(!document.hidden&&config.realtime)return startLive()
 }
 function endInterview(){
- if(live){live.finish();return}
+ if(live){afterVoice='finish';live.finish();return}
  stopVoice()
  if(data.turns.length||data.prompt.trim())return send(true)
  interviewActive=false;draw()
@@ -913,6 +938,9 @@ async function sendDraft(finish,compose){
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
  const turns=!edit&&message?[...data.turns,ask(),message]:data.turns
+ if(turns.length>120||JSON.stringify(edit?[[message],turns]:[turns,null]).length>24000)
+  return note(edit?t('Try a shorter edit. Your card is saved.','Versuche eine kürzere Änderung. Deine Karte ist gespeichert.'):
+   t('Your interview is full. Shorten this reply or clear it and finish.','Das Interview ist voll. Kürze die Antwort oder lösche sie und beende das Interview.'))
  const payload={draft:data.writerDraft||draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
@@ -929,6 +957,7 @@ async function sendDraft(finish,compose){
   $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent=t('Making changes…','Änderungen werden übernommen …')
  }else{
   pending=true
+  for(const button of document.querySelectorAll('#designTray button'))button.disabled=true
   if($('.switchMode'))$('.switchMode').disabled=true
   $('.endInterview').disabled=finish
   if($('.dialogue')){
@@ -1015,6 +1044,7 @@ async function sendDraft(finish,compose){
  }
  data.waiting=false
  if(result.question){
+  data.showDesigns=result.showDesigns===true
   data.turns=turns;data.question=result.question;data.prompt='';save()
   if(seq!==epoch)return
   if(ending){ending=false;return sendDraft(true,false)}
@@ -1143,15 +1173,17 @@ async function act(action){
  if(a==='compose'&&data.layoutOnly&&config.ai)return send(true,true)
  if(a==='talk')return talk()
  if(recording&&data.step==='preview')return
- if(a==='choose'&&(config.realtime||k==='write')){
+ if(a==='choose'&&(k==='write'||k==='talk'&&canSwitchToVoice())){
   data.channel=k;save();draw(false);$('[data-act="choose:'+k+'"]').focus({preventScroll:true});return
  }
  if(a==='begin'&&config.ai&&accountUsage()?.cards.remaining!==0){
+  if(!voiceAvailable()||data.prompt.trim())data.channel='write'
   trayOpen=undefined;interviewActive=true;draw()
   startQuestion();return
  }
- if(a==='switch'&&config.realtime){
+ if(a==='switch'){
   if(live){afterVoice='write';live.finish();return}
+  if(data.channel!=='talk'&&!canSwitchToVoice())return
   data.channel=data.channel==='talk'?'write':'talk';save();draw(false);startQuestion();return
  }
  if(a==='finish')return endInterview()
@@ -1245,16 +1277,22 @@ host.addEventListener('toggle',async event=>{
   if(!known.has(b.dataset.act))rail.append(b)
  }
 },true)
+async function saveAndLeave(href){
+ const seq=epoch
+ if(importing)await importing
+ if(seq!==epoch)return
+ if(await save()&&seq===epoch)location.href=href
+ else if(seq===epoch){
+  if(!live&&$('.voiceRoom')){data.channel='write';draw(false)}
+  $('#mkStorage')?.scrollIntoView({block:'nearest'})
+ }
+}
 host.addEventListener('click',async e=>{
  const leaving=e.target.closest('a[href="#story"],#mkStatus a')
- if(leaving&&(importing||needsSave())&&location.hash.startsWith('#create')){
+ if(leaving&&(live||importing||needsSave())&&location.hash.startsWith('#create')){
   e.preventDefault()
-  const seq=epoch
-  if(importing)await importing
-  if(seq!==epoch)return
-  if(await save()&&seq===epoch)location.href=leaving.href
-  else if(seq===epoch)$('#mkStorage')?.scrollIntoView({block:'nearest'})
-  return
+  if(live){afterVoice={exit:leaving.href};live.finish();return}
+  return saveAndLeave(leaving.href)
  }
  const b=e.target.closest('button[data-act]')
  if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
@@ -1319,8 +1357,11 @@ host.addEventListener('change',e=>{
 addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden&&saveTimer)save()
- if(document.hidden&&$('.voiceRoom')&&(voice||live)){
-  stopVoice();phase('idle',t('Paused · Tap to speak','Pausiert · Zum Sprechen tippen'))
+ if(document.hidden&&$('.voiceRoom')&&live){
+  // Mute the microphone immediately and let a pending transcript arrive.
+  // An explicit exit or mode switch already in progress takes precedence.
+  afterVoice??='pause'
+  live.finish()
  }else if(document.hidden&&voice){
   const at=Number($('#mock .keepsake')?.dataset.page||1)-1
   stopVoice();draw(false,at)

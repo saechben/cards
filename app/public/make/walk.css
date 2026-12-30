@@ -38,6 +38,7 @@
 .contactSheet{display:grid;grid-template-columns:repeat(6,1fr);gap:20px;margin-top:20px}
 .contactSheet>div{position:relative;padding:6px 6px 14px;background:white;box-shadow:0 3px 12px #42230b29;transform:rotate(-3deg)}
 .contactSheet>div:nth-child(even){transform:rotate(3deg)}
+.contactSheet .photoIndex{position:absolute;bottom:19px;left:11px;padding:2px 6px;border-radius:4px;background:#28231eed;color:#fff;font:700 13px/1.35 DM,sans-serif;font-variant-numeric:tabular-nums}
 .contactSheet img,.assign img{display:block;aspect-ratio:1;width:100%;object-fit:cover}
 .cross{position:absolute;background:var(--ink);color:white;font-size:20px;width:27px;height:27px;top:-7px;right:-7px;border-radius:50%}
 .mkField{display:block;font:bold 15px DM;margin:16px 0;min-width:0}

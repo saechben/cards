@@ -1,9 +1,26 @@
 import {voiceFailure} from './voice.js?v=18'
 import {de} from './locale.js?v=1'
+import {interviewBudget} from './interview-budget.js'
 
 const disconnected=de?'Die Verbindung wurde unterbrochen. Du kannst weiterschreiben.':'Voice disconnected. You can continue in writing.'
 const takeTime=de?'Lass dir Zeit…':'Take your time…'
 const listening=de?'Ich höre zu…':'Listening…'
+const missedAnswer=de?'Ich habe deine Antwort nicht verstanden. Schreib sie auf oder sprich sie noch einmal ein.':'I missed that answer. You can add it in writing or try voice again.'
+const replyDeadline=20000
+
+// A single long story may exceed the writer's per-message limit. Keep the
+// pieces under the same prompt so they count as one answer after a restart.
+function answerTurns(question,text){
+ const result=[]
+ while(text.length>2200){
+  let end=text.lastIndexOf(' ',2200)
+  if(end<1100)end=/[\uD800-\uDBFF]/.test(text[2199])?2199:2200
+  result.push(question,text.slice(0,end).trimEnd())
+  text=text.slice(end).trimStart()
+ }
+ result.push(question,text)
+ return result
+}
 
 function sessionFailure(error,ref){
  const has=code=>error?.code===code||error?.type===code
@@ -20,19 +37,25 @@ function sessionFailure(error,ref){
 // each with the question at speech start and flush in microphone order.
 export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait,lang=de?'de':'en',onStartup}){
  let ready=false
- let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,deadline,drain,grace,disconnect
- let current=question,spoken=false,responding=false,ref,connectedAt
+ let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,reply,deadline,drain,grace,disconnect
+ let current=question,spoken=false,responding=false,responseId,ref,connectedAt,lastInput
  const language=lang==='de'?'de':'en'
- const items=new Map(),history=[...turns]
+ const items=new Map(),history=[...turns],interruptedReplies=new Set()
+ const initial=interviewBudget(turns)
+ let atLimit=!initial.remaining
  const signal=new AbortController()
  function say(event){
   if(closed)return
   try{channel.send(JSON.stringify(event))}catch{fail(disconnected)}
  }
+ function expectReply(){
+  clearTimeout(reply)
+  reply=setTimeout(()=>fail(de?'Das Sprachgespräch reagiert nicht. Prüfe deine Antworten und schreib weiter.':'Voice isn’t responding. Check your answers and continue in writing.'),replyDeadline)
+ }
  function close(){
   if(closed)return
   closed=true
-  for(const timer of [connecting,deadline,drain,grace,disconnect])clearTimeout(timer)
+  for(const timer of [connecting,reply,deadline,drain,grace,disconnect])clearTimeout(timer)
   signal.abort()
   stream?.getTracks().forEach(t=>t.stop())
   if(audio){audio.pause();audio.srcObject=null}
@@ -49,11 +72,13 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  function flush(){
   if(!ending||closed||micActive||grace||disconnect)return
   for(const item of items.values())if(item.text===undefined)return
+  if(lastInput&&!lastInput.text&&!lastInput.waited)return fail(missedAnswer)
   close();onFinish()
  }
  function finish(){
   if(closed||ending)return
   ending=true
+  clearTimeout(reply)
   stream?.getTracks().forEach(t=>t.enabled=false)
   if(audio)audio.muted=true
   phase('thinking',de?'Gleich fertig…':'Finishing…')
@@ -61,21 +86,48 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   grace=setTimeout(()=>{grace=null;flush()},400)
   drain=setTimeout(()=>fail(de?'Deine letzte Antwort ist nicht angekommen. Prüfe den Verlauf und schreib den Rest.':'The last answer didn’t come through. Check the conversation and finish in writing.'),10000)
  }
+ function waitForSpeaker(){
+  clearTimeout(reply)
+  if(lastInput)lastInput.waited=true
+  onWait?.();phase('listening',takeTime)
+ }
+ function autoFinish(){
+  if(!lastInput||lastInput.waited||ending||micActive)return
+  // The model's decision can precede the transcript. A placeholder is not
+  // a final answer. Leave the mic open until we can tell the difference.
+  if(lastInput.text===undefined){
+   lastInput.pendingFinish=true
+   clearTimeout(reply)
+   reply=setTimeout(()=>fail(missedAnswer),10000)
+  }else if(/^[.\s…]+$/u.test(lastInput.text))waitForSpeaker()
+  else finish()
+ }
  function capture(id){
-  if(!items.has(id))items.set(id,{question:current})
+  if(!items.has(id)){
+   lastInput={question:current}
+   items.set(id,lastInput)
+   // VAD can trigger a spoken reply before the transcript reaches us. Count
+   // the prompt now, keeping fragments of the same answer under one question.
+   if(!atLimit){
+    const prompts=[...turns]
+    for(const item of items.values())prompts.push(item.question,'')
+    atLimit=!interviewBudget(prompts).remaining
+    if(atLimit&&audio)audio.muted=true
+   }
+  }
   return items.get(id)
  }
  function saveAnswers(interrupted=false){
   for(const entry of items.values()){
    if(entry.text===undefined&&!interrupted)break
    if(entry.saved||!entry.text)continue
-   if(entry.text.length>2200){
+   const parts=answerTurns(entry.question,entry.text)
+   if(history.length+parts.length>120||JSON.stringify([[...history,...parts],null]).length>24000){
     if(interrupted)continue
-    return de?'Deine Antwort war zu lang. Schreib sie bitte etwas kürzer.':'That answer was too long. Please shorten it in writing.'
+    return de?'Das Gespräch hat die maximale Länge erreicht. Prüfe vor dem Abschluss deine Antworten.':'There’s no more room in this interview. Check the answers before finishing.'
    }
-   if(history.length>=120)return de?'Das Gespräch hat die maximale Länge erreicht. Prüfe vor dem Abschluss deine Antworten.':'There’s no more room in this interview. Check the answers before finishing.'
    entry.saved=true
-   history.push(entry.question,entry.text)
+   history.push(...parts)
    onTurns([...history])
   }
  }
@@ -83,13 +135,19 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   if(closed)return
   switch(e.type){
    case 'input_audio_buffer.speech_started':
+    clearTimeout(reply)
+    if(responding&&responseId)interruptedReplies.add(responseId)
     micActive=true;capture(e.item_id)
     if(!ending)phase('listening',listening)
     break
    case 'input_audio_buffer.speech_stopped':
    case 'input_audio_buffer.committed':
     micActive=false;capture(e.item_id)
-    if(!ending)phase('thinking',de?'Ich überlege…':'Thinking…')
+    if(!ending){
+     expectReply()
+     phase('thinking',de?'Ich überlege…':'Thinking…')
+    }
+    flush()
     break
    case 'conversation.item.input_audio_transcription.completed':{
     const item=capture(e.item_id)
@@ -97,15 +155,18 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     item.text=e.transcript?.trim()||''
     const problem=saveAnswers()
     if(problem)return fail(problem)
+    if(item===lastInput&&item.pendingFinish)autoFinish()
     flush();break
    }
    case 'response.output_audio_transcript.done':
-    if(!ending&&e.transcript?.trim()){
+    if(!ending&&!micActive&&!atLimit&&!interruptedReplies.has(e.response_id)&&e.transcript?.trim()){
      current=e.transcript.trim().slice(0,600)
      onQuestion(current)
     }
     break
    case 'output_audio_buffer.started':
+    if(atLimit||micActive||interruptedReplies.has(e.response_id))break
+    clearTimeout(reply)
     spoken=true
     if(!ending)phase('speaking',de?'Ich spreche…':'Speaking…')
     if(!ending&&connectedAt!==undefined){
@@ -117,24 +178,25 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    case 'output_audio_buffer.cleared':
    case 'output_audio_buffer.stopped':
     spoken=false
-    if(!ending)phase('listening',listening)
+    if(!ending&&!atLimit)phase('listening',listening)
     break
-   case 'response.created':responding=true;break
+   case 'response.created':responding=true;responseId=e.response?.id;break
    case 'response.done':
-    responding=false
+    if(!e.response?.id||e.response.id===responseId)responding=false
+    if(interruptedReplies.has(e.response?.id))break
     if(e.response?.status==='failed')return fail(sessionFailure(e.response.status_details?.error,ref))
-    if(e.response?.status==='completed'&&!ending){
+    if(e.response?.status==='completed'&&!ending&&!micActive){
      const calls=e.response.output?.filter(o=>o.type==='function_call')||[]
      const wait=calls.find(o=>o.name==='wait_for_user')
      if(wait){
       // Acknowledge the call without creating a response. VAD will wake the agent.
       say({type:'conversation.item.create',item:{type:'function_call_output',call_id:wait.call_id,output:'Waiting silently.'}})
-      onWait?.();phase('listening',takeTime)
-     }else if(calls.some(o=>o.name==='finish_interview')&&!micActive)finish()
+      if(!closed)waitForSpeaker()
+     }else if(atLimit||calls.some(o=>o.name==='finish_interview'))autoFinish()
     }
     break
    case 'conversation.item.input_audio_transcription.failed':
-    fail(de?'Ich habe deine Antwort nicht verstanden. Schreib sie auf oder sprich sie noch einmal ein.':'I missed that answer. You can add it in writing or try voice again.')
+    fail(missedAnswer)
     break
    case 'error':
     if(e.error?.code==='response_cancel_not_active')break
@@ -163,9 +225,9 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
    if(closed||ending){stream.getTracks().forEach(t=>t.stop());stream=null;return}
    // Exclude the permission prompt and deliberate silence on a resumed wait.
-   if(!waiting)connectedAt=performance.now()
+   if(!waiting&&!atLimit)connectedAt=performance.now()
    phase('waiting',de?'Verbindung wird aufgebaut…':'Connecting…')
-   connecting=setTimeout(()=>fail(de?'Der Verbindungsaufbau dauert zu lange. Versuch es noch einmal oder schreib weiter.':'Voice took too long to connect. Try again or keep writing.'),20000)
+   connecting=setTimeout(()=>fail(de?'Der Verbindungsaufbau dauert zu lange. Versuch es noch einmal oder schreib weiter.':'Voice took too long to connect. Try again or keep writing.'),replyDeadline)
    const track=stream.getAudioTracks()[0]
    track.onended=()=>fail(de?'Das Mikrofon ist aus. Prüfe deine Antworten und schreib weiter.':'The microphone stopped. Check your answers and continue in writing.')
    let prepared=await preparing
@@ -180,7 +242,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     prepared=await prepare(track)
     if(closed||ending)return
    }
-   audio=new Audio();audio.autoplay=true
+   audio=new Audio();audio.autoplay=true;audio.muted=atLimit
    peer.ontrack=({streams,track})=>{
     if(closed)return
     audio.srcObject=streams[0]||new MediaStream([track])
@@ -201,12 +263,15 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.'),300000)
     phase('waiting',de?'Gleich geht’s los…':'Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
-     text:JSON.stringify({priorQuestionsAndAnswers:turns,photoCount:photos,currentQuestion:question,styleHint})}]}})
+     text:JSON.stringify({priorQuestionsAndAnswers:turns,remainingQuestions:initial.remaining,photoCount:photos,currentQuestion:question,styleHint})}]}})
     ready=true
-    if(waiting)phase('listening',takeTime)
-    else say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
-     'Ask the current question in natural German using informal du. No introduction.':
-     'Open naturally with the current question in its language. No introduction.'}})
+    if(waiting||atLimit)phase('listening',waiting?takeTime:listening)
+    else{
+     expectReply()
+     say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
+      'Ask the current question in natural German using informal du. No introduction.':
+      'Open naturally with the current question in its language. No introduction.'}})
+    }
    }
    const result=await request('realtime',{draft,offer:prepared.offer.sdp,language},signal.signal)
    // Only the app's handshake can supply a reference, never a data channel event.
@@ -220,7 +285,10 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  }
  function interrupt(){
   if(!spoken||closed||ending||channel.readyState!=='open')return
-  if(responding)say({type:'response.cancel'})
+  if(responding){
+   if(responseId)interruptedReplies.add(responseId)
+   say({type:'response.cancel'})
+  }
   say({type:'output_audio_buffer.clear'})
  }
  // A tap updates context without interrupting the speaker or adding a

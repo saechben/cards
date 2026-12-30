@@ -88,7 +88,7 @@ async function workshop(t,initial={},other,store={},boot={}){
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
   state.requests.push(path)
-  if(path==='/api/realtime')return Response.json({answer:'test'})
+  if(path==='/api/realtime')return Response.json({answer:'test',usageLimits:state.afterVoice})
   if(path==='/api/share')return state.respond(options.body,path,options)
   if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout'].includes(path))return state.respond(JSON.parse(options.body),path,options)
   throw Error('Unexpected request')
@@ -222,6 +222,23 @@ test('a failed interview reply preserves the unsent answer and previous conversa
  assert.deepEqual(state.requests,['/api/studio'])
 })
 
+test('a long resumed interview can still finish and accept a short edit after hitting its text budget',async t=>{
+ const turns=Array.from({length:11},()=>['How was it?','A'.repeat(2100)]).flat()
+ const {state,select,click,type,navigate,saved}=await workshop(t,{step:'chat',turns,question:'Anything else?'})
+ state.respond=payload=>Response.json(payload.current?{...card,remaining:2}:card)
+ type('prompt','B'.repeat(1000));await click('send')
+ assert.deepEqual(state.requests,[])
+ assert.match(select('#mkStatus').textContent,/shorten/i)
+ type('prompt','');await click('finish');await navigate(location.hash)
+ assert.deepEqual(saved().turns,turns)
+ type('change','C'.repeat(1000));await click('send')
+ assert.deepEqual(state.requests,['/api/studio'])
+ assert.match(select('#mkStatus').textContent,/shorter/i)
+ type('change','Use red ink.');await click('send')
+ assert.equal(saved().remaining,2)
+ assert.deepEqual(state.requests,['/api/studio','/api/studio'])
+})
+
 test('a non-JSON session expiry during an edit preserves the card, edit text and edit balance',async t=>{
  const {state,select,click,type,saved}=await workshop(t,card)
  state.respond=()=>new Response('<html>private failure</html>',{status:401})
@@ -328,8 +345,7 @@ test('Photos to Interview before starting still offers voice or writing, even wi
  assert.deepEqual(state.requests,[])
 })
 
-test('a photo detour waits for the last voice transcript, then requires a tap to reconnect',async t=>{
- const {host,click,navigate,state,select,saved}=await workshop(t,{channel:'talk',photos:[original],ratios:[1]})
+function installVoice(t,state){
  const channel={send(){},close(){}}
  const emit=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,item_id:'last',...extra})})
  let permissions=0
@@ -349,6 +365,12 @@ test('a photo detour waits for the last voice transcript, then requires a tap to
   const track={stop(){state.stopped++}}
   return {getTracks:()=>[track],getAudioTracks:()=>[track]}
  }
+ return {emit,permissions:()=>permissions}
+}
+
+test('a photo detour waits for the last voice transcript, then requires a tap to reconnect',async t=>{
+ const {host,click,navigate,state,select,saved}=await workshop(t,{channel:'talk',photos:[original],ratios:[1]})
+ const {emit,permissions}=installVoice(t,state)
  await click('begin')
  emit('input_audio_buffer.speech_started')
  emit('input_audio_buffer.speech_stopped')
@@ -364,11 +386,125 @@ test('a photo detour waits for the last voice transcript, then requires a tap to
  await click('step:chat');await navigate(location.hash)
  assert.match(host.innerHTML,/class="voiceRoom"/)
  assert.match(select('#phase').textContent,/tap to resume/i)
- assert.equal(permissions,1)
+ assert.equal(permissions(),1)
  assert.deepEqual(state.requests,['/api/realtime'])
  await click('orb')
- assert.equal(permissions,2)
+ assert.equal(permissions(),2)
  assert.deepEqual(state.requests,['/api/realtime','/api/realtime'])
+})
+
+test('an exhausted voice allowance starts in writing and never prompts for a microphone',async t=>{
+ const usage={cards:{remaining:2,limit:4},voice:{remaining:0,limit:5},resetAt:Date.now()+60000}
+ const {host,click,state}=await workshop(t,{channel:'talk'},undefined,{usage})
+ const {permissions}=installVoice(t,state)
+ assert.match(host.innerHTML,/No voice sessions left today/)
+ const available=act=>[...host.innerHTML.matchAll(/<button[^>]*>/g)].some(([tag])=>tag.includes('data-act="'+act+'"')&&!tag.includes('disabled'))
+ if(available('choose:talk'))await click('choose:talk')
+ await click('begin')
+ if(available('switch'))await click('switch')
+ assert.equal(permissions(),0)
+ assert.deepEqual(state.requests,[])
+ assert.match(host.innerHTML,/class="messageLine"/)
+})
+
+test('hiding the last voice session preserves pending speech and returns to a usable chat',async t=>{
+ const usage={cards:{remaining:2,limit:4},voice:{remaining:1,limit:5},resetAt:Date.now()+60000}
+ const {host,click,state,doc,select,saved}=await workshop(t,{channel:'talk'},undefined,{usage})
+ state.afterVoice={...usage,voice:{remaining:0,limit:5}}
+ const {emit,permissions}=installVoice(t,state)
+ await click('begin')
+ emit('input_audio_buffer.speech_started')
+ emit('input_audio_buffer.speech_stopped')
+ doc.hidden=true;doc.visibilitychange();await settle()
+ t.mock.timers.tick(500)
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'He waved from the train.'})
+ await settle()
+ doc.hidden=false;doc.visibilitychange();await settle()
+ assert.equal(saved().turns.at(-1),'He waved from the train.')
+ assert.match(host.innerHTML,/class="messageLine"/)
+ assert.doesNotMatch(host.innerHTML,/data-act="orb"|data-act="switch"/)
+ assert.match(select('#mkStatus').textContent,/continue in writing/i)
+ assert.equal(permissions(),1)
+ assert.deepEqual(state.requests,['/api/realtime'])
+})
+
+test('hiding the tab after End preserves the explicit decision to make the card',async t=>{
+ const {click,state,doc}=await workshop(t,{channel:'talk'})
+ const {emit}=installVoice(t,state)
+ state.respond=payload=>{
+  assert.equal(payload.messages.at(-1),'For my brother')
+  assert.ok(payload.finish)
+  return Response.json(card)
+ }
+ await click('begin')
+ emit('input_audio_buffer.speech_started')
+ emit('input_audio_buffer.speech_stopped')
+ await click('finish')
+ doc.hidden=true;doc.visibilitychange()
+ t.mock.timers.tick(500)
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'For my brother'})
+ await settle()
+ assert.deepEqual(state.requests,['/api/realtime','/api/studio'])
+ assert.equal(location.hash,'#create/preview')
+})
+
+test('failed storage during voice exit leaves the final transcript available to edit and retry',async t=>{
+ const {host,click,state,exit,select,saved}=await workshop(t,{channel:'talk'})
+ const {emit}=installVoice(t,state)
+ await click('begin')
+ state.rejectWrites=true
+ emit('input_audio_buffer.speech_started')
+ emit('input_audio_buffer.speech_stopped')
+ await exit()
+ t.mock.timers.tick(500)
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'Her yellow porch light.'})
+ await settle()
+ assert.equal(location.hash,'#create/chat')
+ assert.match(host.innerHTML,/Her yellow porch light/)
+ assert.match(host.innerHTML,/class="messageLine"/)
+ assert.doesNotMatch(host.innerHTML,/id="mkStorage" role="alert" hidden/)
+ state.rejectWrites=false
+ await exit()
+ assert.equal(location.hash,'#story')
+ assert.equal(saved().turns.at(-1),'Her yellow porch light.')
+ assert.deepEqual(state.requests,['/api/realtime'])
+})
+
+test('switching to voice never merges an unsent text reply with a later transcript',async t=>{
+ const {host,state,select,type,click}=await workshop(t,{step:'chat',turns:['Who?','Mia'],question:'What happened?'})
+ const {permissions}=installVoice(t,state)
+ const answer='It was a cold morning. '.repeat(95).trim()
+ type('prompt',answer)
+ await click('switch')
+ assert.equal(permissions(),0)
+ assert.deepEqual(state.requests,[])
+ assert.match(host.innerHTML,/class="messageLine"/)
+ assert.equal(select('.messageLine textarea').value,answer)
+ assert.match(select('#mkStatus').textContent,/send|clear/i)
+ type('prompt','')
+ await click('switch')
+ assert.equal(permissions(),1)
+ assert.deepEqual(state.requests,['/api/realtime'])
+})
+
+test('Save & exit waits for the final spoken answer without starting card generation',async t=>{
+ const {click,state,saved,exit}=await workshop(t)
+ const {emit}=installVoice(t,state)
+ await click('choose:talk');await click('begin')
+ // No previous answers or photos would otherwise trigger a save on exit.
+ assert.equal(saved(),undefined)
+ emit('input_audio_buffer.speech_started')
+ emit('input_audio_buffer.speech_stopped')
+ const leaving=exit()
+ await settle()
+ t.mock.timers.tick(500)
+ assert.equal(location.hash,'#create/chat')
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'We missed the last train.'})
+ await leaving;await settle()
+ assert.equal(location.hash,'#story')
+ assert.equal(saved().turns.at(-1),'We missed the last train.')
+ assert.deepEqual(state.requests,['/api/realtime'])
+ assert.equal(state.stopped,1)
 })
 
 test('switching languages immediately after removing the last photo commits the deletion before reload',async t=>{
@@ -878,6 +1014,22 @@ test('an unreadable image in the middle of a batch does not drop the rest or was
  assert.doesNotMatch(host.innerHTML,/Add photos/)
 })
 
+test('a banner wider than the writer accepts is rejected at import without losing other photos',async t=>{
+ const {host,doc,state,select,saved}=await workshop(t,{step:'photos'})
+ install(t,'createImageBitmap',async file=>({width:2000,height:file.height,close(){}}))
+ const make=doc.createElement
+ doc.createElement=tag=>tag!=='canvas'?make(tag):{
+  getContext:()=>({fillRect(){},drawImage(){}}),
+  toDataURL:()=>original
+ }
+ host.change({target:{id:'mkFiles',files:[{type:'image/png',height:10},{type:'image/jpeg',height:1000}]}})
+ await settle()
+ assert.deepEqual(saved().photos,[original])
+ assert.deepEqual(saved().ratios,[2])
+ assert.match(select('#mkStatus').textContent,/1 of 2/)
+ assert.deepEqual(state.requests,[])
+})
+
 test('Back while feedback is saving cancels a pending switch to a new card',async t=>{
  const {id,records,state,host,navigate,type,saved}=await workshop(t,card)
  install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
@@ -922,12 +1074,38 @@ test('Save & exit waits for the entire selected batch before leaving the editor'
  assert.deepEqual(saved().ratios,[1,.5])
 })
 
+test('design choices are disabled during a pending chat reply and available again afterwards',async t=>{
+ const {host,doc,state,type,click,saved}=await workshop(t,{step:'chat',turns:['Who?','Mia'],question:'How should it look?'})
+ const pending=Promise.withResolvers()
+ const choice=host.innerHTML.match(/data-act="(template:[^"]+)"/)[1]
+ const button={disabled:false}
+ doc.querySelectorAll=key=>key==='#designTray button'?[button]:[]
+ state.respond=()=>pending.promise
+ type('prompt','Watercolour.');await click('send')
+ assert.equal(button.disabled,true)
+ pending.resolve(Response.json({question:'Any colours you like?'}));await settle()
+ assert.match(host.innerHTML,/Any colours you like/)
+ await click(choice)
+ assert.ok(saved().template)
+ assert.deepEqual(state.requests,['/api/studio'])
+})
+
+test('a follow-up about a memory keeps the design panel out of the conversation',async t=>{
+ const {host,state,click,type}=await workshop(t)
+ state.respond=()=>Response.json({question:'What do you remember about the crossing?'})
+ await click('begin')
+ type('prompt','My sister and I on the ferry');await click('send')
+ assert.match(host.innerHTML,/What do you remember about the crossing/)
+ assert.match(host.innerHTML,/id="designTray">/)
+ assert.deepEqual(state.requests,['/api/studio'])
+})
+
 test('the design tray preserves the reply, makes no model call on tap and passes the final choice to the writer',async t=>{
  const {host,state,select,type,click,saved}=await workshop(t)
  const requests=[],response=Promise.withResolvers()
  state.respond=payload=>{
   requests.push(payload)
-  if(requests.length===1)return Response.json({question:'What should the cover feel like?'})
+  if(requests.length===1)return Response.json({question:'What should the cover feel like?',showDesigns:true})
   if(requests.length===2)return Response.json({readyToWrite:true})
   return response.promise
  }
@@ -1004,6 +1182,25 @@ test('a free delivery needs approval, never opens Stripe and can be reopened fro
  await navigate('#create/preview')
  assert.match(host.innerHTML,/View my free card/)
  assert.deepEqual(state.requests,['/api/checkout'])
+})
+
+test('changing the stamp after free delivery links the original and requires new checkout consent',async t=>{
+ const freeDelivery=crypto.randomUUID()
+ const {host,select,click,state,saved,navigate,type}=await workshop(t,{...card,order:freeDelivery,freeDelivery},undefined,{...newShopper(),firstFree:false})
+ assert.match(host.innerHTML,/View my free card/)
+ const button=select('[data-act=openFree]')
+ type('secret','For your eyes only')
+ assert.ok(button.outerHTML.includes('href="#order/'+freeDelivery+'"'))
+ assert.match(button.outerHTML,/data-act="checkout" disabled>Pay CHF 10 with Stripe/)
+ assert.doesNotMatch(button.outerHTML,/data-act="openFree"/)
+ t.mock.timers.tick(250);await settle()
+ assert.equal(saved().order,'')
+ assert.equal(saved().freeDelivery,freeDelivery)
+ assert.equal(saved().pages[1].egg,'For your eyes only')
+ await navigate('#create/preview')
+ assert.ok(host.innerHTML.includes(button.outerHTML))
+ await click('checkout')
+ assert.deepEqual(state.requests,[])
 })
 
 test('a stale free offer needs fresh consent and never retries as a paid checkout',async t=>{

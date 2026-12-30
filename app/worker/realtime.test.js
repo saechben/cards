@@ -5,6 +5,8 @@ import worker from './index.js'
 import {connectVoice} from './realtime.js'
 import {runVoiceCutoff} from './voice-cutoff.js'
 import {liveInterview} from '../public/make/realtime.js'
+import {engine} from './engine.js'
+import {prepareStudio,designStudio} from './studio.js'
 
 test('only signed-in OpenAI drafts can negotiate audio, with limited sessions and no key in the response',async t=>{
  const env=services();await env.setup()
@@ -32,6 +34,7 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
   assert.equal(session.audio.input.turn_detection.eagerness,'low')
   assert.match(session.instructions,/Dear Memori/)
   assert.match(session.instructions,/wait silently/i)
+  assert.match(session.instructions,/remainingQuestions/)
   return calls===1?new Response('private failure',{status:403}):new Response(sdp)
  })
  const failed=await connect('owner')
@@ -148,7 +151,7 @@ test('voice cutoff sleeps through setup and interview, then retries safely and t
  }
 })
 
-function setup(t,waiting=false,lang='en'){
+function setup(t,waiting=false,lang='en',turns=[]){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){
   const before=Object.getOwnPropertyDescriptor(target,name)
@@ -167,9 +170,9 @@ function setup(t,waiting=false,lang='en'){
   close(){state.closed++}
  }
  install(globalThis,'window',{RTCPeerConnection:Peer});install(globalThis,'RTCPeerConnection',Peer)
- install(globalThis,'Audio',class{pause(){}})
+ install(globalThis,'Audio',class{constructor(){state.audio=this}pause(){}})
  install(navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})})
- const live=liveInterview({waiting,lang,draft:'id',turns:[],question:'Who?',photos:2,phase:()=>{},
+ const live=liveInterview({waiting,lang,draft:'id',turns,question:'Who?',photos:2,phase:phase=>state.phase=phase,onWait:()=>state.waiting=true,
   onStartup:ms=>state.times.push(ms),
   request:async(_,payload)=>{state.requests++;state.payload=payload;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
   onFinish:()=>state.finished++,onError:(message,error)=>state.errors.push({message,error})})
@@ -372,4 +375,279 @@ test('design taps update a live interview silently, including before connection 
  assert.equal(state.stopped,0)
  live.finish();live.setStyle(example)
  assert.equal(state.sent.length,4)
+})
+
+const prior=['For what?','A reunion.','What happened?','Missed a bus.','What tone?','Dry.','Cover?','The ticket.']
+const decision=(id,name)=>({response:{id,status:'completed',output:name?[{type:'function_call',name,call_id:id+'-call'}]:[]}})
+const transcript='conversation.item.input_audio_transcription.completed'
+
+test('a fifth answer may pause and resume, while a sixth question is never shown or played',async t=>{
+ const {live,state,emit}=setup(t,false,'en',prior)
+ await live.start()
+ assert.equal(JSON.parse(state.sent[0].item.content[0].text).remainingQuestions,1)
+ emit('input_audio_buffer.speech_started',{item_id:'pause'})
+ emit('input_audio_buffer.committed',{item_id:'pause'})
+ emit(transcript,{item_id:'pause',transcript:'Give me a second.'})
+ emit('response.done',decision('wait','wait_for_user'))
+ live.setStyle({theme:'sea'})
+ t.mock.timers.tick(25000)
+ assert.equal(state.waiting,true)
+ assert.equal(state.finished,0)
+ assert.equal(state.closed,0)
+ emit('input_audio_buffer.speech_started',{item_id:'answer'})
+ emit('input_audio_buffer.committed',{item_id:'answer'})
+ emit('response.created',{response:{id:'last'}})
+ emit('output_audio_buffer.started')
+ assert.equal(state.audio.muted,true)
+ assert.notEqual(state.phase,'speaking')
+ emit('response.output_audio_transcript.done',{response_id:'last',transcript:'How should I sign it?'})
+ emit('response.done',decision('last'))
+ t.mock.timers.tick(500)
+ assert.equal(state.question,undefined)
+ assert.equal(state.finished,0)
+ emit(transcript,{item_id:'answer',transcript:'Bea. Sea colours, but no boats.'})
+ assert.deepEqual(state.turns,[...prior,'Who?','Give me a second.','Who?','Bea. Sea colours, but no boats.'])
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.equal(state.errors.length,0)
+})
+
+test('a late ellipsis on the fifth question needs an answer even if the agent tries to finish',async t=>{
+ const {live,state,emit}=setup(t,false,'en',prior)
+ await live.start()
+ emit('input_audio_buffer.committed',{item_id:'pause'})
+ emit('response.done',decision('attempt','finish_interview'))
+ t.mock.timers.tick(600)
+ emit(transcript,{item_id:'pause',transcript:'…'})
+ live.setStyle({theme:'pine'})
+ t.mock.timers.tick(25000)
+ assert.equal(state.finished,0)
+ assert.equal(state.waiting,true)
+ assert.equal(state.closed,0)
+ emit('input_audio_buffer.committed',{item_id:'answer'})
+ emit(transcript,{item_id:'answer',transcript:'For Bea, after all.'})
+ emit('response.done',decision('ready','finish_interview'))
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.equal(state.turns.at(-1),'For Bea, after all.')
+})
+
+test('resuming a full interview does not ask a sixth question and accepts a correction',async t=>{
+ const turns=[...prior,'Who?','Bea.']
+ const {live,state,emit}=setup(t,false,'en',turns)
+ await live.start()
+ assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create'])
+ assert.equal(state.phase,'listening')
+ emit(transcript,{item_id:'extra',transcript:'Actually, spell it Béa.'})
+ emit('response.done',decision('last','finish_interview'))
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.deepEqual(state.turns,[...turns,'Who?','Actually, spell it Béa.'])
+})
+
+test('a delayed finish or caption from an interrupted reply cannot consume a new correction',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit(transcript,{item_id:'a',transcript:'Mia.'})
+ emit('response.created',{response:{id:'old'}})
+ emit('output_audio_buffer.started')
+ live.interrupt()
+ emit('output_audio_buffer.cleared')
+ emit('input_audio_buffer.speech_started',{item_id:'b'})
+ emit('input_audio_buffer.committed',{item_id:'b'})
+ emit(transcript,{item_id:'b',transcript:'Wait, Maya.'})
+ emit('response.output_audio_transcript.done',{response_id:'old',transcript:'Any…'})
+ emit('response.done',decision('old','finish_interview'))
+ t.mock.timers.tick(600)
+ assert.equal(state.finished,0)
+ assert.equal(state.question,undefined)
+ emit('response.created',{response:{id:'new'}})
+ emit('response.output_audio_transcript.done',{response_id:'new',transcript:'What should it look like?'})
+ emit('response.done',decision('new'))
+ emit(transcript,{item_id:'c',transcript:'A ticket stub.'})
+ live.finish()
+ t.mock.timers.tick(500)
+ assert.deepEqual(state.turns,['Who?','Mia.','Who?','Wait, Maya.','What should it look like?','A ticket stub.'])
+ assert.equal(state.finished,1)
+})
+
+test('the last caption can arrive before the speech boundary without a ten second false timeout',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit('input_audio_buffer.speech_started',{item_id:'a'})
+ live.finish()
+ t.mock.timers.tick(600)
+ emit(transcript,{item_id:'a',transcript:'Alles Liebe von uns beiden.'})
+ emit('input_audio_buffer.committed',{item_id:'a'})
+ assert.equal(state.finished,1)
+ t.mock.timers.tick(10000)
+ assert.deepEqual(state.errors,[])
+})
+
+test('empty final speech does not silently generate an incomplete card',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit(transcript,{item_id:'a',transcript:'Mia.'})
+ emit('input_audio_buffer.speech_started',{item_id:'b'})
+ live.finish()
+ emit('input_audio_buffer.speech_stopped',{item_id:'b'})
+ emit(transcript,{item_id:'b',transcript:'  '})
+ t.mock.timers.tick(10000)
+ assert.equal(state.finished,0)
+ assert.deepEqual(state.turns,['Who?','Mia.'])
+ assert.equal(state.errors.length,1)
+ assert.match(state.errors[0].message,/answer/i)
+})
+
+test('a missing last transcript times out into writing with completed answers intact',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit(transcript,{item_id:'a',transcript:'Mia.'})
+ emit('input_audio_buffer.committed',{item_id:'b'})
+ live.finish()
+ t.mock.timers.tick(10000)
+ assert.equal(state.finished,0)
+ assert.equal(state.stopped,1)
+ assert.deepEqual(state.turns,['Who?','Mia.'])
+ assert.equal(state.errors.length,1)
+})
+
+test('one continuous voice interview ends at five distinct questions despite fragmented answers and taps',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ const questions=['Who?','What happened?','Why did it matter?','Which picture?','What should change?']
+ const replies=['Bea.','We got lost.','That’s where we met.','Number two.','Keep the route but lose the stamp.']
+ const expected=[]
+ for(const [i,q] of questions.entries()){
+  emit('output_audio_buffer.started')
+  emit('response.output_audio_transcript.done',{transcript:q})
+  emit('output_audio_buffer.stopped')
+  assert.equal(state.question,q)
+  assert.equal(state.audio.muted,false)
+  live.setStyle({theme:'pine'})
+  if(i===2){
+   emit(transcript,{item_id:'fragment',transcript:'Well…'})
+   expected.push(q,'Well…')
+  }
+  emit('input_audio_buffer.committed',{item_id:String(i)})
+  emit(transcript,{item_id:String(i),transcript:replies[i]})
+  expected.push(q,replies[i])
+  emit('response.done',decision(String(i)))
+ }
+ t.mock.timers.tick(1000)
+ assert.equal(state.finished,1)
+ assert.deepEqual(state.turns,expected)
+ assert.deepEqual(state.errors,[])
+})
+
+test('talking over a reply retires it even without pressing the interrupt button',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit('response.created',{response:{id:'initial'}})
+ emit('output_audio_buffer.started')
+ emit('input_audio_buffer.speech_started',{item_id:'a'})
+ emit('input_audio_buffer.committed',{item_id:'a'})
+ emit(transcript,{item_id:'a',transcript:'It’s for Bea.'})
+ emit('response.created',{response:{id:'current'}})
+ emit('response.done',decision('initial','finish_interview'))
+ t.mock.timers.tick(500)
+ assert.equal(state.closed,0)
+ emit('response.done',decision('current','wait_for_user'))
+ t.mock.timers.tick(25000)
+ assert.equal(state.waiting,true)
+ assert.deepEqual(state.errors,[])
+})
+
+for(const first of [true,false]){
+ test('a stalled '+(first?'opening':'follow-up')+' releases the mic once and preserves every completed answer',async t=>{
+  const {live,state,emit}=setup(t)
+  await live.start()
+  if(!first){
+   emit('output_audio_buffer.started')
+   emit('output_audio_buffer.stopped')
+   t.mock.timers.tick(25000)
+   assert.equal(state.closed,0)
+   emit('input_audio_buffer.speech_started',{item_id:'a'})
+   t.mock.timers.tick(25000)
+   assert.equal(state.closed,0)
+   emit('input_audio_buffer.committed',{item_id:'a'})
+   emit(transcript,{item_id:'a',transcript:'A postcard for Bea.'})
+  }
+  t.mock.timers.tick(19999)
+  assert.equal(state.closed,0)
+  t.mock.timers.tick(300000)
+  assert.equal(state.stopped,1)
+  assert.equal(state.closed,1)
+  assert.equal(state.finished,0)
+  assert.equal(state.errors.length,1)
+  assert.match(state.errors[0].message,/responding/)
+  if(!first)assert.deepEqual(state.turns,['Who?','A postcard for Bea.'])
+ })
+}
+
+test('a deliberate pause still has the five minute session cutoff and no shorter response timeout',async t=>{
+ const {live,state}=setup(t,true)
+ await live.start()
+ t.mock.timers.tick(299999)
+ assert.equal(state.closed,0)
+ t.mock.timers.tick(1)
+ assert.equal(state.errors.length,1)
+ assert.match(state.errors[0].message,/five minutes/)
+ assert.equal(state.stopped,1)
+})
+
+test('long stories keep the original prompt, stay within the writer’s message size and preserve emoji',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ const story='a'.repeat(2199)+'🧭'+'b'.repeat(15)+' On the way home.'
+ emit(transcript,{item_id:'a',transcript:story})
+ live.finish()
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.ok(state.turns.every(s=>s.length<=2200&&s.isWellFormed()))
+ assert.deepEqual(state.turns.filter((_,i)=>!(i%2)),['Who?','Who?'])
+ assert.equal(state.turns.filter((_,i)=>i%2).join(''),story)
+})
+
+test('the serialized conversation limit includes repeated prompts and escaping',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ for(let i=0;i<6;i++)emit(transcript,{item_id:String(i),transcript:'"'.repeat(2100)})
+ assert.equal(state.errors.length,1)
+ assert.equal(state.finished,0)
+ assert.equal(state.turns.length,10)
+ assert.ok(JSON.stringify([state.turns,null]).length<=24000)
+})
+
+test('voice handoff preserves corrections, photos and the last design without turning taps into dialogue',async t=>{
+ const {live,state,emit}=setup(t,false,'de')
+ const choice={theme:'pine',lettering:'hand',motion:'fade',design:{motif:'botanical',cover:'print',album:'stack',turn:'fade'}}
+ const conversation=[
+  {question:'Für wen ist die Karte?',answer:'Für Bea. Unser Lieblingsweg ist der falsche Abzweig am See.'},
+  {question:'Welches Bild kommt vorne drauf?',answer:'Bild eins. Nein, das zweite. Kein Boot. Text auf Englisch.'}
+ ]
+ await live.start()
+ for(const [index,line] of conversation.entries()){
+  emit('response.output_audio_transcript.done',{transcript:line.question})
+  emit('input_audio_buffer.committed',{item_id:String(index)})
+  live.setStyle(index===0?{theme:'sea'}:choice)
+ }
+ emit(transcript,{item_id:'1',transcript:conversation[1].answer})
+ emit('response.done',decision('done','finish_interview'))
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,0)
+ emit(transcript,{item_id:'0',transcript:conversation[0].answer})
+ assert.equal(state.finished,1)
+ const input=prepareStudio({messages:state.turns,language:'de',template:choice,interview:true,finish:true,ratios:[1.5,0.8]})
+ // Inspect the writer request at the model boundary without a paid generation.
+ const stop=Error('end of simulation')
+ const complete=t.mock.method(engine,'complete',async()=>{throw stop})
+ await assert.rejects(designStudio(envKey,input,async()=>{}),stop)
+ assert.equal(complete.mock.callCount(),1)
+ const writer=complete.mock.calls[0].arguments[2]
+ assert.deepEqual(writer.interviewContext,conversation)
+ assert.deepEqual(writer.styleHint,choice)
+ assert.equal(writer.interfaceLanguage,'de')
+ assert.deepEqual(writer.photos,[{number:1,widthOverHeight:1.5},{number:2,widthOverHeight:0.8}])
+ assert.equal(writer.canAsk,false)
 })

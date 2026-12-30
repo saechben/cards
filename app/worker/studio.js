@@ -1,5 +1,6 @@
 import {cropRect} from '../public/make/framing.js'
 import {normalizeChoreography} from '../public/make/choreography.js'
+import {interviewBudget} from '../public/make/interview-budget.js'
 import {localLayout,conversationRules} from './interview.js'
 import {engine} from './engine.js'
 import {creative} from './creative.js'
@@ -36,7 +37,7 @@ Before returning, read the note aloud in the sender's register. Would the same l
 Design
 Start from this particular memory and the sender's visual requests. A selected styleHint is a swatch. Retain the qualities they liked and change what they rejected, even when it means replacing the motif, palette, composition or movement entirely. Their own words take precedence. For a verbal pick, use the interviewer's clarification of which example they meant. Never treat a design example as a memory. With no preference, invent a direction from their story and pictures.
 Choose an object, gesture, place, or recognisable detail from their account or visible photos to carry through the card. Let it affect the short cover line, the focal point, and the rhythm of what the recipient discovers next. Aim for a cover that would still feel made for them with the title hidden. Choose between a drawing-led or photographic cover. Give a key photograph a page to itself if it deserves one. Group related snapshots only when seeing them together adds something. Leave room for a reveal. Do not print the design rationale.
-Choose a palette (sea blue, pine green, sun gold, rose red), lettering, and optional stamp motif. Choose none if stock motifs distract from the personal detail. A poster leads with type, split pairs an image and title, print gives one photo or illustration the lead. Use story for sequential prints, stack for tactile snapshots, strip for a shared series. For physical turns use motion auto and choose design.turn for the rhythm after the first flip. Fade and still override all turns.
+Choose a palette (sea blue, pine green, sun gold, rose red), lettering, and optional stamp motif. Choose none if stock motifs distract from the personal detail. All three cover compositions can feature a photograph. Decide what the image and the title do together. A line that sets up a joke beside its visual punchline suits split. A bold destination or an emblem can lead a poster. Choose print when the photograph feels like a keepsake taped to the page. A request to put a photo first leaves this choice open. Use story for sequential prints, stack for tactile snapshots, strip for a shared series. For physical turns use motion auto and choose design.turn for the rhythm after the first flip. Fade and still override all turns.
 Draw the distinctive detail in artwork for the cover when a personal illustration is welcome. Give it a convincing silhouette and a few telling inner strokes. In letterArt you may add a related small doodle in the letter's margin, a second detail or the payoff to the front. Avoid duplicate drawings, default hearts and holiday icons. Leave either field empty when ungrounded, distracting or unwanted. Use SVG path data only. The artwork frame is 160 by 80 and letterArt is 100 by 60. Use explicit absolute M L Q C Z commands with spaces and in-bounds positive integer coordinates, no fills, markup, names or writing. Each path starts with M. Limit each to 1400 characters.
 
 Choreography
@@ -171,18 +172,33 @@ function checkOriginalCopy(record,context,revision){
  }
  return true
 }
-const chatResponse=shape({action:{type:'string',enum:['wait','reply','finish']},message:text})
+const chatResponse=shape({action:{type:'string',enum:['wait','reply','finish']},message:text,alternative:text,showDesigns:{type:'boolean'}})
 async function chat(env,input,charge){
+ // An ellipsis alone can be a transcript placeholder, even on the last turn.
+ if(/^[.\s…]+$/u.test(input.messages.at(-1)))return {waiting:true}
  await charge('conversation')
+ const budget=interviewBudget(input.messages)
  const language=input.interfaceLanguage==='de'?'Use informal German (du) unless the sender prefers another language.':'Start in English and match the sender’s own language.'
  const result=await engine.complete(env,conversationRules+'\n'+language+`
-Choose wait for a pause, reply to chat, finish to hand off to the writer. For reply, return just the words to say in message (under 300 characters). Otherwise leave message empty.`,
-  {conversation:interviewContext(input.messages),photoCount:input.photos.length,styleHint:input.styleHint},chatResponse,1200)
+Choose wait for a pause, reply to chat, finish to hand off to the writer. remainingQuestions is a ceiling. At zero choose wait for an incomplete thought or finish for a completed reply.
+For reply put only the spoken words in message (under 300 characters). Set showDesigns true only when the question invites the sender to compare or describe visual ideas. Otherwise keep it false. Only when a key fact is missing, give one short alternative question from another angle in case your first choice repeats an earlier question. Leave all unused strings empty.`,
+  {conversation:interviewContext(input.messages),remainingQuestions:budget.remaining,photoCount:input.photos.length,
+   styleHint:input.styleHint,swatchDescription:input.swatchDescription},chatResponse,1200)
  const decision=JSON.parse(result.raw)
+ // Classify even at the limit. Silence must never trigger generation.
  if(decision.action==='wait')return {waiting:true}
  if(decision.action==='finish')return null
  requireInput(decision.action==='reply'&&plain(decision.message,300)&&decision.message.trim(),'I missed that. Please try again.')
- return {question:decision.message.trim()}
+ if(!budget.remaining)return null
+ if(!budget.hasAsked(decision.message)){
+  const next={question:decision.message.trim()}
+  if(decision.showDesigns===true)next.showDesigns=true
+  return next
+ }
+ const alt=decision.alternative
+ if(plain(alt,300)&&alt.trim()&&!budget.hasAsked(alt))return {question:alt.trim()}
+ // Keep an under-specified opening open when the model only echoed it.
+ return budget.asked===1?{waiting:true}:null
 }
 
 export async function designStudio(env,input,charge){
