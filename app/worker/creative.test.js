@@ -11,7 +11,7 @@ const pages=[
  page('','Again?','<div><path d="M1 1L11 12"/></div>{{text}}')
 ]
 const draft={theme:'pine',pages,language:'en'}
-async function setup(t,respond,expectedEffort='max'){
+async function setup(t,respond){
  const env={...services(),OPENAI_API_KEY:'mock'}
  await env.setup()
  const id=crypto.randomUUID(),requests=[]
@@ -19,7 +19,7 @@ async function setup(t,respond,expectedEffort='max'){
   const params=JSON.parse(body)
   assert.equal(url,'https://api.openai.com/v1/responses')
   assert.equal(params.store,false)
-  assert.equal(params.reasoning.effort,expectedEffort)
+  assert.equal(params.reasoning.effort,'xhigh')
   assert.equal(params.model,'gpt-6.3-astra')
   assert.doesNotMatch(body,/private-gift|private-signature|egg-words|jpeg;base64/)
   requests.push(JSON.parse(params.input))
@@ -103,7 +103,7 @@ test('live font labels resolve to the bundled families in the preview and export
  }
 })
 test('from-scratch proposals keep their original reasoning effort on the same creative model',async t=>{
- const {id,post}=await setup(t,()=>({title:'Night train'}),'xhigh')
+ const {id,post}=await setup(t,()=>({title:'Night train'}))
  const r=await post('assist',{kind:'proposal',draft:id,brief:{idea:'Our trip'}})
  assert.equal(r.status,200)
  assert.equal(r.usage.model,'gpt-6.3-astra')

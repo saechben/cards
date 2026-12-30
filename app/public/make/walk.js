@@ -1,16 +1,17 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
-import {agreement,gate,shopHome,policy} from './shop.js?v=26'
-import {readReply,report,reportStartup} from './recovery.js?v=3'
+import {agreement,gate,shopHome,policy} from './shop.js?v=27'
+import {readReply,report,reportStartup} from './recovery.js?v=4'
+import {collectJob} from './collect-job.js?v=1'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=19'
-import {building} from './building.js?v=1'
+import {building} from './building.js?v=2'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=21'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
 import {memes} from './memes.js?v=1'
 import {validStampPhoto} from './shared.js?v=2'
-import {activeLink,sharePanel,share} from './sharing.js?v=2'
+import {activeLink,sharePanel,share} from './sharing.js?v=3'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -77,18 +78,20 @@ function restore(saved){
 async function request(action,value,signal){
  let res
  try{
-  signal??=AbortSignal.timeout(action==='studio'?235000:action==='config'?10000:60000)
+  signal??=AbortSignal.timeout(action==='studio'?(value?.job?30000:360000):action==='config'?10000:60000)
   res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store',signal})
  }catch{
   issue('network')
   const local=['127.0.0.1','localhost'].includes(location.hostname)
-  throw Object.assign(Error(local?t('Can’t reach the local preview. Start the Dear Memori server and try again.','Starte den lokalen Dear Memori-Server und versuche es noch einmal.'):t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.')),{status:503})
+  throw Object.assign(Error(local?t('Can’t reach the local preview. Start the Dear Memori server and try again.','Starte den lokalen Dear Memori-Server und versuche es noch einmal.'):t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.')),{status:503,disconnected:true})
  }
  try{
-  const info=await readReply(res,action,value?.deferPhotos===true)
+  const info=await readReply(res,action==='studio-job'&&!value.ack?'studio':action,value?.deferPhotos===true)
   updateUsage(info.usageLimits)
   return info
  }catch(error){
+  if((action==='studio-job'||value?.job)&&res.headers.get('X-Dearly-Job')!=='complete'&&
+     !error.code&&(error.status>=500||action==='studio-job'&&error.status===429))error.disconnected=true
   const usage=updateUsage(error.usage)
   const retry=res.headers?.get('Retry-After')
   if(error.code==='local_limit'&&usage&&retry&&Math.abs(Date.now()+Number(retry)*1000-usage.resetAt)<10000)
@@ -97,19 +100,22 @@ async function request(action,value,signal){
  }
 }
 const savedCards=new Map()
-const meaningful=d=>d.template||d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.stampPhoto||d.gift
+const meaningful=d=>d.pendingJob||d.template||d.photos.length||d.turns.length||d.pages.length||d.prompt||d.secret||d.stampPhoto||d.gift
 const readDraft=key=>new Promise((resolve,reject)=>{
  const req=db.transaction('local').objectStore('local').get(key)
  req.onsuccess=()=>resolve(req.result)
  req.onerror=()=>reject(req.error)
 })
 async function storage(){
+ let blocked=false
  try{
   db=await new Promise((resolve,reject)=>{
    const conn=indexedDB.open('dearly-studio'+(config.public?':'+config.account.scope:''),1)
    conn.onupgradeneeded=()=>conn.result.createObjectStore('local')
+   conn.onblocked=()=>{blocked=true;reject()}
    conn.onerror=()=>reject(conn.error)
-   conn.onsuccess=()=>resolve(conn.result)
+   // A blocked request can still finish after the sender has pressed Retry.
+   conn.onsuccess=()=>blocked?conn.result.close():resolve(conn.result)
   })
   const summaries=await new Promise((resolve,reject)=>{
    const req=db.transaction('local').objectStore('local').getAll(IDBKeyRange.bound('summary:','summary:~'))
@@ -130,17 +136,26 @@ async function storage(){
    const prior=await readDraft('draft')
    if(prior)data=restore(prior)
   }
- }catch{db=null;storageState(false)}
+  storageState(true)
+ }catch{
+  db?.close?.();db=null;storageState(false)
+  if(blocked)throw Object.assign(Error(t('Close other Dear Memori tabs, then try again to open your draft.','Schließe andere Dear Memori-Tabs und versuche dann erneut, deinen Entwurf zu öffnen.')),{status:503})
+ }
 }
-let opened
-async function configure(){
+let opened,configuring
+async function loadConfig(){
  const next=await request('config')
  if(config?.public&&config.account?.scope!==next.account?.scope){location.reload();return}
  config=next
  initAccount(config)
  shopHome(config)
 }
-const configured=configure().catch(()=>{})
+// The home page and editor share the first request. A failed startup leaves
+// the retry decision with the sender instead of waiting for two timeouts.
+function configure(){
+ return configuring??=loadConfig().finally(()=>{configuring=undefined})
+}
+configure().catch(()=>{})
 let saveTimer
 function storageWarning(){
  if(storageConflict)return t('This draft changed or was deleted in another tab. Your changes here are unsaved.','Dieser Entwurf wurde in einem anderen Tab geändert oder gelöscht. Deine Änderungen hier sind nicht gespeichert.')+' '+btn('reloadDraft',t('Load saved version','Gespeicherte Version laden'),'link')
@@ -223,7 +238,8 @@ function savedList(){
 function changed(){data.order='';clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 addEventListener('pagehide',()=>{if(saveTimer)save()})
 addEventListener('beforeunload',event=>{
- if(creating||writing&&data.step==='preview'||importing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
+ if(saveTimer)save()
+ if(((creating||writing&&data.step==='preview')&&!savedJob)||importing||storageFailed&&needsSave()){event.preventDefault();event.returnValue=true}
 })
 function note(message){
  const n=$('#mkStatus')
@@ -236,7 +252,7 @@ function showFailure(error,stage){
  if(!n)return
  const expired=error.status===401&&config?.public
  const keep=meaningful(data)&&error.status>=400?(data.pages.length?t(' Your previous card is unchanged.',' Deine bisherige Karte bleibt unverändert.'):t(' Your draft is still here.',' Dein Entwurf ist noch da.')):''
- const retry=error.retry&&error.status>=500&&error.code!=='provider_quota'
+ const retry=error.retry&&(error.status>=500||error.code==='job_missing'||error.code==='job_expired')&&error.code!=='provider_quota'
  n.innerHTML=h(error.message==='Failed to fetch'?t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.'):error.message)+h(keep)+
   (expired?' '+sessionSignIn(config):retry?' '+btn(error.retry,t('Try again','Erneut versuchen'),'link'):'')+reference(error)
  n.hidden=false
@@ -391,7 +407,7 @@ function showBuilding(){
  creating=true
  document.title=t('Making your card · Dear Memori','Deine Karte entsteht · Dear Memori')
  host.removeAttribute('aria-busy')
- host.innerHTML=header('chat',true)+'<main class="workshop">'+building()+'</main>'
+ host.innerHTML=header('chat',true)+'<main class="workshop">'+building(!!data.pendingJob,data.pendingJob?.edit)+'</main>'
  scrollTo(0,0)
 }
 function conversation(){
@@ -633,7 +649,7 @@ async function download(){
  const a=document.createElement('a');a.href=url;a.download='dearmemori-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 async function route(){
- // Only a detour to Photos in this tab should bypass the interview mode picker.
+ // Remember a detour to Photos even before the first interview reply.
  if(location.hash==='#create/photos'&&interviewActive&&!creating)reviewDraft=data.id
  else if(location.hash!=='#create/photos'&&location.hash!=='#create/chat')reviewDraft=undefined
  stopVoice();interviewActive=false
@@ -650,7 +666,7 @@ async function route(){
    if(seq===epoch)mountKeepsake($('.recipientBook'),card)
    scrollTo(0,0);return
   }
-  await configured
+  if(!config||!opened)asPage('<h1 role="status">'+t('Opening the studio…','Das Studio wird geöffnet …')+'</h1>')
   if(!config||(!config.ai&&arg==='chat'))await configure()
   if(seq!==epoch)return
   if(root==='order'&&isWalkthrough(config)){location.replace('#story');return}
@@ -662,8 +678,9 @@ async function route(){
    document.title=t('Dear Memori · Sign in','Dear Memori · Anmelden')
    return asPage(root==='order'?intro(t('Your <em>order.</em>','Deine <em>Bestellung.</em>'),t('Sign in with the account you used at checkout.','Melde dich mit dem Konto an, das du beim Bezahlen benutzt hast.'))+googleSignIn():gate(config))
   }
-  opened??=storage()
+  opened??=storage().catch(error=>{opened=undefined;throw error})
   await opened
+  if(seq!==epoch)return
   if(root==='create'){
    if(sharing)await sharing.catch(()=>{})
    if((!arg||arg==='new')&&feedbackRequest)asPage(intro(t('Saving your feedback…','Dein Feedback wird gespeichert …')))
@@ -680,22 +697,35 @@ async function route(){
    if(seq!==epoch)return
    history.replaceState(null,'','#create/photos')
   }
+  if(data.pendingJob){
+   if(writeError)return reconnectPage(writeError)
+   showBuilding()
+   const task=resumeBuild()
+   writing=task
+   try{await task}catch(error){writeError=error}
+   finally{if(writing===task){writing=null;creating=false}}
+   if(seq!==epoch)return
+   if(data.pendingJob)return reconnectPage(writeError)
+   if(data.step==='preview'&&location.hash!=='#create/preview')history.replaceState(null,'','#create/preview')
+  }
   let step=arg||data.step
   if(!flow().includes(step))step='photos'
   if(data.pages.length&&valid())step='preview'
   else if(step==='preview')step='chat'
+  const resumeChat=data.step==='chat'&&(data.turns.length||data.prompt||data.question)
   data.step=step
-  if(step==='chat'&&reviewDraft===data.id){
+  if(step==='chat'&&(reviewDraft===data.id||resumeChat)){
    reviewDraft=undefined
    const usage=accountUsage()
-   interviewActive=config.ai&&usage?.cards.remaining!==0&&(data.channel==='write'||config.realtime&&usage?.voice.remaining!==0)
+   if(!config.realtime||usage?.voice.remaining===0)data.channel='write'
+   interviewActive=config.ai&&usage?.cards.remaining!==0
   }
   draw()
   if(interviewActive){
    if(data.channel==='talk')phase('idle',t('Paused · Tap to resume','Pausiert · Zum Fortsetzen tippen'))
    else $('.messageLine textarea')?.focus({preventScroll:true})
   }
-  if(writeError&&step==='preview')showFailure(writeError)
+  if(writeError)showFailure(writeError)
  }catch(e){
   if(seq!==epoch)return
   if(storageConflict&&root==='create'){
@@ -831,7 +861,42 @@ async function photoPreviews(){
  try{return await Promise.all(data.photos.map(thumbnail))}
  catch{issue('photo');return undefined}
 }
+let savedJob=false
+function reconnectPage(error){
+ const expired=error?.status===401
+ const action=expired?sessionSignIn(config):btn('refresh',t('Reconnect','Erneut verbinden'))
+ asPage(intro(t('Your draft is saved.','Dein Entwurf ist gespeichert.'),
+  expired?t('Sign in again to check your card.','Melde dich erneut an, um nach deiner Karte zu sehen.'):
+  t('Reconnect to check on your card without starting over.','Verbinde dich erneut, um nach deiner Karte zu sehen.'))+action+reference(error||{}))
+}
+async function jobFailed(error,job){
+ error.retry=job.compose?'compose':job.edit?'send':'finish'
+ if(error.disconnected||error.status===401)return
+ // An expired first result still occupies its server creation slot. Keep
+ // this browser draft and its photos in place. Only a deliberate retry
+ // may use the replacement ID. Edits always belong to the existing card.
+ if(error.status===410&&error.code==='job_expired'){
+  if(!job.edit&&!data.pages.length)data.writerDraft=newId()
+  error.message=job.edit?
+   t('The result expired. Trying again uses another edit.','Das Ergebnis ist abgelaufen. Ein erneuter Versuch verbraucht eine weitere Änderung.'):
+   t('The result expired. Trying again uses another card from today’s allowance.','Das Ergebnis ist abgelaufen. Ein erneuter Versuch zählt als weitere Karte für heute.')
+ }
+ delete data.pendingJob
+ savedJob=false
+ if(!job.edit)data.channel='write'
+ await save()
+}
+async function resumeBuild(){
+ const job=data.pendingJob,draft=data.id
+ savedJob=true
+ const turns=job.question?[...data.turns,job.question,data.prompt.trim()]:data.turns
+ let result
+ try{result=await collectJob(request,data.writerDraft||draft,job.id)}
+ catch(error){await jobFailed(error,job);throw error}
+ await applyCard(result,turns,job.edit,draft)
+}
 async function send(finish=false,compose=false){
+ if(data.pendingJob)return route()
  // A route change may hide the editor while the Worker is still writing.
  // Finish saving this draft before another editor can replace it.
  const task=sendDraft(finish,compose)
@@ -846,7 +911,7 @@ async function sendDraft(finish,compose){
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
  const turns=!edit&&message?[...data.turns,ask(),message]:data.turns
- const payload={draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
+ const payload={draft:data.writerDraft||draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
   payload.current={design:c.design,artwork:c.artwork,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
@@ -895,19 +960,44 @@ async function sendDraft(finish,compose){
   if(!result||result.readyToWrite){
    if(framePhotos)payload.previews=await photoPreviews()
    if(data.id!==draft)return
-   result=await request('studio',payload)
+   if(config.resumable){
+    const job={id:newId(),edit,compose,question:!edit&&message?turns.at(-2):''}
+    data.pendingJob=job
+    // Persist the job ID and the final reply together before any paid call.
+    // Never duplicate thumbnail data, the full card or the conversation.
+    savedJob=await save()
+    if(!savedJob){
+     delete data.pendingJob
+     if(seq===epoch&&!edit)draw(false)
+     return
+    }
+    try{result=await request('studio',{...payload,job:job.id})}
+    catch(error){
+     if(!error.disconnected)throw error
+     result={pending:true}
+    }
+    if(result.pending)result=await collectJob(request,payload.draft,job.id)
+   }else result=await request('studio',payload)
   }
  }catch(error){
   error.stage=edit?'edit':finish?'generate':'chat'
   error.retry=compose?'compose':finish?'finish':'send'
+  if(data.pendingJob){
+   await jobFailed(error,data.pendingJob)
+   if(data.pendingJob){
+    if(seq===epoch)reconnectPage(error)
+    return
+   }
+  }
   if(seq===epoch&&!edit){
    data.channel='write'
-   save();draw(false)
+   if(!config.resumable||!finish)save()
+   draw(false)
   }
   throw error
  }finally{
   pending=false
-  if(edit&&seq===epoch){
+  if(edit&&seq===epoch&&$('.composer textarea')){
    $('.composer textarea').readOnly=false;$('.record').disabled=false
    field.disabled=false;field.innerHTML=t('Apply change','Änderung übernehmen')+arrow
   }
@@ -928,6 +1018,16 @@ async function sendDraft(finish,compose){
   if(ending){ending=false;return sendDraft(true,false)}
   draw(false);startQuestion();return
  }
+ await applyCard(result,turns,edit,draft)
+ if(seq!==epoch||data.id!==draft)return
+ if(edit){
+  const at=Math.min(focus,data.pages.length)-1
+  draw(false,at)
+  $('#mock').scrollIntoView({block:'nearest'})
+ }else if(location.hash==='#create/preview')draw()
+ else location.hash='#create/preview'
+}
+async function applyCard(result,turns,edit,draft){
  const frames=result.frames||[]
  const crops=await Promise.all(data.photos.map((src,i)=>cropPhoto(src,frames[i]).catch(()=>null)))
  if(data.id!==draft)return
@@ -952,13 +1052,13 @@ async function sendDraft(finish,compose){
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
  data.order='';data.change='';data.remaining=result.remaining;data.legacy=false
- if(seq!==epoch){data.step='preview';await save();return}
- if(edit){
-  save()
-  const at=Math.min(focus,data.pages.length)-1
-  draw(false,at)
-  $('#mock').scrollIntoView({block:'nearest'})
- }else move('preview')
+ data.waiting=false
+ data.step='preview'
+ const job=data.pendingJob?.id
+ delete data.pendingJob
+ const committed=await save()
+ savedJob=false
+ if(committed&&job)request('studio-job',{draft:data.writerDraft||draft,job,ack:true}).catch(()=>{})
 }
 async function act(action){
  const [a,k]=action.split(':'),i=Number(k)
@@ -997,7 +1097,7 @@ async function act(action){
  }
  if(a==='layout'&&!config.ai){
   const draft=data.id,seq=epoch
-  const result=await request('studio',{draft,language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
+  const result=await request('studio',{draft:data.writerDraft||draft,language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
   if(seq!==epoch||data.id!==draft)return
   if(!result.layoutOnly)throw Error(t('Connection changed. Please check the connection again.','Die Verbindung hat sich geändert. Bitte prüfe sie erneut.'))
   Object.assign(data,{layoutOnly:true,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
@@ -1065,10 +1165,17 @@ async function act(action){
   data=current?restore(current):empty()
   storageState(true)
   if(location.hash!=='#create/'+data.step)history.replaceState(null,'','#create/'+data.step)
+  if(data.pendingJob)return route()
   return draw()
  }
  if(a==='load'&&savedCards.has(k)){
-  if(await switchCard(k))move(data.step)
+  if(await switchCard(k)){
+   if(data.pendingJob){
+    history.replaceState(null,'','#create/'+data.step)
+    return route()
+   }
+   move(data.step)
+  }
   return
  }
  if(a==='forget'&&savedCards.has(k)&&k!==data.id){
@@ -1208,6 +1315,7 @@ host.addEventListener('change',e=>{
 })
 addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&saveTimer)save()
  if(document.hidden&&$('.voiceRoom')&&(voice||live)){
   stopVoice();phase('idle',t('Paused · Tap to speak','Pausiert · Zum Sprechen tippen'))
  }else if(document.hidden&&voice){

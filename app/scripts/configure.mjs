@@ -5,6 +5,9 @@ if(!id&&!process.argv.includes('--local'))throw Error('Set CLOUDFLARE_D1_ID to t
 if(id&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))throw Error('Invalid D1 database id')
 const config={
  name:'dearly-cards',main:'worker/main.js',compatibility_date:'2026-03-01',
+ compatibility_flags:['durable_object_io_tasks_prevent_eviction'],
+ durable_objects:{bindings:[{name:'STUDIO_JOBS',class_name:'StudioJob'}]},
+ migrations:[{tag:'studio-jobs-v1',new_sqlite_classes:['StudioJob']}],
  workers_dev:false,preview_urls:false,
  observability:{redact_query_string:true,logs:{enabled:true,invocation_logs:false,head_sampling_rate:1},traces:{enabled:false}},
  workflows:[

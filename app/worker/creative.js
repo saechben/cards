@@ -89,8 +89,9 @@ async function compose(env,b,input,guide,reserveRetry){
  const instructions=direction+(guide?'\nOptional reference. '+guide:'')+(revision?
   '\nEdit only the specified page. Return ONE page object. Keep its assigned photos in their exact order. The other photos belong to other pages. Preserve unaffected copy, art and styles. Resolve preview issues where possible. The provided closing rule applies only on the last page.':'')
  const usage={input:0,output:0,attempts:0}
+ const budget=engine.writingBudget()
  for(;;){
-  const r=await engine.complete(env,instructions,input,revision?sheet:schema,revision?6500:18000,{creative:true})
+  const r=await engine.complete(env,instructions,input,revision?sheet:schema,revision?6500:18000,{creative:true,timeoutMs:budget.timeoutMs()})
   usage.input+=r.usage.input;usage.output+=r.usage.output;usage.model=r.usage.model;usage.attempts++
   try{
    if(!revision){
@@ -107,6 +108,7 @@ async function compose(env,b,input,guide,reserveRetry){
    return {page:{title,text,action,html,turn,effect},usage}
   }catch(error){
    if(error.status!==422||usage.attempts>=2)throw error
+   budget.checkRepair()
    await reserveRetry()
    input={...input,correction:{problem:error.message,previous:r.raw.slice(0,24000)}}
   }

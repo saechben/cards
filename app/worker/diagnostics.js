@@ -1,12 +1,12 @@
 // Only fixed labels and numeric measurements belong in application logs.
 // In particular, do not log a Request, URL, exception or provider response.
 const routes=new Set(['/', '/auth/preview','/auth/login','/auth/logout','/auth/callback',
- '/api/config','/api/templates','/api/feedback','/api/studio','/api/voice','/api/realtime','/api/diagnostic',
+ '/api/config','/api/templates','/api/feedback','/api/studio','/api/studio-job','/api/voice','/api/realtime','/api/diagnostic',
  '/card','/api/share','/api/shared','/api/revoke','/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
 const clientEvents=new Set(['runtime','promise','storage','photo','voice','dictation',
  'chat','generate','edit','reader','network','voice_startup'])
 const stages=new Set(['interview','create','edit','conversation','composition','transcription','realtime'])
-const codes=new Set(['provider_timeout','provider_quota','provider_rate_limit','provider_unavailable','local_limit'])
+const codes=new Set(['provider_timeout','provider_quota','provider_rate_limit','provider_unavailable','provider_incomplete','local_limit','job_missing','job_expired'])
 const details=new WeakMap()
 export function track(request,stage){
  if(stages.has(stage))details.set(request,{...details.get(request),stage})
@@ -40,6 +40,8 @@ export async function browserIssue(request,env,owner){
 export function observe(request,response,started){
  try{
   const {pathname}=new URL(request.url)
+  // The job already logged its single final outcome with this support code.
+  if(pathname==='/api/studio-job'&&response.headers.has('X-Dearly-Ref'))return response
   const {status}=response
   const route=routes.has(pathname)?pathname:pathname.startsWith('/gallery/')?'gallery':'other'
   const denied=status===303&&['/auth/callback','/auth/preview'].includes(route)&&

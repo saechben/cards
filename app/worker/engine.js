@@ -119,8 +119,22 @@ function arrange(b){
  pages.push(page('end','',closing,photos.splice(0,4),gift?'':b.reveal))
  return pages
 }
+// The browser waits 360s. Start the clock before the interview handoff, and
+// leave time to send the result even if the writer needs a validation repair.
+function writingBudget(){
+ const deadline=Date.now()+330000
+ function remaining(minimum){
+  const ms=deadline-Date.now()
+  if(ms<minimum)throw new ProviderError('provider_timeout',false,'deadline')
+  return ms
+ }
+ return {
+  checkRepair:()=>remaining(30000),
+  timeoutMs:()=>Math.min(300000,remaining(1))
+ }
+}
 async function complete(env,instructions,input,schema,maxTokens,{
- creative=false,previews=[],effort='max',timeoutMs=creative?100000:45000
+ creative=false,previews=[],effort='xhigh',timeoutMs=creative?100000:45000
 }={}){
  const active=provider(env)
  requirePlan(active,'AI writing is unavailable.',503)
@@ -143,9 +157,17 @@ async function complete(env,instructions,input,schema,maxTokens,{
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  const result=await aiRequest(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeoutMs)})
+ // A reasoning-only response may have no text. Only an explicit provider
+ // stop reason justifies logging a token cap. Keep the public error generic.
+ if(result.status==='incomplete'||result.stop_reason==='max_tokens'){
+  const error=new ProviderError()
+  const tokenLimit=claude?result.stop_reason==='max_tokens':result.incomplete_details?.reason==='max_output_tokens'
+  if(tokenLimit)error.logCode='provider_incomplete'
+  throw error
+ }
  const content=claude?result.content:Array.isArray(result.output)&&result.output.flatMap(o=>o?.content||[])
  const raw=Array.isArray(content)&&content.find(p=>p?.type===(claude?'text':'output_text'))?.text
- if(typeof raw!=='string'||!raw.trim()||result.status==='incomplete'||result.stop_reason==='max_tokens')throw new ProviderError()
+ if(typeof raw!=='string'||!raw.trim())throw new ProviderError()
  // A truncated response must not start another paid design correction.
  try{JSON.parse(raw)}catch{throw new ProviderError()}
  const usage={model:payload.model,input:result.usage?.input_tokens||0,output:result.usage?.output_tokens||0}
@@ -154,4 +176,4 @@ async function complete(env,instructions,input,schema,maxTokens,{
 function generate(env,b,guide){
  return complete(env,instructionsFor(guide),material(b),planSchema,Math.min(5200,1400+270*(b.count||14)))
 }
-export const engine={generate,provider,complete,getBrief,material,planFromResponse,arrange,planSchema,instruction,pageKinds}
+export const engine={generate,provider,complete,writingBudget,getBrief,material,planFromResponse,arrange,planSchema,instruction,pageKinds}

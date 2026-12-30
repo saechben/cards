@@ -26,6 +26,7 @@ export async function readReply(response,action,deferPhotos=false){
  if(response.ok&&object){
   if(action==='realtime')info.ref=ref
   if(action==='studio'){
+   if(status===202&&info.pending===true)return info
    if(deferPhotos&&info.readyToWrite===true)return info
    if(info.waiting===true||typeof info.question==='string'&&info.question.trim())return info
    if(Array.isArray(info.pages)&&info.pages.length>=2&&typeof info.name==='string'&&
@@ -35,7 +36,8 @@ export async function readReply(response,action,deferPhotos=false){
  const code=info?.code
  const upstream=['provider_rate_limit','provider_quota','provider_timeout','provider_unavailable'].includes(code)
  let message='The studio is temporarily unavailable. Please try again in a moment.'
- if(status===401)message='Your session has ended. Sign in again to continue.'
+ if(code==='job_missing')message='We couldn’t retrieve the result. Trying again starts a new request.'
+ else if(status===401)message='Your session has ended. Sign in again to continue.'
  else if(status===413)message='That was too large to send. Try a smaller file or a shorter message.'
  else if((upstream||status>=400&&status<500)&&typeof info?.error==='string')message=info.error
  else if(status===429)message='Please wait a minute before trying again.'
@@ -45,6 +47,7 @@ export async function readReply(response,action,deferPhotos=false){
 }
 
 function germanFailure(code,status,message,action){
+ if(code==='job_missing')return 'Wir konnten das Ergebnis nicht abrufen. Ein erneuter Versuch startet eine neue Anfrage.'
  if(status===401)return 'Deine Sitzung ist abgelaufen. Melde dich erneut an.'
  if(status===413)return 'Die Datei oder Nachricht ist zu groß. Versuche es mit einer kleineren Datei oder kürzerem Text.'
  if(code==='provider_quota')return 'Das KI-Budget ist aufgebraucht. Bitte schau später wieder vorbei.'

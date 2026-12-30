@@ -1,7 +1,6 @@
 import {cropRect} from '../public/make/framing.js'
 import {localLayout,conversationRules} from './interview.js'
 import {engine} from './engine.js'
-import {ProviderError} from './provider-fetch.js'
 import {creative} from './creative.js'
 import {normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
@@ -168,12 +167,9 @@ Choose wait for a pause, reply to chat, finish to hand off to the writer. For re
  return {question:decision.message.trim()}
 }
 
-// The browser waits 235s. Share 210s between the interview handoff, writing
-// and any single validation repair, leaving time to return the card or error.
-const studioBudgetMs=210000,writingLimitMs=180000,minRepairMs=30000
 export async function designStudio(env,input,charge){
  if(input.previewOnly||!engine.provider(env))return demo(input)
- const deadline=Date.now()+studioBudgetMs
+ const budget=engine.writingBudget()
  if(input.interview&&input.canAsk){
   const next=await chat(env,input,charge)
   if(next)return next
@@ -190,11 +186,9 @@ export async function designStudio(env,input,charge){
  const context=input.interviewContext||[]
  const usage={attempts:0,input:0,output:0}
  for(;;){
-  if(usage.attempts&&deadline-Date.now()<minRepairMs)throw new ProviderError('provider_timeout',false,'deadline')
+  if(usage.attempts)budget.checkRepair()
   await charge()
-  const timeoutMs=Math.min(writingLimitMs,deadline-Date.now())
-  if(timeoutMs<=0)throw new ProviderError('provider_timeout',false,'deadline')
-  const r=await engine.complete(env,rules,input,response,18000,{creative:true,previews,timeoutMs})
+  const r=await engine.complete(env,rules,input,response,18000,{creative:true,previews,timeoutMs:budget.timeoutMs()})
   usage.input+=r.usage.input;usage.output+=r.usage.output;usage.model=r.usage.model;usage.attempts++
   try{
    const obj=JSON.parse(r.raw)

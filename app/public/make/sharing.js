@@ -51,7 +51,7 @@ export async function share(action,draft,card,account,save){
   if(!await save())return
   status(t('Preparing your link…','Dein Link wird erstellt …'))
   const {body,key}=await sealCard(card()).catch(e=>{throw error(e.status||422)})
-  const {id,expires}=await post('share',account,body,draft.id)
+  const {id,expires}=await post('share',account,body,draft.writerDraft||draft.id)
   if(!activeLink({id,expires,key}))throw error(503)
   draft.shared={id,expires,key}
   if(!await save()){

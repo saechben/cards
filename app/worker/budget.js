@@ -56,10 +56,50 @@ export async function chargeAI(env,owner,kind){
  await reserve(env,owner,date,'daily',50,'You’ve reached today’s studio limit. Your draft is saved.',reset(date))
  if(storefront(env))await reserveDaily(env,owner,kind,date)
 }
-export async function reserveCard(env,owner){
- const date=today()
- await reserveDaily(env,owner,'cards',date)
- return ()=>Promise.all([release(env,owner,date,'cards'),release(env,total,date,'cards')])
+// Record both card counters and a receipt for this draft in the same statement.
+// The receipt's timestamp determines the UTC day even if a retry crosses midnight.
+export async function reserveCard(env,owner,draft){
+ const touched=Date.now(),date=new Date(touched).toISOString().slice(0,10)
+ const [personal,global]=dailyLimits(env).cards
+ await reserveCaps(env,draft,date,[
+  [owner,date,'cards',personal,1],
+  [total,date,'cards',global,1],
+  [owner,draft,'cardSlot',1,1],
+  [owner,draft,'composed',1,0]
+ ],touched)
+ // A duplicate cleanup must not consume a later reservation, even when both
+ // requests start during the same clock tick.
+ let refund
+ return ()=>refund??=releaseInitial(env,owner,draft,touched)
+}
+
+// An interrupted Worker may never reach its finally block. Allow more than
+// the full writing budget before expiring that lock. An ordinary failure can
+// instead release its own receipt immediately. Neither can undo a finished card.
+export function reclaimInterrupted(env,owner,draft){
+ return releaseInitial(env,owner,draft)
+}
+function releaseInitial(env,owner,draft,receipt){
+ const interrupted=receipt===undefined
+ const eligible=interrupted?'max(f.touched,coalesce(s.touched,0))<?':'s.touched=?'
+ // Materialize the targets before decrementing anything, so concurrent retries
+ // or a late refund cannot return the same slot twice. Legacy locks have no
+ // receipt: release only 'first', never guess which daily counters to refund.
+ return sql(env,`WITH eligible AS MATERIALIZED (
+   SELECT f.owner,f.draft,date(s.touched / 1000,'unixepoch') AS day
+   FROM creator_budget f LEFT JOIN creator_budget s
+    ON s.owner=f.owner AND s.draft=f.draft AND s.kind='cardSlot' AND s.calls=1
+   WHERE f.owner=? AND f.draft=? AND f.kind='first' AND f.calls=1 AND ${eligible}
+    AND NOT EXISTS (SELECT 1 FROM creator_budget c WHERE c.owner=f.owner
+     AND c.draft=f.draft AND c.kind='composed' AND c.calls>0)
+  ), targets AS MATERIALIZED (
+   SELECT owner,draft,'first' FROM eligible
+   UNION ALL SELECT owner,draft,'cardSlot' FROM eligible WHERE day IS NOT NULL
+   UNION ALL SELECT owner,day,'cards' FROM eligible WHERE day IS NOT NULL
+   UNION ALL SELECT ?,day,'cards' FROM eligible WHERE day IS NOT NULL
+  )
+  UPDATE creator_budget SET calls=calls-1 WHERE calls>0 AND (owner,draft,kind) IN (SELECT * FROM targets)`,
+  owner,draft,interrupted?Date.now()-600000:receipt,total).run()
 }
 // Voice setup waits on this reservation. Check every cap and claim all four
 // counters in a single SQLite statement, before creating a billable call.
@@ -70,32 +110,37 @@ export async function reserveVoice(env,owner,draft){
  }
  const date=today()
  const {cards,realtime}=dailyLimits(env)
- const caps=[
+ return reserveCaps(env,draft,date,[
   [owner,draft,'realtime',3,1],
   [owner,date,'daily',50,1],
   [owner,date,'realtime',realtime[0],1],
   [total,date,'realtime',realtime[1],1],
   [owner,date,'cards',cards[0],0],
   [total,date,'cards',cards[1],0]
- ]
+ ],Date.now())
+}
+async function reserveCaps(env,draft,date,caps,touched){
  const limits='WITH caps(owner,draft,kind,cap,charge) AS (VALUES '+caps.map(()=>'(?,?,?,?,?)').join(',')+'), '+
   'blocked AS (SELECT owner,draft,kind FROM caps JOIN creator_budget USING(owner,draft,kind) WHERE calls>=cap)'
  const {results}=await sql(env,limits+`
   INSERT INTO creator_budget(owner,draft,kind,calls,touched)
   SELECT owner,draft,kind,1,? FROM caps WHERE charge=1 AND NOT EXISTS (SELECT 1 FROM blocked)
   ON CONFLICT(owner,draft,kind) DO UPDATE SET calls=calls+1,touched=excluded.touched
-  RETURNING calls`,...caps.flat(),Date.now()).all()
- if(results.length===4)return
+  RETURNING calls`,...caps.flat(),touched).all()
+ if(results.length===caps.filter(cap=>cap[4]).length)return
  // Only blocked starts need a second round trip for an actionable reason.
  const row=await sql(env,limits+' SELECT * FROM blocked LIMIT 1',...caps.flat()).first()
  const message=row?.owner===total?'The studio has reached its daily limit. Your draft is saved.':
   row?.draft===draft?'You’ve reached the limit for this card.':
-  row?.kind==='daily'?'You’ve reached today’s studio limit. Your draft is saved.':messages[row?.kind]||messages.realtime
+  row?.kind==='daily'?'You’ve reached today’s studio limit. Your draft is saved.':messages[row?.kind]||messages[caps[0][2]]
  throw Object.assign(Error(message),{status:429,resetAt:row?.draft===draft?undefined:reset(date)})
 }
-export async function requireOriginal(env,owner,draft){
+export async function hasOriginal(env,owner,draft){
  const record=await sql(env,"SELECT 1 AS ok FROM creator_budget WHERE owner=? AND draft=? AND kind='composed' AND calls>0",owner,draft).first()
- if(!record)throw Object.assign(Error('Open a card you made with this account before requesting changes.'),{status:409})
+ return !!record
+}
+export async function requireOriginal(env,owner,draft){
+ if(!await hasOriginal(env,owner,draft))throw Object.assign(Error('Open a card you made with this account before requesting changes.'),{status:409})
 }
 export async function usageLimits(env,owner){
  if(!owner||!storefront(env))return undefined

@@ -82,6 +82,14 @@ node -e "const fs=require('node:fs'),crypto=require('node:crypto');process.stdou
 
 Changing the secret revokes active guest sessions. Removing it with `npx wrangler secret delete PREVIEW_PASSWORD_HASH` disables the form and leaves invited Google accounts available. Never reuse an earlier value. Anyone who receives the password can sign in. Browser-specific guest identities have independent drafts and limits. A 7-day session can be renewed with the password while a 30-day browser cookie preserves the draft identity. Explicit sign-out clears that identity. Opening another browser or clearing cookies starts a fresh guest allowance, so keep the aggregate caps active.
 
+### Recovering a card after a reload
+
+The generated Worker configuration binds `STUDIO_JOBS` to `StudioJob` and registers the class with the `studio-jobs-v1` migration. Keep the pending I/O compatibility flag when deploying with the current compatibility date. A single alarm records a timestamp and waits for the existing task during longer disconnects. It cannot start a generation.
+
+Generation and edits return HTTP 202. The signed-in browser checks `/api/studio-job` with the same draft and job IDs. Polls wait up to ten seconds and use a separate rate limit. The final response includes `X-Dearly-Job: complete`. Job contents stay in memory and disappear on acknowledgement or after ten minutes. Avoid deploying during active builds because a runtime restart can discard in-memory results.
+
+For `job_missing` or `job_expired`, resume the saved draft in the same browser and account. A retry is explicit. If the original generation never finished, the next request can reclaim its abandoned reservation after ten minutes. A matching receipt allows the studio to return a reserved card slot to the correct day. Legacy locks have no receipt. Successful cards and metered AI attempts keep their counters.
+
 ### Finding failures
 
 In the Cloudflare dashboard open Workers & Pages → dearly-cards → Observability → Logs. Filter for the support code in `ref`, or search for `dearmemori` and narrow by `code`, `route`, `stage`, `status` and elapsed `ms`. A login denial returns a redirect and a `login_denied` event. A `provider_quota` event calls for checking key spend and credits. A `local_limit` is a studio allowance. Check the stage for voice, conversation or card composition failures. For `provider_timeout`, a `timeoutSource` of `deadline` means the Worker reached its time limit. A value of `upstream` means the provider returned HTTP 408 or 504. The field is absent if the cause is unknown. A `browser_error` reports a fixed category. Browser reports are best effort and may never arrive when offline.

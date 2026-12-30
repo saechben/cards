@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {services} from '../dev.mjs'
 import worker from './index.js'
+import {engine} from './engine.js'
 
 const origin='https://cards.example',owner='test-owner'
 const draft=()=>({draft:crypto.randomUUID(),messages:['A picnic for N.'],ratios:[],finish:true})
@@ -47,13 +48,13 @@ function studioClock(t){
  return {timeouts,advance:ms=>{now+=ms}}
 }
 
-test('slow card creation and edits use max effort and share the remaining time with repairs',async t=>{
+test('slow card creation and edits use xhigh effort and share the remaining time with repairs',async t=>{
  const {timeouts,advance}=studioClock(t)
  const payloads=[]
  const {post}=await setup(t,async(_url,{body})=>{
   payloads.push(JSON.parse(body))
   if(payloads.length===1){
-   advance(125000)
+   advance(245000)
    return Response.json({output:[{content:[{type:'output_text',text:'{}'}]}]})
   }
   return success()
@@ -63,11 +64,11 @@ test('slow card creation and edits use max effort and share the remaining time w
  assert.equal(created.status,200)
  const edited=await post({...card,current:await created.json(),messages:['Change the sign-off']})
  assert.equal(edited.status,200)
- assert.deepEqual(timeouts,[180000,85000,180000])
+ assert.deepEqual(timeouts,[300000,85000,300000])
  assert.ok(payloads[1].input.includes('"correction"'))
  for(const p of payloads){
   assert.equal(p.model,'gpt-6.3-astra')
-  assert.equal(p.reasoning.effort,'max')
+  assert.equal(p.reasoning.effort,'xhigh')
   assert.equal(p.max_output_tokens,18000)
  }
 })
@@ -76,21 +77,52 @@ test('a late interview handoff skips a repair with too little time left and allo
  const {timeouts,advance}=studioClock(t)
  const {post,requests,env}=await setup(t,async()=>{
   if(timeouts.length>2)return success()
-  advance(timeouts.length===1?40000:150000)
+  advance(timeouts.length===1?40000:270000)
   const text=timeouts.length===1?'{"action":"finish","message":""}':'{}'
   return Response.json({output:[{content:[{type:'output_text',text}]}]})
  })
  const card={...draft(),interview:true,messages:['Who?','N']}
  const usage=await expectFailure(await post({...card,finish:false}),504,'provider_timeout')
  assert.equal(usage.cards.remaining,5)
- assert.deepEqual(timeouts,[45000,170000])
+ assert.deepEqual(timeouts,[45000,290000])
  assert.equal(JSON.parse(requests.mock.calls[0].arguments[1].body).reasoning,undefined)
  const retry=await post(card)
  assert.equal(retry.status,200)
  assert.equal((await retry.json()).usageLimits.cards.remaining,4)
- assert.deepEqual(timeouts,[45000,170000,180000])
+ assert.deepEqual(timeouts,[45000,290000,300000])
  const row=await env.DB.prepare("SELECT sum(calls) AS calls FROM creator_budget WHERE owner=? AND kind='composition'").bind(owner).first()
  assert.equal(row.calls,2)
+})
+
+test('only provider-confirmed token limits get a private incomplete label, even without text',async t=>{
+ const capped={status:'incomplete',incomplete_details:{reason:'max_output_tokens'}}
+ const cases=[
+  [{...capped,output:[]},true],
+  [{...capped,output:[{type:'reasoning'}]},true],
+  [{...capped,output:[{content:[{type:'output_text',text:'{}'}]}]},true],
+  [{stop_reason:'max_tokens',content:[]},true],
+  [{status:'incomplete',incomplete_details:{reason:'private reason'},output:[]},false],
+  [{status:'completed',output:[]},false]
+ ]
+ let reply
+ const {env,requests,post}=await setup(t,async()=>Response.json(reply))
+ for(const [result,limited] of cases){
+  reply=result
+  const provider=result.stop_reason?{DEARLY_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'fixture'}:env
+  await assert.rejects(engine.complete(provider,'Create a card',{},{},18000,{creative:true}),e=>{
+   assert.equal(e.code,'provider_unavailable')
+   assert.equal(e.status,502)
+   assert.equal(e.logCode,limited?'provider_incomplete':undefined)
+   assert.equal(e.timeoutSource,undefined)
+   return true
+  })
+ }
+ reply={...capped,output:[]}
+ const response=await post(draft())
+ assert.doesNotMatch(await response.clone().text(),/provider_incomplete|logCode|max_output_tokens/)
+ const usage=await expectFailure(response,502,'provider_unavailable')
+ assert.equal(usage.cards.remaining,5)
+ assert.equal(requests.mock.callCount(),cases.length+1)
 })
 
 test('spending cap releases the first draft and an unsuccessful edit preserves all three changes',async t=>{

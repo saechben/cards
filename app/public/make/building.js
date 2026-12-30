@@ -41,9 +41,12 @@ const stationery=`<svg class="buildingPost" viewBox="0 0 320 266" aria-hidden="t
  </g>
 </svg>`
 
-export function building(){
- const title=de?'Deine Karte <em>entsteht.</em>':'Making <em>your card.</em>'
- const note=de?'Das kann ein paar Minuten dauern. Lass diesen Tab bitte offen, bis die Vorschau erscheint.':
+export function building(resuming=false,edit=false){
+ const title=edit?(de?'Wir ändern <em>deine Karte.</em>':'Updating <em>your card.</em>'):
+  de?'Deine Karte <em>entsteht.</em>':'Making <em>your card.</em>'
+ const note=resuming?(de?'Dein Entwurf ist gespeichert. Wir schauen nach, ob deine Karte schon fertig ist.':
+  'Your draft is saved. We’re checking whether your card is ready.'):
+  de?'Das kann ein paar Minuten dauern. Lass diesen Tab bitte offen, bis die Vorschau erscheint.':
   'This can take a few minutes. Please keep this tab open until your preview appears.'
  return '<section class="cardBuilding" role="status" aria-atomic="true">'+stationery+
   '<div><h1>'+title+'</h1><p>'+note+'</p></div></section>'

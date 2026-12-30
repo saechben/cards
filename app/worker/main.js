@@ -3,6 +3,7 @@ import {runVoiceCutoff} from './voice-cutoff.js'
 import {checkGeneration,inspectModels} from './readiness.js'
 import {previewRequest} from './preview.js'
 export {default} from './cloudflare.js'
+export {StudioJob} from './studio-job.js'
 
 // Only reachable via an authenticated Cloudflare service binding. The public
 // HTTP entrypoint never dispatches into this interface.

@@ -13,12 +13,12 @@ function install(t,key,value,target=globalThis){
 
 // Exercise the real event handlers and imported modules. Only the browser APIs
 // are fakes. Clone writes so mutating a draft in memory cannot pass a save test.
-async function workshop(t,initial={},other,store={}){
+async function workshop(t,initial={},other,store={},boot={}){
  t.mock.timers.enable({apis:['setTimeout']})
- const id=crypto.randomUUID()
- const state={requests:[],stopped:0}
- const records=new Map([['studio',id],['card:'+id,{id,studio:true,...initial}]])
- records.set('summary:'+id,{id,count:initial.photos?.length||0,step:'chat',revision:initial.revision})
+ const id=initial.id||crypto.randomUUID()
+ const state={requests:[],stopped:0,respond:boot.respond}
+ const records=boot.records??new Map([['studio',id],['card:'+id,{id,studio:true,...initial}]])
+ if(!boot.records)records.set('summary:'+id,{id,count:initial.photos?.length||0,step:'chat',revision:initial.revision})
  if(other){
   records.set('summary:'+other.id,other)
   records.set('card:'+other.id,other)
@@ -43,7 +43,11 @@ async function workshop(t,initial={},other,store={}){
   })
   return tx
  }}
- install(t,'indexedDB',{open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req}})
+ install(t,'indexedDB',{open(){
+  const req={result:db}
+  queueMicrotask(()=>boot.open?boot.open(req):req.onsuccess())
+  return req
+ }})
  install(t,'IDBKeyRange',{bound(){}})
  const node=()=>({dataset:{},style:{setProperty(){}},value:'',classList:{add(){},remove(){},toggle(){}},
   append(child){if(child)child.parentElement=this},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
@@ -65,9 +69,10 @@ async function workshop(t,initial={},other,store={}){
  const doc={...node(),body:node(),createElement:node,querySelector:select,getElementById:select,querySelectorAll:()=>[]}
  install(t,'document',doc);install(t,'window',win);install(t,'addEventListener',win.addEventListener.bind(win))
  install(t,'scrollTo',()=>{})
- const location=new URL('https://preview.test/#create/'+(initial.pages?'preview':'chat'))
+ const location=new URL('https://preview.test/#create/'+(initial.step||(initial.pages?.length?'preview':'chat')))
  location.replace=path=>{state.redirect=path}
  install(t,'location',location)
+ if(boot.records)install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
  class Recorder{
   static isTypeSupported(){return true}
   start(){this.state='recording';state.recording=true}
@@ -77,15 +82,18 @@ async function workshop(t,initial={},other,store={}){
  install(t,'MediaRecorder',Recorder)
  install(t,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[{stop(){state.stopped++}}]})},navigator)
  t.mock.method(globalThis,'fetch',async(path,options)=>{
+  if(path==='/api/config'&&boot.config)return boot.config()
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
   state.requests.push(path)
   if(path==='/api/realtime')return Response.json({answer:'test'})
-  if(['/api/studio','/api/feedback','/api/checkout'].includes(path))return state.respond(JSON.parse(options.body))
+  if(path==='/api/share')return state.respond(options.body,path,options)
+  if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout'].includes(path))return state.respond(JSON.parse(options.body),path,options)
   throw Error('Unexpected request')
  })
- await import('../public/make/walk.js?test='+id)
+ // Reloading the same draft must still instantiate a new editor.
+ await import('../public/make/walk.js?test='+crypto.randomUUID())
  await settle()
  async function click(act){
   assert.ok(html.includes('data-act="'+act+'"'),'Missing '+act+' button')
@@ -112,6 +120,62 @@ async function workshop(t,initial={},other,store={}){
  }
  return {id,records,state,host,doc,select,click,type,navigate,exit,saved:()=>records.get('card:'+id)}
 }
+
+test('startup shows progress and waits for an explicit retry after a single config timeout',async t=>{
+ const request=Promise.withResolvers()
+ let calls=0
+ const boot={config:()=>{calls++;return request.promise}}
+ const {host,click}=await workshop(t,{},undefined,{},boot)
+ assert.match(host.innerHTML,/role="status">Opening the studio/)
+ request.reject(new DOMException('timeout','TimeoutError'));await settle()
+ assert.equal(calls,1)
+ assert.match(host.innerHTML,/Try again/)
+ delete boot.config
+ await click('refresh')
+ assert.match(host.innerHTML,/Start interview/)
+})
+
+test('blocked storage offers retry, closes stale connections and leaves the saved preview intact',async t=>{
+ let request,closed=false
+ const boot={open:req=>{request=req}}
+ const {host,records,click}=await workshop(t,{...card,step:'preview'},undefined,{},boot)
+ const original=structuredClone(records)
+ assert.match(host.innerHTML,/Opening the studio/)
+ request.onblocked();await settle()
+ assert.match(host.innerHTML,/Close other Dear Memori tabs/)
+ assert.doesNotMatch(host.innerHTML,/Start interview/)
+ delete boot.open
+ await click('refresh')
+ assert.match(host.innerHTML,/workshop preview/)
+ assert.match(host.innerHTML,/id="mkStorage" role="alert" hidden/)
+ request.result={close(){closed=true}}
+ request.onsuccess();await settle()
+ assert.ok(closed)
+ assert.deepEqual(records,original)
+})
+
+test('reloading a written interview shows the saved conversation and unsent reply immediately',async t=>{
+ const turns=['Who?','Mia']
+ const {host,state,doc,type,saved}=await workshop(t,{step:'chat',turns,question:'Which beach?',prompt:'The cove'})
+ assert.match(host.innerHTML,/Mia<\/span>/)
+ assert.match(host.innerHTML,/Which beach\?/)
+ assert.match(host.innerHTML,/The cove<\/textarea>/)
+ type('prompt','The cove by the pier')
+ doc.hidden=true;doc.visibilitychange();await settle()
+ assert.equal(saved().prompt,'The cove by the pier')
+ assert.deepEqual(saved().turns,turns)
+ assert.deepEqual(state.requests,[])
+})
+
+test('a saved voice interview resumes paused and never opens a voice session automatically',async t=>{
+ const {host,state,select,click}=await workshop(t,{step:'chat',channel:'talk',turns:['Who?','Mia'],question:'Which beach?'})
+ assert.match(host.innerHTML,/class="voiceRoom"/)
+ assert.match(host.innerHTML,/Which beach\?/)
+ assert.match(select('#phase').textContent,/tap to resume/i)
+ await click('switch')
+ assert.match(host.innerHTML,/Mia<\/span>/)
+ assert.deepEqual(state.requests,[])
+})
 
 test('Save & exit during generation keeps the finished card in the original draft without reopening the editor',async t=>{
  const {state,host,click,type,exit,saved}=await workshop(t)
@@ -337,8 +401,8 @@ test('returning to photos during decoding shows the imported photo on the same d
  assert.doesNotMatch(host.innerHTML,/Continue without photos/)
 })
 
-async function photoWorkshop(t,initial){
- const studio=await workshop(t,{photos:[original],ratios:[1.5],sharePreviews:false,...initial})
+async function photoWorkshop(t,initial,store,boot){
+ const studio=await workshop(t,{photos:[original],ratios:[1.5],sharePreviews:false,...initial},undefined,store,boot)
  install(t,'Image',class{naturalWidth=1200;naturalHeight=800;async decode(){}})
  const make=studio.doc.createElement
  studio.doc.createElement=tag=>tag!=='canvas'?make(tag):{
@@ -352,6 +416,214 @@ async function photoWorkshop(t,initial){
  assert.doesNotMatch(studio.host.innerHTML,/photoConsent|Astra/i)
  return studio
 }
+
+// Each subtest owns a fresh editor, DOM, timers and fetch mock. Only the
+// structured-cloned IndexedDB records can carry a job across the reload.
+async function reloadDuringJob(t,edit,afterReload){
+ let snapshot
+ await t.test('submit once and interrupt the first poll',async tab=>{
+  const initial=edit?{...card,step:'preview',turns:['Who?','Mia']}:{turns:['Who?','Mia'],question:'Where?'}
+  const {state,click,type,saved,records,id}=await photoWorkshop(tab,initial,{resumable:true})
+  const calls=[]
+  state.respond=(body,path)=>{
+   calls.push({body,stored:structuredClone(saved().pendingJob)})
+   if(path==='/api/studio')return Response.json({pending:true},{status:202})
+   return new Promise(()=>{})
+  }
+  if(edit){type('change','Make it warmer');await click('send')}
+  else{await click('begin');type('prompt','At the cove');await click('finish')}
+  assert.deepEqual(state.requests,['/api/studio','/api/studio-job'])
+  const [{body,stored},poll]=calls
+  assert.match(body.job,/^[0-9a-f-]{36}$/)
+  assert.equal(stored.id,body.job)
+  assert.equal(stored.edit,edit)
+  assert.equal(body.draft,id)
+  assert.deepEqual(body.previews,[small])
+  assert.deepEqual(poll.body,{draft:id,job:body.job})
+  assert.doesNotMatch(JSON.stringify(saved().pendingJob),/data:image|"previews"|"current"/)
+  assert.deepEqual(saved().photos,[original])
+  snapshot=structuredClone(records)
+ })
+ if(!snapshot)return
+ await t.test('resume from local storage in a fresh tab',async tab=>{
+  const draft=snapshot.get('studio'),initial=snapshot.get('card:'+draft)
+  const job=initial.pendingJob.id,reply=Promise.withResolvers(),calls=[]
+  const studio=await photoWorkshop(tab,initial,{resumable:true},{records:snapshot,respond(body,path,options){
+   calls.push({path,body,method:options.method,stored:structuredClone(snapshot.get('card:'+draft))})
+   if(body.ack)return Response.json({ack:true})
+   if(edit&&calls.length===1)return Response.json({pending:true},{status:202})
+   return reply.promise
+  }})
+  if(edit){tab.mock.timers.tick(10000);await settle()}
+  assert.equal(calls.length,edit?2:1)
+  for(const poll of calls){
+   assert.equal(poll.path,'/api/studio-job')
+   assert.equal(poll.method,'POST')
+   assert.deepEqual(poll.body,{draft,job})
+  }
+  assert.equal(studio.saved().pendingJob.id,job)
+  assert.doesNotMatch(studio.host.innerHTML,/Start interview|Resume interview/)
+  await afterReload({...studio,tab,calls,reply,draft,job})
+ })
+}
+
+for(const edit of [false,true])test('reloading during '+(edit?'an edit':'card generation')+' collects the same result and acknowledges it only after saving',async t=>{
+ await reloadDuringJob(t,edit,async({state,calls,reply,draft,job,saved})=>{
+  const pages=structuredClone(card.pages)
+  pages[1].text='Meet you there.'
+  reply.resolve(Response.json({...card,pages,remaining:edit?2:3,frames:[{x:25,y:25,width:50,height:50}]},{headers:{'X-Dearly-Job':'complete'}}))
+  await settle()
+  assert.deepEqual(state.requests,Array(edit?3:2).fill('/api/studio-job'))
+  const ack=calls.at(-1)
+  assert.equal(ack.method,'POST')
+  assert.deepEqual(ack.body,{draft,job,ack:true})
+  assert.deepEqual(ack.stored.pages,pages)
+  assert.equal(ack.stored.step,'preview')
+  assert.ok(!ack.stored.pendingJob)
+  assert.equal(saved().id,draft)
+  assert.deepEqual(saved().photos,[original])
+  assert.deepEqual(saved().crops,[crop])
+  assert.equal(saved().remaining,edit?2:3)
+  assert.deepEqual(saved().turns,edit?['Who?','Mia']:['Who?','Mia','Where?','At the cove'])
+  assert.equal(saved().change,'')
+  assert.equal(saved().prompt,'')
+ })
+})
+
+test('a timed-out job after reload keeps the last answer and offers manual retry without another paid request',async t=>{
+ await reloadDuringJob(t,false,async({state,reply,saved,select,tab})=>{
+  reply.resolve(Response.json({code:'provider_timeout'},{status:504,headers:{'X-Dearly-Ref':'abc123456789','X-Dearly-Job':'complete'}}))
+  await settle()
+  tab.mock.timers.tick(30000);await settle()
+  assert.deepEqual(state.requests,['/api/studio-job'])
+  assert.match(select('#mkStatus').innerHTML,/Try again/)
+  assert.match(select('#mkStatus').innerHTML,/abc123456789/)
+  assert.ok(!saved().pendingJob)
+  assert.deepEqual(saved().photos,[original])
+  assert.deepEqual(saved().turns,['Who?','Mia'])
+  assert.equal(saved().prompt,'At the cove')
+ })
+})
+
+test('a failed local save after reload does not acknowledge the only copy of a result',async t=>{
+ await reloadDuringJob(t,false,async({state,reply,saved,job})=>{
+  state.rejectWrites=true
+  reply.resolve(Response.json(card,{headers:{'X-Dearly-Job':'complete'}}))
+  await settle()
+  assert.deepEqual(state.requests,['/api/studio-job'])
+  assert.equal(saved().pendingJob.id,job)
+ })
+})
+
+test('an expired creation keeps its local draft and uses a fresh writer ID only on explicit retry',async t=>{
+ await reloadDuringJob(t,false,async({state,reply,saved,records,select,click,type,draft,navigate,tab})=>{
+  reply.resolve(Response.json({code:'job_expired'},{status:410}))
+  await settle()
+  tab.mock.timers.tick(10000);await settle()
+  assert.deepEqual(state.requests,['/api/studio-job'])
+  assert.match(select('#mkStatus').innerHTML,/another card/)
+  assert.match(select('#mkStatus').innerHTML,/data-act="finish"/)
+  const {writerDraft}=saved()
+  assert.match(writerDraft,/^[0-9a-f-]{36}$/)
+  assert.notEqual(writerDraft,draft)
+  assert.equal(saved().id,draft)
+  assert.deepEqual(saved().photos,[original])
+  assert.equal(saved().prompt,'At the cove')
+  assert.deepEqual(saved().turns,['Who?','Mia'])
+  assert.ok(!saved().pendingJob)
+  const calls=[]
+  state.respond=(body,path)=>{
+   calls.push(body)
+   if(path==='/api/studio')return Response.json({pending:true},{status:202})
+   if(body.ack)return Response.json({ack:true})
+   return Response.json(card,{headers:{'X-Dearly-Job':'complete'}})
+  }
+  await click('finish')
+  await navigate(location.hash)
+  assert.deepEqual(calls[0].messages,['Who?','Mia','Where?','At the cove'])
+  type('change','Make the letter warmer');await click('send')
+  assert.equal(calls.length,6)
+  assert.ok(calls[3].current)
+  assert.ok(calls.every(call=>call.draft===writerDraft))
+  assert.equal(calls[2].ack,true)
+  assert.equal(calls[5].ack,true)
+  assert.equal(saved().id,draft)
+  assert.equal(records.get('studio'),draft)
+  assert.ok(!records.has('card:'+writerDraft))
+  assert.deepEqual(saved().pages,card.pages)
+  const uploaded=Promise.withResolvers()
+  select('.shareCard').querySelector=()=>({})
+  state.respond=(_body,_path,options)=>{
+   uploaded.resolve(options.headers)
+   return Response.json({id:crypto.randomUUID(),expires:Date.now()+60000})
+  }
+  await click('share:create')
+  assert.equal((await uploaded.promise)['X-Dearly-Draft'],writerDraft)
+  await settle()
+  assert.equal(saved().id,draft)
+  assert.ok(saved().shared)
+ })
+})
+
+test('an expired edit preserves the existing card, text and writer without resubmitting',async t=>{
+ await reloadDuringJob(t,true,async({state,reply,saved,select,draft,tab})=>{
+  reply.resolve(Response.json({code:'job_expired'},{status:410}))
+  await settle()
+  tab.mock.timers.tick(10000);await settle()
+  assert.deepEqual(state.requests,['/api/studio-job','/api/studio-job'])
+  assert.match(select('#mkStatus').innerHTML,/another edit/)
+  assert.match(select('#mkStatus').innerHTML,/data-act="send"/)
+  assert.equal(saved().id,draft)
+  assert.equal(saved().writerDraft,undefined)
+  assert.equal(saved().change,'Make it warmer')
+  assert.deepEqual(saved().pages,card.pages)
+  assert.ok(!saved().pendingJob)
+ })
+})
+
+test('a missing job does not rotate the writer and a replacement job resumes under its own ID',async t=>{
+ const writerDraft=crypto.randomUUID(),id=crypto.randomUUID(),job=crypto.randomUUID()
+ const pendingJob={id:job,edit:false,compose:false,question:'Where?'}
+ const calls=[]
+ const {state,saved,select}=await workshop(t,{id,step:'chat',writerDraft,pendingJob,turns:['Who?','Mia'],prompt:'At the cove'},undefined,{resumable:true},{
+  respond(body){
+   calls.push(body)
+   return Response.json({code:'job_missing'},{status:410})
+  }
+ })
+ t.mock.timers.tick(2500);await settle()
+ assert.deepEqual(state.requests,['/api/studio-job','/api/studio-job'])
+ assert.deepEqual(calls,[{draft:writerDraft,job},{draft:writerDraft,job}])
+ assert.equal(saved().writerDraft,writerDraft)
+ assert.equal(saved().id,id)
+ assert.equal(saved().prompt,'At the cove')
+ assert.ok(!saved().pendingJob)
+ assert.match(select('#mkStatus').innerHTML,/Try again/)
+})
+
+test('a lost submission response checks the saved job and waits for upload without paying twice',async t=>{
+ const {id,state,host,saved,click,type}=await photoWorkshop(t,{}, {resumable:true})
+ const calls=[]
+ state.respond=(body,path)=>{
+  calls.push({body,stored:saved().pendingJob?.id})
+  if(path==='/api/studio')throw new TypeError('Failed to fetch')
+  if(body.ack)return Response.json({ack:true})
+  if(calls.length===2)return Response.json({code:'job_missing'},{status:410})
+  return Response.json(card,{headers:{'X-Dearly-Job':'complete'}})
+ }
+ await click('begin');type('prompt','For Mia');await click('finish')
+ const job=saved().pendingJob.id
+ assert.match(host.innerHTML,/cardBuilding/)
+ assert.equal(calls[0].body.job,job)
+ assert.equal(calls[0].stored,job)
+ assert.deepEqual(state.requests,['/api/studio','/api/studio-job'])
+ t.mock.timers.tick(2500);await settle()
+ assert.deepEqual(state.requests,['/api/studio','/api/studio-job','/api/studio-job','/api/studio-job'])
+ assert.deepEqual(calls.slice(1).map(call=>call.body),[{draft:id,job},{draft:id,job},{draft:id,job,ack:true}])
+ assert.deepEqual(saved().pages,card.pages)
+ assert.equal(saved().turns.at(-1),'For Mia')
+ assert.ok(!saved().pendingJob)
+})
 
 test('an automatic interview finish sends a small preview only when writing the card',async t=>{
  const {state,click,type,saved}=await photoWorkshop(t)

@@ -1,4 +1,4 @@
-import {chargeAI,reserve,reserveVoice,release,reserveCard,requireOriginal,usageLimits} from './budget.js'
+import {chargeAI,reserve,reserveVoice,release,reserveCard,requireOriginal,hasOriginal,usageLimits,reclaimInterrupted} from './budget.js'
 import {aiRequest,ProviderError} from './provider-fetch.js'
 import {connectVoice} from './realtime.js'
 import {prepareStudio,designStudio} from './studio.js'
@@ -62,6 +62,7 @@ async function studio(env,owner,body,request){
  track(request,input.current?'edit':body.finish?'create':'interview')
  const online=storefront(env)
  if(online&&input.current)await requireOriginal(env,owner,draft)
+ if(online&&!input.current)await reclaimInterrupted(env,owner,draft)
  const kind=input.current?'changes':'first'
  const limit=input.current?3:1
  // Count successful changes separately from paid provider attempts. Reserve
@@ -73,7 +74,7 @@ async function studio(env,owner,body,request){
    track(request,kind==='conversation'?'conversation':input.current?'edit':'composition')
    if(kind==='conversation')await reserve(env,owner,draft,'conversation',20)
    else{
-    if(online&&!input.current&&!refundCard)refundCard=await reserveCard(env,owner)
+    if(online&&!input.current&&!refundCard)refundCard=await reserveCard(env,owner,draft)
     await reserve(env,owner,draft,'studioCalls',10)
    }
    await chargeAI(env,owner,kind==='conversation'?'conversation':'composition')
@@ -89,7 +90,10 @@ async function studio(env,owner,body,request){
   ])
   return response
  }finally{
-  if(!completed)await Promise.all([release(env,owner,draft,kind),refundCard?.()])
+  if(!completed){
+   if(refundCard)await refundCard()
+   else await release(env,owner,draft,kind)
+  }
  }
 }
 async function transcribe(request,env,owner,url){
@@ -161,11 +165,11 @@ async function api(request,env,ctx,url,owner,account){
   const writer=engine.provider(env)
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
   const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,mode)])
-  return json({public:publicSite,usage,firstFree,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
+  return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
  }
  check(request.method==='POST','Use POST',405)
- if(!env.BUCKET&&!['assist','studio','voice','realtime','diagnostic','feedback'].includes(action))check(false,'Card storage is unavailable.',503)
+ if(!env.BUCKET&&!['assist','studio','studio-job','voice','realtime','diagnostic','feedback'].includes(action))check(false,'Card storage is unavailable.',503)
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
  if(publicSite){
@@ -222,6 +226,30 @@ async function api(request,env,ctx,url,owner,account){
   ])
   return json({...call,usageLimits:limits})
  }
+ if(action==='studio-job'||(action==='studio'&&body?.job!==undefined)){
+  check(publicSite&&owner&&env.STUDIO_JOBS,'Unavailable',404)
+  check(isId(body?.draft)&&isId(body?.job))
+  const start=action==='studio'
+  if(start)check((body.finish===true||body.current)&&!body.previewOnly&&engine.provider(env),'Cannot start this card.',400)
+  else if(env.CREATOR_LIMITER&&!(await env.CREATOR_LIMITER.limit({key:'poll:'+owner})).success){
+   return json({error:'Please wait a moment and reconnect.'},429)
+  }
+  // Only the authenticated Worker selects a job. A status check never
+  // contains card material and cannot start another writing attempt.
+  const id=env.STUDIO_JOBS.idFromName(JSON.stringify([owner,body.draft,body.job]))
+  const path=start?'studio':body.ack===true?'ack':'poll'
+  const response=await env.STUDIO_JOBS.get(id).fetch('https://studio.internal/api/'+path,{
+   method:'POST',body:start?JSON.stringify({owner,body}):undefined
+  })
+  // A finished draft cannot be composed twice. If its result is gone, the
+  // browser can offer a fresh generation without losing its local answers.
+  if(path==='poll'&&response.status===410){
+   const expired=await hasOriginal(env,owner,body.draft)
+   failure(request,expired?'job_expired':'job_missing')
+   if(expired)return json({code:'job_expired',error:'The result is no longer available.'},410)
+  }
+  return response
+ }
  if(action==='studio')return studio(env,owner,body,request)
  if(action==='assist')return assist(env,owner,body)
  if(action==='checkout'){
@@ -241,6 +269,21 @@ async function api(request,env,ctx,url,owner,account){
  check(action==='order','Unknown endpoint',404)
  return getOrder(env,owner,body.id)
 }
+async function errorResponse(e,request,env,owner){
+  if(e instanceof ProviderError||e.status===429){
+   const code=e instanceof ProviderError?e.code:'local_limit'
+   failure(request,e.logCode||code,e.timeoutSource)
+   const response=json({error:e.message,code,usage:await usageLimits(env,owner).catch(()=>undefined)},e.status)
+   const retryAfter=e.resetAt?Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)):e.retryAfter
+   if(retryAfter)response.headers.set('Retry-After',String(retryAfter))
+   return response
+  }
+  return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)
+}
+export async function runStudioJob(request,env,owner,body){
+ try{return await studio(env,owner,body,request)}
+ catch(e){return errorResponse(e,request,env,owner)}
+}
 export default {async fetch(request,env,ctx,owner,account){
  const url=new URL(request.url)
  try{
@@ -248,15 +291,5 @@ export default {async fetch(request,env,ctx,owner,account){
   const path=url.pathname.slice(1)
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})
- }catch(e){
-  if(e instanceof ProviderError||e.status===429){
-   const code=e instanceof ProviderError?e.code:'local_limit'
-   failure(request,code,e.timeoutSource)
-   const response=json({error:e.message,code,usage:await usageLimits(env,owner).catch(()=>undefined)},e.status)
-   const retryAfter=e.resetAt?Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)):e.retryAfter
-   if(retryAfter)response.headers.set('Retry-After',String(retryAfter))
-   return response
-  }
-  return json({error:e.status?e.message:'Could not complete this request. Please try again.'},e.status||500)
- }
+ }catch(e){return errorResponse(e,request,env,owner)}
 }}
