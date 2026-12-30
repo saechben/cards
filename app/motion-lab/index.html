@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6efe3">
+<title>Dear Memori · The arrival</title>
+<link rel="stylesheet" href="motion.css">
+</head>
+<body>
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
+<path id="round" d="M22,64a44,44 0 1,1 88,0"/>
+<symbol id="heart" viewBox="0 0 36 34"><path fill="currentColor" stroke="none" d="M17 33C11 27-6 15 3 6C8 1 15 5 17 11C21-3 34-1 35 9C36 17 24 27 17 33Z"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><path d="M6 3H18 M6 21H18 M7 3V6Q7 9 12 12 17 15 17 18V21M17 3V6Q17 9 12 12 7 15 7 18V21"/><path d="M9 7H15L12 10ZM8 20L12 16L16 20Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="again" viewBox="0 0 24 24"><path d="M5 10a8 8 0 1 1 1 7M4.6 4.8V10h5.3"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.8v14.4l12-7.2Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 5.5V19M15.5 5.5V19" stroke-width="3.3"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+</defs></svg>
+<div class="light" aria-hidden="true"><canvas id="garden"></canvas></div>
+<header>
+ <div class="brand"><svg><use href="#heart"/></svg>Dear Memori</div>
+ <nav id="variants" aria-label="Motion direction">
+  <button data-variant="0" aria-pressed="true"><span>A</span>Drop</button>
+  <button data-variant="1" aria-pressed="false"><span>B</span>Drift</button>
+  <button data-variant="2" aria-pressed="false"><span>C</span>Toss</button>
+  <button data-variant="3" aria-label="Compare all" title="Compare all three at once" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><rect x="18" y="4" width="5" height="16" rx="1"/></svg><b>Compare</b></button>
+ </nav>
+ <button id="mode"><svg><use href="#clock"/></svg><span>While you wait</span></button>
+</header>
+<main id="viewer">
+ <div id="arena">
+  <div class="plane" aria-hidden="true">
+   <div class="envShade cast"></div>
+   <div class="mail assembly">
+    <div class="envPaper grain"></div>
+    <div class="lining"></div>
+    <div class="insert"></div>
+    <div class="pocket grain"></div>
+    <div class="lower grain"></div>
+    <div class="flap">
+     <div class="lip outside grain"><span>For Mia</span></div>
+     <div class="lip inside grain"></div>
+     <div class="wax"></div>
+    </div>
+   </div>
+   <div class="shadow cast"></div>
+   <div class="sheet assembly">
+    <div class="front cardFace grain">
+     <div class="view"><img src="photo0.webp" alt="The cliffside houses of Positano seen from the ferry"></div>
+     <div class="caption"><span>Positano,</span> con amore
+      <svg viewBox="0 0 54 48" aria-hidden="true"><path d="M25 42C12 28-2 17 5 10S23 9 26 21C29 8 42-1 49 6S45 24 26 42L22 45" /></svg>
+     </div>
+    </div>
+    <div class="back cardFace grain">
+     <div class="salute">CARTOLINA POSTALE</div>
+     <p>Mia,<br>we missed the last ferry because you wanted one more swim.<br><br>I’d miss it again.<br><span>Jules</span></p>
+     <div class="address"><span>For Mia</span><i></i><i></i></div>
+     <div class="stamp-print">
+      <svg viewBox="0 0 110 130" aria-hidden="true">
+       <path fill="#447a85" d="M0 0h110v130H0z"/><path d="M6 6h98v118H6z" stroke="#fff1ce" fill="none"/>
+       <circle cx="71" cy="40" r="20" fill="#ffbe67"/><path fill="#f3e7c2" d="M20 74 52 24V74ZM56 37 78 74H56ZM17 78H92L79 87H27Z"/>
+       <path fill="none" stroke="#ffedc3" d="M11 92q5 -3 10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0M11 98H98"/>
+       <text y="117" x="14" font-size="16" letter-spacing="1" fill="#fff1ce" font-family="Georgia,serif">ITALIA</text><text x="79" y="117" fill="#fff1ce" font-size="15">50</text>
+      </svg>
+     </div>
+     <svg class="postmark" viewBox="0 0 260 128" aria-hidden="true">
+
+      <g fill="none" stroke="currentColor" stroke-width="2">
+       <circle cx="66" cy="64" r="59"/><circle cx="66" cy="64" r="54"/><path d="M16 49H115M16 79H115"/>
+       <path d="M130 38C171 15 209 64 253 38M130 54C171 31 209 80 253 54M130 70C171 47 209 96 253 70M130 86C171 63 209 112 253 86"/>
+      </g>
+      <g font-family="DM,sans-serif" fill="currentColor" font-weight="700" text-anchor="middle">
+       <text font-size="16" letter-spacing="3"><textPath href="#round" startOffset="50%">POSITANO</textPath></text>
+       <text font-size="18" x="66" y="71">21 VII 26</text><text font-size="18" x="66" y="102">✦</text>
+      </g>
+     </svg>
+    </div>
+   </div>
+   <div class="photos">
+    <figure class="print grain"><img src="photo1.webp" alt="A seagull leaning into the camera"><figcaption>Third wheel.</figcaption></figure>
+    <figure class="print grain"><img src="photo3.webp" alt="A striped beach chair by the sea"><figcaption>One more swim?</figcaption></figure>
+   </div>
+  </div>
+  <button id="touch" aria-label="Open the envelope"></button>
+  <div id="hint" aria-hidden="true"><svg viewBox="0 0 55 42"><path d="M46 34Q8 38 8 6M2 18 8 5 17 15"/></svg><span>Tap to open</span></div>
+ </div>
+ <section id="group" aria-label="All three motions" hidden></section>
+ <section class="player" aria-label="Playback controls">
+  <button id="toggle" aria-label="Play"><svg><use href="#play"/></svg></button>
+  <div id="progress">
+   <div id="chapters">
+    <button data-clip="0">Arrival</button><button data-clip="1">Opening</button>
+    <button data-clip="2">Turn over</button><button data-clip="3">Photos</button>
+   </div>
+   <div id="rail"><i></i><i></i><i></i><i></i></div>
+   <input type="range" min="0" max="4000" value="0" step="1" id="scrub" aria-label="Scrub through the card">
+  </div>
+  <button id="speed" title="Toggle slow motion" aria-label="Switch to half speed">1×</button>
+  <button id="restart" title="Replay from the start" aria-label="Replay from the start"><svg><use href="#again"/></svg></button>
+ </section>
+ <div id="live" class="sr" aria-live="polite"></div>
+</main>
+<main id="waiting" hidden>
+ <section class="station">
+  <div class="preparing"><span aria-hidden="true"><i></i><i></i><i></i></span>Making your card</div>
+  <h1 id="game-title">A stamp for <em>Mia.</em></h1>
+  <div id="games" role="group" aria-label="While you wait">
+   <button id="make" aria-pressed="true">Make a stamp</button>
+   <button id="match" aria-pressed="false">Memory game</button>
+  </div>
+  <div id="craft"></div><div id="pairs" hidden></div>
+  <p id="guide">Pick an illustration and ink for the sample card.</p>
+  <button id="seeStamp" hidden>See it on the card <span aria-hidden="true">→</span></button>
+ </section>
+</main>
+<script type="module" src="motion.js"></script>
+</body></html>
