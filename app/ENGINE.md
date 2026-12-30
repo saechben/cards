@@ -45,6 +45,18 @@ The [validator](public/make/choreography.js) bounds the writer’s `choreography
 
 Keep the gesture on the same story beat during edits, removing it if that beat disappears. A malformed gesture falls back to the ordinary reader without a paid repair. A sender’s fade or still preference overrides the choreography. Respect reduced motion on the recipient’s device. Keep paths and marks out of the reusable design library.
 
+### Give the reader something specific to discover
+
+Decide which detail the recipient would recognise before reading the letter. Plan the cover, the action and what happens on the other side together. A reader counting pylons can send a cabin back down the cable. A second fork sliding into place can tell someone “you stayed” before they read the words. These are examples of how to use a story. A quiet letter may work best with just the turn of the paper.
+
+The writer can supply a `scene` in the same response as the text. Compose a 300 × 200 print with a title rectangle and an optional photo. Build depth from filled shapes behind the photograph, details in front and a single movable object. Keep the title legible at phone width. Use the small type for a detail that belongs to the recipient. Give the object a recognisable silhouette on a 40 × 40 square. The path traces its centre, so check the contact point against the scenery at both ends and halfway along the route. The reader can drag it along the path or tap it to travel again. Reduced motion leaves the object at its destination.
+
+A tab on the letter can reveal an extra line on a paper slip. Let the action on the tab make sense in the story. A recipient who never finds it should still receive the full message. Leave withheld facts out of the slip and every label. The sender’s private image under the stamp remains a separate choice.
+
+[The scene validator](public/make/scene.js) accepts limited geometry, colours and plain text. [The reader](public/make/scene-render.js) owns movement and interaction. A wording edit can return `keep`. Use `classic` for traditional stationery. Older drafts continue to use their existing layouts. No private illustration, label or extra message enters the reusable template catalogue.
+
+To evaluate a change, compare the same story and photos as freehand HTML, a real app generation and a local render with the original wording. Check the revealed details and the visual rhythm on both phone and desktop. Record which examples used a live writer. A local replay can isolate rendering issues but cannot measure generation latency, cost or reliability.
+
 ### Optional animated photo study
 
 The browser renders every page turn locally. A future premium experiment could use Kling to bring one photograph to life. For the gondola, try a few seconds of travel up the cable, with the camera fixed. Keep the card, handwriting and stamp in the browser so every word stays legible. Test with synthetic photos first. Before sending a personal photo to a video provider, show the cost and get the sender’s permission for that image. Keep the still photo available if the clip fails, the reader is offline or reduced motion is enabled.

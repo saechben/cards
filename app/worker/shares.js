@@ -6,7 +6,7 @@ const sql=(env,query,...args)=>env.DB.prepare(query).bind(...args)
 const key=id=>'shares/'+id
 const fail=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}})
 const readerAssets=new Set(['/make/card.css','/make/card.js','/make/layout.js','/make/shared.js','/make/receive.js','/make/receive.css',
- '/make/choreography.js','/make/context-turn.js','/make/arrivals.js',
+ '/make/choreography.js','/make/context-turn.js','/make/arrivals.js','/make/scene.js','/make/scene-render.js',
  '/media/instrument-serif-400-normal.woff2','/media/instrument-serif-400-italic.woff2','/media/dm-sans-400-normal.woff2',
  '/media/dm-sans-700-normal.woff2','/media/caveat-600-normal.woff2'])
 
@@ -47,8 +47,8 @@ export async function reader(request,env){
   return new Response(`<!doctype html><html lang="${lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>${lang==='de'?'Eine Karte für dich':'A card for you'} · Dear Memori</title>
-<link rel="stylesheet" href="/make/card.css?v=19"><link rel="stylesheet" href="/make/receive.css?v=1">
-<script type="module" src="/make/receive.js?v=3"></script></head>
+<link rel="stylesheet" href="/make/card.css?v=20"><link rel="stylesheet" href="/make/receive.css?v=1">
+<script type="module" src="/make/receive.js?v=4"></script></head>
 <body><main><p role="status">${lang==='de'?'Deine Karte wird geladen …':'Getting your card…'}</p></main></body></html>`,
    {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}})
  }

@@ -4,6 +4,7 @@ import {supportEmail} from './contact.js'
 import {normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
 import {normalizeChoreography} from '../public/make/choreography.js'
+import {normalizeScene} from '../public/make/scene.js'
 import {validStampPhoto} from '../public/make/shared.js'
 
 export const storefront=env=>['public','walkthrough'].includes(env.DEARLY_MODE)
@@ -40,7 +41,10 @@ export function snapshot(card){
  if(style)result.design=style.design
  const cue=normalizeChoreography(card.choreography,card.pages.length)
  if(cue&&card.stationery==='postcard-v1')result.choreography=cue
- if(inkDrawing(card.artwork))result.artwork=card.artwork
+ const scene=normalizeScene(card.scene)
+ if(scene&&card.stationery==='postcard-v1')result.scene=scene
+ const artwork=inkDrawing(card.artwork)
+ if(artwork)result.artwork=artwork
  if(card.stationery==='postcard-v1'&&validStampPhoto(card.stampPhoto))result.stampPhoto=card.stampPhoto
  result.pages=card.pages.map(page=>take(page,['type','title','text','action','egg','surprise','pics','html','effect','turn','captions']))
  return result

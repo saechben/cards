@@ -7,12 +7,13 @@ import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=20'
 import {building} from './building.js?v=2'
 import {dictation} from './voice.js?v=18'
-import {mountKeepsake,standalone} from './card.js?v=22'
+import {mountKeepsake,standalone} from './card.js?v=23'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
 import {memes} from './memes.js?v=1'
 import {normalizeChoreography} from './choreography.js'
-import {validStampPhoto} from './shared.js?v=3'
-import {activeLink,sharePanel,share} from './sharing.js?v=4'
+import {normalizeScene} from './scene.js'
+import {validStampPhoto} from './shared.js?v=4'
+import {activeLink,sharePanel,share} from './sharing.js?v=5'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -30,7 +31,7 @@ const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
 const stepTitles={photos:t('Photos','Fotos'),chat:'Interview',preview:t('Preview','Vorschau')}
-const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,choreography:data.choreography,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
+const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,scene:data.scene,choreography:data.choreography,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -73,6 +74,7 @@ function restore(saved){
  }
  if(!validStampPhoto(draft.stampPhoto)){delete draft.stampPhoto;delete draft.stampReaction}
  if(draft.choreography)draft.choreography=normalizeChoreography(draft.choreography,draft.pages.length)
+ if(draft.scene)draft.scene=normalizeScene(draft.scene)
  delete draft.messages
  delete draft.sharePreviews
  return draft
@@ -432,7 +434,7 @@ function conversation(){
 function layoutCard(){
  const card=pageCard(),de=card.language==='de'
  const title=de?'Für dich':'For you'
- return {...card,name:de?'dich':'you',sign:'',title,pages:card.pages.map((p,i)=>({
+ return {...card,scene:undefined,name:de?'dich':'you',sign:'',title,pages:card.pages.map((p,i)=>({
   ...p,title:i===0?title:'',text:i===1?(de?'Hier wird deine persönliche Nachricht stehen.':'Your personal message will appear here.'):'',
   captions:p.captions?.map(()=>'')
  }))}
@@ -655,9 +657,11 @@ async function download(){
   const blob=await resp.blob()
   return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob)})
  }
- const fonts=await Promise.all([['Instrument','instrument-serif-400-normal'],['Instrument','instrument-serif-400-italic'],['DM','dm-sans-400-normal'],['Hand','caveat-600-normal']].map(async([name,file])=>'@font-face{font-family:'+name+';font-style:'+(file.endsWith('italic')?'italic':'normal')+';src:url('+await fetchBlob(file)+')}'))
+ const faces=[['Instrument','instrument-serif-400-normal'],['Instrument','instrument-serif-400-italic'],
+  ['DM','dm-sans-400-normal'],['DM','dm-sans-700-normal',700],['Hand','caveat-600-normal']]
+ const fonts=await Promise.all(faces.map(async([name,file,weight=400])=>'@font-face{font-family:'+name+';font-weight:'+weight+';font-style:'+(file.endsWith('italic')?'italic':'normal')+';src:url('+await fetchBlob(file)+')}'))
  const resource=async path=>{const r=await fetch(path);if(!r.ok)throw Error(t('Could not package this card. Try again.','Die Karte konnte nicht erstellt werden. Versuch es erneut.'));return r.text()}
- const css=await resource('make/card.css')
+ const css=await resource('make/card.css?v=20')
  const notices=(await Promise.all(['instrument-serif','dm-sans','caveat'].map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
  const html=standalone(delivery,fonts,css,notices)
  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}))
@@ -944,7 +948,7 @@ async function sendDraft(finish,compose){
  const payload={draft:data.writerDraft||draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={design:c.design,artwork:c.artwork,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
+  payload.current={design:c.design,artwork:c.artwork,scene:c.scene,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    frames:data.frames,pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
   payload.context=data.turns
@@ -1081,6 +1085,7 @@ async function applyCard(result,turns,edit,draft){
   if(data.gift.trim())data.pages.at(-1).surprise=data.gift.trim()
  }
  data.choreography=normalizeChoreography(result.choreography,data.pages.length)
+ data.scene=normalizeScene(result.scene)
  data.design=result.design;data.artwork=result.artwork;data.letterArt=result.letterArt
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign

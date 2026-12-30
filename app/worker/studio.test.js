@@ -352,6 +352,43 @@ test('personal sketches on the letter survive revisions and use the validated of
  }
 })
 
+test('a photo scene survives a wording edit and delivery, and classic can remove it',async t=>{
+ const scene={paper:'#f8f0da',ink:'#18233c',accent:'#982225',titleBox:{x:10,y:148,w:260,h:40},
+  face:'block',align:'left',photoBox:{x:0,y:0,w:300,h:140},edge:'plain',
+  layers:[],labels:[],travel:'',behavior:'still',tab:'Lift the corner',aside:'I saved you one.'}
+ const {send,calls,post}=await harness(t,n=>({...record,coverPhoto:1,scene:[scene,'keep','classic'][n-1]}))
+ const start=await send({finish:true,ratios:[1.5]})
+ assert.deepEqual(start.scene,scene)
+ const edit=await send({current:start,messages:['Please adjust the wording.'],ratios:[1.5]})
+ assert.deepEqual(JSON.parse(calls[1].input).current.scene,scene)
+ assert.deepEqual(edit.scene,scene)
+ const id=crypto.randomUUID()
+ const delivery={...edit,title:record.title,photos:['data:image/jpeg;base64,/9j/AAAA']}
+ assert.equal((await post({id,expected:'demo',card:delivery},'checkout')).status,200)
+ const opened=await post({token:(await post({id},'order')).token},'open')
+ assert.deepEqual(opened.scene,scene)
+ const classic=await send({current:edit,messages:['Restore the classic cover.'],ratios:[1.5]})
+ assert.equal(classic.status,200)
+ assert.equal(classic.scene,undefined)
+ assert.equal(calls.length,3)
+})
+
+test('multi-line pen strokes survive layout and checkout without a second writer call',async t=>{
+ const multiline='M 4 5\n    Q 10 2\t22 7\r\nL 16 22'
+ const flat='M 4 5 Q 10 2 22 7 L 16 22'
+ const {send,calls,post}=await harness(t,()=>({...record,letterArt:multiline}))
+ const card=await send({finish:true})
+ assert.equal(card.letterArt,flat)
+ assert.ok(card.pages[1].html.includes('<path d="'+flat+'"'))
+ assert.equal(calls.length,1)
+ const id=crypto.randomUUID()
+ // Older drafts can contain a valid cover path with the original spacing.
+ const delivery={...card,artwork:multiline,title:record.title,photos:[]}
+ assert.equal((await post({id,expected:'demo',card:delivery},'checkout')).status,200)
+ const opened=await post({token:(await post({id},'order')).token},'open')
+ assert.equal(opened.artwork,flat)
+})
+
 test('invalid letter artwork is dropped without sacrificing the personal text or using a repair',async t=>{
  for(const value of ['M10 15 L14 61','M11 20 L101 21','M12 30 L50 40"/><script>hidden</script>','keep']){
   await t.test(value.slice(0,12),async t=>{

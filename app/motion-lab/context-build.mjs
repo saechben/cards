@@ -22,7 +22,7 @@ const cards={},pictures={}
 for(const [id,story] of Object.entries(interviews)){
  const photo=id==='quiet'?'shore':id
  pictures[photo]??='data:image/jpeg;base64,'+(await readFile(path.join(fixtures,photo+'.jpg'))).toString('base64')
- const record=records[id]
+ const record={scene:'classic',...records[id]}
  // Replay the reviewed writer samples through the same studio
  // parser, copy checks and validation as a live interview. No API credentials.
  const request=prepareStudio({messages:['What’s the story behind this photograph?',story],interview:true,finish:true,ratios:[1.5]})

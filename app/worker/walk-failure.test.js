@@ -1329,3 +1329,30 @@ test('a saved motion arrives in the revision brief after reload and is replaced 
  assert.deepEqual(submitted.choreography,choreography)
  assert.deepEqual(saved().choreography,adjusted)
 })
+
+test('reloading, revising and approving a scene preserves only the latest printable details',async t=>{
+ const scene={paper:'#fcf1d9',ink:'#18233c',accent:'#982225',titleBox:{x:12,y:14,w:180,h:48},
+  face:'italic',align:'left',photoBox:{x:10,y:68,w:270,h:122},edge:'plain',
+  layers:[{plane:'front',d:'M 4 5 L 16 22',fill:'none',stroke:'#18233c',width:1}],
+  labels:[],travel:'',behavior:'still',tab:'Pull here',aside:'Just us.'}
+ const initial={...card,step:'preview',turns:['Who?','Mia'],scene:{...scene,draft:'private'}}
+ const {state,click,type,saved,select}=await workshop(t,initial,undefined,newShopper())
+ let submitted,approved
+ const adjusted={...scene,face:'block',align:'right'}
+ state.respond=payload=>{
+  if(payload.current){
+   submitted=payload.current
+   return Response.json({...card,scene:{...adjusted,interview:'private'},remaining:2})
+  }
+  approved=payload.card
+  return Response.json({id:payload.id})
+ }
+ type('change','Set the title in bold on the right.')
+ await click('send')
+ assert.deepEqual(submitted.scene,scene)
+ assert.deepEqual(saved().scene,adjusted)
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.deepEqual(approved.scene,adjusted)
+ assert.deepEqual(state.requests,['/api/studio','/api/checkout'])
+})

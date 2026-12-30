@@ -1,3 +1,5 @@
+import {normalizeScene} from './scene.js'
+import {printScene,printSlip} from './scene-render.js'
 import {normalizeChoreography} from './choreography.js'
 import {envelopePose} from './arrivals.js'
 import {contextTurn} from './context-turn.js'
@@ -23,6 +25,8 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  // This renderer is also serialized into the offline card. Keep the ink
  // drawings self-contained and choose only from known layout variants.
  const look=postal&&card.design||{}
+ const scene=postal&&normalizeScene(card.scene)
+ if(scene)root.style.setProperty('--wax',scene.accent)
  const cue=postal&&!editing&&card.motion==='auto'&&normalizeChoreography(card.choreography,card.pages.length)
  let landing
  const cover=['poster','split','print'].includes(look.cover)?look.cover:null
@@ -144,7 +148,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   const to=t('For ','Für ')+card.name
   mail.setAttribute('aria-label',label+' · '+to)
   flap.append(el('span',to.length>17?'mailTo longAddress':'mailTo',to))
-  const pocket=el('span','pocket'),mark=sketch()
+  const pocket=el('span','pocket'),mark=sketch(scene?artwork:null)
   if(mark)pocket.append(mark)
   mail.append(el('span','lining'),el('span','insert'),pocket,flap,monogram('wax'))
   leaf.replaceChildren(mail)
@@ -194,9 +198,11 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   else if(!still()&&leaf.animate)leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:280,easing:'ease-out'})
   if(restore)next.focus({preventScroll:true})
  }
- function printPhoto(v,j){
-   const pic=el('button','printPhoto'),img=el('img','')
+ function printPhoto(v,j,staged=false){
+   const pic=el(staged?'span':'button','printPhoto'),img=el('img','')
    img.src=card.photos[v];img.alt=t('Photo ','Foto ')+(j+1)
+   pic.append(img)
+   if(staged)return pic
    pic.setAttribute('aria-label',t('Enlarge photo ','Foto vergrößern ')+(j+1))
    pic.onclick=()=>{
     const d=el('dialog','enlarged'),close=el('button','',t('Close','Schließen'))
@@ -204,9 +210,17 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
     close.onclick=()=>d.close();d.onclick=()=>d.close();d.onclose=()=>d.remove()
     d.append(img.cloneNode(),close);root.append(d);d.showModal()
    }
-   pic.append(img);return pic
+   return pic
  }
  function design(face,p){
+  if(i===0&&scene&&p.title&&!p.text&&p.pics.length<2&&(!p.pics.length||scene.photoBox)){
+   // Keep the photo box and the first pose intact during extraction.
+   // The envelope waits on its own animations, so start the actor afterwards.
+   const staged=root.classList.contains('sealed')
+   const photo=p.pics.length?printPhoto(p.pics[0],0,staged):null
+   printScene(face,scene,p.title,photo,!still()&&card.motion!=='fade',staged,de)
+   return
+  }
   face.classList.add('bespoke')
   const sheet=el('div','composition')
   const {nodes}=paperLayout(p.html)
@@ -419,6 +433,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
    const prefix=p.type==='cover'&&!/[,\n]|^from /i.test(card.sign)?t('From ','Von '):''
    face.append(el('div','sender',prefix+card.sign))
   }
+  if(scene?.aside&&i===1&&!editing)printSlip(root,face,scene,still,sketch(artwork),t('Put it back','Zurücklegen'))
   if(postal&&i===0&&!editing){
    face.onclick=e=>{if(!e.target.closest('button'))next.click()}
   }
@@ -436,7 +451,11 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  }
  function change(n){
   const before=i
-  for(const x of leaf.getAnimations({subtree:true}))x.cancel()
+  for(const x of leaf.getAnimations({subtree:true})){
+   const target=x.effect?.target
+   if(target?.classList.contains('printActor'))target.style.transform=getComputedStyle(target).transform
+   x.cancel()
+  }
   leaf.querySelector('.leaving')?.remove()
   leaf.lastElementChild.classList.remove('turning')
   leaf.lastElementChild.style.transformOrigin=''
@@ -462,5 +481,5 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
 
 export function standalone(delivery,fonts,css,notices){
  const data=JSON.stringify(delivery).replaceAll('<','\\u003c')
- return '<!doctype html><html lang="'+(delivery.language==='de'?'de':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>'+(delivery.language==='de'?'Eine Karte für dich':'A card for you')+' · Dear Memori</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,65svh);margin:auto}</style><main></main><script>'+[paperLayout,normalizeChoreography,envelopePose,contextTurn,mountKeepsake].map(fn=>fn.toString()).join(';')+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
+ return '<!doctype html><html lang="'+(delivery.language==='de'?'de':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>'+(delivery.language==='de'?'Eine Karte für dich':'A card for you')+' · Dear Memori</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,880px,109svh);margin:auto}main>.postal{width:100%}</style><main></main><script>'+[paperLayout,normalizeChoreography,normalizeScene,printScene,printSlip,envelopePose,contextTurn,mountKeepsake].map(fn=>fn.toString()).join(';')+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
 }

@@ -1,4 +1,5 @@
 import {normalizeChoreography} from './choreography.js'
+import {normalizeScene} from './scene.js'
 import {paperLayout} from './layout.js'
 
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
@@ -38,6 +39,8 @@ export function recipientCard(input){
  card.signOnLetter=input.signOnLetter===true
  const cue=normalizeChoreography(input.choreography,input.pages.length)
  if(cue)card.choreography=cue
+ const scene=normalizeScene(input.scene)
+ if(scene)card.scene=scene
  if(input.design)card.design=strings(input.design,['cover','album','motif','turn'],24)
  if(input.artwork){
   check(typeof input.artwork==='string'&&input.artwork.length<=1400&&/^M[MLQCZ0-9.,\s]+$/.test(input.artwork))

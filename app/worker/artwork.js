@@ -14,5 +14,7 @@ export function inkDrawing(value,width=160,height=80){
   }
   if(['C','L','Q'].includes(command))segment=true
  }
- return segment?value:''
+ // The page grammar accepts spaces in path data, while the writer may
+ // split a sketch over several lines. Canonicalize after validating bounds.
+ return segment?value.replace(/\s+/g,' ').trim():''
 }

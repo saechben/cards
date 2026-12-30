@@ -60,3 +60,25 @@ test('only the final motion reaches encrypted links and paid snapshots, never re
   assert.deepEqual(snapshot(legacy),snapshot(card))
  }
 })
+
+test('scene layers and an optional reveal survive both deliveries without expanding reusable styles',async()=>{
+ const line={plane:'front',d:'M 4 5 L 16 22',fill:'none',stroke:'#18233c',width:1}
+ const scene={paper:'#fcf1d9',ink:'#18233c',accent:'#982225',titleBox:{x:12,y:14,w:180,h:48},
+  face:'italic',align:'left',photoBox:{x:10,y:68,w:270,h:122},edge:'plain',
+  layers:[line,{...line,plane:'actor'}],labels:[{x:80,y:8,color:'#18233c',text:'Up we go'}],
+  travel:'M 20 148 Q 85 80 265 52',behavior:'glide',tab:'Pull here',aside:'Just us.'}
+ const input={...card,choreography:cue,scene:{...scene,interview:'private',script:'untrusted',
+  layers:[{...line,notes:'private'},scene.layers[1],{...line,d:'<script>'}],
+  titleBox:{...scene.titleBox,secret:'private'}}}
+ const {body,key}=await sealCard(input)
+ for(const copy of [await unsealCard(body,key),snapshot(input)]){
+  assert.deepEqual(copy.scene,scene)
+  assert.deepEqual(copy.choreography,cue)
+  assert.doesNotMatch(JSON.stringify(copy),/private|untrusted|<script>/)
+ }
+ assert.deepEqual(templateFor(input),style)
+ for(const bad of [null,'malformed',[],{...scene,titleBox:{x:280,y:0,w:200,h:10}}]){
+  assert.deepEqual(snapshot({...card,scene:bad}),snapshot(card))
+  assert.deepEqual(recipientCard({...card,scene:bad}),recipientCard(card))
+ }
+})

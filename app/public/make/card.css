@@ -477,3 +477,69 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
  .postal .collection-strip .printGroup .printPhoto img{max-height:31cqw}
  .postal .collection-strip .printGroup.group1 .printPhoto img{max-height:38cqw}
 }
+
+/* A 3:2 authored print. The real photo button stays accessible below the
+   ink, including where the picture runs right to the paper's edge. */
+.keepsake.postal .paperFace.cover.artPrint{
+ display:block;overflow:hidden;padding:0;width:100%;aspect-ratio:3/2;min-height:0;
+ background-image:none;outline:0;isolation:isolate
+}
+.postal .paperFace.artPrint:after{
+ inset:0;border:1.55cqw solid #fff9e8;
+ background:var(--fibres),linear-gradient(120deg,#fffcf516,transparent 58%,#71421717);
+ box-shadow:inset 0 0 0 1px #44211110
+}
+.postal .artPrint .printLayer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.postal .paperLeaf:not(.inTransit) .artPrint:not(.leaving) .printActor[role=button]{
+ pointer-events:all;touch-action:none;cursor:grab;outline:none
+}
+.postal .printActor[role=button]:active{cursor:grabbing}
+.postal .printActor:focus-visible rect{stroke:var(--dark);stroke-width:1;stroke-dasharray:3 2}
+@media (hover:hover){
+ .postal .printActor[role=button]:hover{filter:drop-shadow(0 1.4px 1.2px #35180951)}
+}
+.postal .artPrint .printPhoto{position:absolute;display:block;padding:0;overflow:hidden}
+.postal .artPrint .printPhoto:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.postal .artPrint .printPhoto.edge-round{border-radius:50%}
+.postal .artPrint .printPhoto.edge-arch{border-radius:50% 50% 0 0 / 46% 46% 0 0}
+.postal .artPrint .printPhoto.edge-print{background:#fffaf0;padding:1.35cqw;box-shadow:0 .6cqw 1.8cqw #37261d42}
+.postal .artPrint .printPhoto img{display:block;width:100%;height:100%;max-height:none;object-fit:cover}
+.postal .artPrint .printHeadline{
+ position:absolute;display:grid;align-content:center;line-height:.98;font-family:Instrument,Georgia,serif;
+ letter-spacing:-.025em;white-space:pre-line;text-wrap:balance;overflow-wrap:anywhere;pointer-events:none
+}
+.postal .artPrint .face-italic{font-style:italic;line-height:1.04;letter-spacing:-.02em}
+.postal .artPrint .face-block{font-family:DM,sans-serif;font-weight:700;letter-spacing:-.055em;line-height:.97}
+.postal .artPrint .face-hand{font-family:Hand,cursive;font-weight:600;letter-spacing:0}
+.keepsake.postal{
+ --fibres:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='ink'%3E%3CfeTurbulence baseFrequency='.64' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2' intercept='-.56'/%3E%3CfeFuncG type='linear' slope='2' intercept='-.56'/%3E%3CfeFuncB type='linear' slope='2' intercept='-.56'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cpath d='M0 0h180v180H0z' filter='url(%23ink)' opacity='.16'/%3E%3C/svg%3E")
+}
+.keepsake.postal .printSlip{
+ position:relative;display:flex;align-items:center;justify-content:space-between;gap:2.5cqw;
+ justify-self:start;align-self:start;max-width:100%;padding:1.5cqw 2cqw;min-height:44px;
+ font:700 clamp(13px,2.1cqw,17px)/1.2 DM,sans-serif;overflow-wrap:anywhere;text-align:left;
+ background:var(--fibres),var(--tint);box-shadow:0 .45cqw 1.2cqw #361e1328;
+ transform:rotate(-2.2deg);color:var(--dark);border-left:1cqw solid var(--wax);border-radius:1px
+}
+.postal .printSlip:after{content:'↗';font-size:1.3em;padding-left:1.8cqw;border-left:1px dashed currentColor}
+@container (min-width:480px){
+ .postal .paperFace:has(.postalAddress)>.printSlip{grid-column:2;grid-row:4;margin:0 0 0 4cqw;align-self:end}
+ .postal .paperFace:has(.printSlip) .postalAddress{padding-bottom:10cqw}
+ .postal .paperFace:has(.printSlip) .postalAddress:before{display:none}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+ .postal:not(.still) .printSlip{transition:transform .28s,box-shadow .28s}
+ .postal:not(.still) .printSlip:hover{transform:translateY(-4px) rotate(1deg);box-shadow:0 5px 13px #32171033}
+}
+.keepsake .ticketDesk{width:min(96vw,660px);max-width:100%;background:transparent;border:0;padding:26px 4%;overflow:auto;text-align:center;color:var(--dark)}
+.ticketDesk::backdrop{background:#1b1210b3;backdrop-filter:blur(4px)}
+.ticketDesk .paperTicket{
+ position:relative;display:flex;align-items:center;transform:rotate(-3deg);color:var(--dark);
+ min-height:clamp(125px,25vw,245px);background:var(--fibres),var(--paper);padding:5%;gap:5%;
+ outline:1px solid currentColor;outline-offset:-7px;box-shadow:0 12px 26px #0e08044a;
+ mask:radial-gradient(circle at 0 50%,transparent 6px,black 7px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,black 7px) right/51% 100% no-repeat
+}
+.ticketDesk .paperTicket>div{flex:1;overflow-wrap:anywhere;white-space:pre-line;text-wrap:balance;font:italic clamp(24px,6.6vw,48px)/1.06 Instrument,serif}
+.ticketDesk .paperTicket .longAside{font-size:clamp(20px,4.7vw,34px)}
+.ticketDesk .paperTicket svg.paperDrawing{width:24%;color:var(--wax);margin:0;padding-right:4%;border-right:1px dashed var(--rule)}
+.keepsake .ticketDesk button{display:inline-block;background:var(--paper);color:var(--dark);font:700 15px DM,sans-serif;padding:13px 22px;margin-top:34px;border-radius:32px}

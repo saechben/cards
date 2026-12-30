@@ -40,7 +40,7 @@ function validate(c){
  check(c.stationery===undefined||c.stationery==='postcard-v1')
  if(c.stampPhoto!==undefined)check(c.stationery==='postcard-v1'&&validStampPhoto(c.stampPhoto))
  check(c.design===undefined||normalizeTemplate(c))
- check(c.artwork===undefined||c.artwork===inkDrawing(c.artwork))
+ check(c.artwork===undefined||c.artwork===''||!!inkDrawing(c.artwork))
  check(c.motion===undefined||['auto','still','fold','slide','flip','fade'].includes(c.motion))
  for(const [i,p] of c.pages.entries()){
   check(p&&str(p.title,90)&&str(p.text,520)&&str(p.surprise,190)&&engine.pageKinds.includes(p.type)&&str(p.action??'',48))
