@@ -7,11 +7,12 @@ import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=19'
 import {building} from './building.js?v=2'
 import {dictation} from './voice.js?v=18'
-import {mountKeepsake,standalone} from './card.js?v=21'
+import {mountKeepsake,standalone} from './card.js?v=22'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
 import {memes} from './memes.js?v=1'
-import {validStampPhoto} from './shared.js?v=2'
-import {activeLink,sharePanel,share} from './sharing.js?v=3'
+import {normalizeChoreography} from './choreography.js'
+import {validStampPhoto} from './shared.js?v=3'
+import {activeLink,sharePanel,share} from './sharing.js?v=4'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
 ;(()=>{
 const t=(english,german)=>de?german:english
@@ -29,7 +30,7 @@ const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
 const stepTitles={photos:t('Photos','Fotos'),chat:'Interview',preview:t('Preview','Vorschau')}
-const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
+const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,choreography:data.choreography,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -71,6 +72,7 @@ function restore(saved){
   draft.layoutOnly=!!(copied||oldProof)
  }
  if(!validStampPhoto(draft.stampPhoto)){delete draft.stampPhoto;delete draft.stampReaction}
+ if(draft.choreography)draft.choreography=normalizeChoreography(draft.choreography,draft.pages.length)
  delete draft.messages
  delete draft.sharePreviews
  return draft
@@ -914,7 +916,7 @@ async function sendDraft(finish,compose){
  const payload={draft:data.writerDraft||draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={design:c.design,artwork:c.artwork,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
+  payload.current={design:c.design,artwork:c.artwork,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    frames:data.frames,pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
   payload.context=data.turns
@@ -1048,6 +1050,7 @@ async function applyCard(result,turns,edit,draft){
   if(data.secret.trim())data.pages[1].egg=data.secret.trim()
   if(data.gift.trim())data.pages.at(-1).surprise=data.gift.trim()
  }
+ data.choreography=normalizeChoreography(result.choreography,data.pages.length)
  data.design=result.design;data.artwork=result.artwork;data.letterArt=result.letterArt
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
@@ -1100,7 +1103,7 @@ async function act(action){
   const result=await request('studio',{draft:data.writerDraft||draft,language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
   if(seq!==epoch||data.id!==draft)return
   if(!result.layoutOnly)throw Error(t('Connection changed. Please check the connection again.','Die Verbindung hat sich geändert. Bitte prüfe sie erneut.'))
-  Object.assign(data,{layoutOnly:true,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
+  Object.assign(data,{layoutOnly:true,choreography:undefined,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
   return move('preview')
  }
  if(a==='reconnect'){

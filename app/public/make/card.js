@@ -1,3 +1,6 @@
+import {normalizeChoreography} from './choreography.js'
+import {envelopePose} from './arrivals.js'
+import {contextTurn} from './context-turn.js'
 import {paperLayout} from './layout.js'
 // Runs in the sender preview, the recipient page and the standalone HTML download.
 export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false){
@@ -20,6 +23,8 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
  // This renderer is also serialized into the offline card. Keep the ink
  // drawings self-contained and choose only from known layout variants.
  const look=postal&&card.design||{}
+ const cue=postal&&!editing&&card.motion==='auto'&&normalizeChoreography(card.choreography,card.pages.length)
+ let landing
  const cover=['poster','split','print'].includes(look.cover)?look.cover:null
  const album=['story','stack','strip'].includes(look.album)?look.album:null
  const turn=['slide','fade','fold','flip'].includes(look.turn)?look.turn:null
@@ -146,11 +151,25 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   root.classList.add('sealed')
   prev.hidden=true;where.hidden=true;next.textContent=label
   mail.onclick=()=>next.click()
+  if(cue&&cue.arrival!=='none'&&!still()&&mail.animate){
+   const duration=cue.arrival==='drop'?1130:1810
+   const width=mail.offsetWidth
+   // Replay the same poses as the motion study. The final twist matches
+   // the envelope at rest, and opening can interrupt the flight immediately.
+   if(width)landing=mail.animate(Array.from({length:97},(_,j)=>{
+    const {x,y,z,rx,ry,rz}=envelopePose(cue.arrival,duration*j/96000)
+    const blur=width*(.03+.16*z)
+    return {transform:'perspective('+width*3+'px) translate3d('+x*width+'px,'+y*width+'px,'+z*width+'px) rotateZ('+(rz-2)+'deg) rotateY('+ry+'deg) rotateX('+rx+'deg)',
+     boxShadow:width*(.008+z*.16)+'px '+width*(.02+z*.47)+'px '+blur+'px rgb(52 32 19 / '+(.24/(1+4*z))+')',
+     opacity:Math.min(1,j/11)}
+   }),{duration,easing:'linear'})
+  }
  }
  async function unseal(){
+  landing?.cancel()
   const mail=leaf.firstElementChild
   const restore=root.contains(document.activeElement)
-  if(!still()&&mail.animate){
+  if(!still()&&card.motion!=='fade'&&mail.animate){
    // Pull the actual cover out of the envelope. Keep its controls inert until it settles.
    render()
    const insert=mail.querySelector('.insert')
@@ -171,7 +190,8 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   root.classList.remove('sealed')
   prev.hidden=false;where.hidden=false
   render()
-  if(!still())leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:280,easing:'ease-out'})
+  if(!still()&&leaf.animate&&card.motion==='fade')leaf.animate([{opacity:0},{opacity:1}],{duration:280})
+  else if(!still()&&leaf.animate)leaf.animate([{transform:'translateY(-13%) rotate(-2deg)',boxShadow:'0 24px 36px #20130c44'},{transform:'none'}],{duration:280,easing:'ease-out'})
   if(restore)next.focus({preventScroll:true})
  }
  function printPhoto(v,j){
@@ -273,16 +293,27 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
   // render() detached the outgoing face. Measure only after it has a width again.
   leaf.prepend(old)
   const w=leaf.clientWidth,from=old.offsetHeight,to=face.offsetHeight
-  const duration=first?890:655
+  const accent=cue&&cue.page===i+(back?2:1)&&cue.action!=='none'?cue:null
+  const duration=accent?.durationMs||(first?890:655)
   const timing={duration,fill:'both',easing:'cubic-bezier(.44,.02,.25,1)'}
   const turn={...timing,direction:back?'reverse':'normal'}
   const shade='0 8px 18px #24140b50'
   old.inert=true;old.setAttribute('aria-hidden','true')
   leaf.classList.add('inTransit')
   old.classList.add('leaving')
-  const anim=[leaf.animate([{height:from+'px'},{height:to+'px'}],timing)]
+  const anim=[leaf.animate([{height:from+'px'},{height:to+'px'}],
+   accent?{...timing,easing:'cubic-bezier(.33333,0,.66667,1)'}:timing)]
   const move=(side,frames)=>anim.push(side.animate(frames,turn))
-  if(kind==='flip'){
+  let overlay
+  if(accent){
+   try{overlay=contextTurn(leaf,front,reverse,accent,back,anim)}
+   catch{
+    // Older SVG implementations may not support path sampling or animation.
+    // Keep the normal paper turn and the original height animation.
+    for(const a of anim.splice(1))a.cancel()
+   }
+  }
+  if(!overlay&&kind==='flip'){
    const tall=first&&reverse.offsetHeight>w
    const frame=(index,side)=>{
     const t=index/32,edge=Math.sin(Math.PI*t)
@@ -293,7 +324,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
      filter:'brightness('+(1-.38*edge)+')',boxShadow:'0 '+(6+edge*14)+'px '+(10+edge*23)+'px #21120961'}
    }
    for(const [side,node] of [front,reverse].entries())move(node,Array.from({length:33},(_,j)=>frame(j,side)))
-  }else{
+  }else if(!overlay){
    front.style.zIndex='2'
    if(kind==='fold')front.style.transformOrigin='0 50%'
    const out=kind==='fold'?'rotateY(-91deg)':kind==='fade'?'none':'translateX(-104%) rotate(-5deg)'
@@ -303,6 +334,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
    move(reverse,[{transform:'scale(.945)',filter:'brightness(.76)'},{transform:'none',filter:'brightness(1)'}])
   }
   Promise.allSettled(anim.map(a=>a.finished)).then(()=>{
+   overlay?.remove()
    old.remove()
    leaf.classList.remove('inTransit')
    for(const a of anim)a.cancel()
@@ -430,5 +462,5 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
 
 export function standalone(delivery,fonts,css,notices){
  const data=JSON.stringify(delivery).replaceAll('<','\\u003c')
- return '<!doctype html><html lang="'+(delivery.language==='de'?'de':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>'+(delivery.language==='de'?'Eine Karte für dich':'A card for you')+' · Dear Memori</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,65svh);margin:auto}</style><main></main><script>'+paperLayout.toString()+';'+mountKeepsake.toString()+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
+ return '<!doctype html><html lang="'+(delivery.language==='de'?'de':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>'+(delivery.language==='de'?'Eine Karte für dich':'A card for you')+' · Dear Memori</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,65svh);margin:auto}</style><main></main><script>'+[paperLayout,normalizeChoreography,envelopePose,contextTurn,mountKeepsake].map(fn=>fn.toString()).join(';')+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
 }

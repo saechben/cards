@@ -69,6 +69,7 @@ async function workshop(t,initial={},other,store={},boot={}){
  const doc={...node(),body:node(),createElement:node,querySelector:select,getElementById:select,querySelectorAll:()=>[]}
  install(t,'document',doc);install(t,'window',win);install(t,'addEventListener',win.addEventListener.bind(win))
  install(t,'scrollTo',()=>{})
+ install(t,'matchMedia',()=>({matches:false}))
  const location=new URL('https://preview.test/#create/'+(initial.step||(initial.pages?.length?'preview':'chat')))
  location.replace=path=>{state.redirect=path}
  install(t,'location',location)
@@ -1114,4 +1115,20 @@ test('card edits preserve the stamp privately and removing it does not use a cha
  assert.equal(saved().pages[1].egg,'Surprise!')
  assert.equal(saved().remaining,2)
  assert.deepEqual(state.requests,['/api/studio'])
+})
+
+test('a saved motion arrives in the revision brief after reload and is replaced by the edited cue',async t=>{
+ const choreography={arrival:'drift',page:2,action:'trace',path:'M0 94 L160 15',mark:'',ink:'pine',durationMs:1470}
+ const initial={...card,step:'preview',turns:['Who?','Mia'],choreography}
+ const {state,click,type,saved}=await workshop(t,initial)
+ let submitted
+ const adjusted={...choreography,arrival:'drop',durationMs:810}
+ state.respond=payload=>{
+  submitted=payload.current
+  return Response.json({...card,choreography:adjusted,remaining:2})
+ }
+ type('change','Make the arrival and the pen stroke quicker')
+ await click('send')
+ assert.deepEqual(submitted.choreography,choreography)
+ assert.deepEqual(saved().choreography,adjusted)
 })

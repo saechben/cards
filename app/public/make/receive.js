@@ -1,5 +1,5 @@
-import {mountKeepsake} from './card.js?v=21'
-import {parseLink,unsealCard} from './shared.js?v=2'
+import {mountKeepsake} from './card.js?v=22'
+import {parseLink,unsealCard} from './shared.js?v=3'
 
 const host=document.querySelector('main')
 const t=(en,de)=>document.documentElement.lang==='de'?de:en

@@ -1,4 +1,4 @@
-import {pose as drift} from './drift.js'
+import {envelopePose} from '../public/make/arrivals.js'
 import {pose as toss} from './toss.js'
 
 const {sin,PI,abs}=Math
@@ -8,25 +8,9 @@ const span=(t,a,b)=>clamp((t-a)/(b-a))
 const ease=p=>p*p*(3-2*p)
 const out=p=>1-(1-p)**3
 const blend=(a,b,p)=>a+(b-a)*p
-const still={x:0,y:0,z:0,rx:0,ry:0,rz:0}
+export const drop=t=>envelopePose('drop',t)
+const drift=t=>envelopePose('drift',t)
 
-// First the long edge strikes, then the paper slaps flat. Its tiny rebound
-// reverses pitch around the opposite edge. The centre never goes below it.
-export function drop(t){
- if(t>=1.13)return still
- const h=.63
- if(t<h){
-  const u=t/h
-  const rx=-37+21*u**1.5,ry=17-17*u
-  return {x:-.078+.092*u,y:-1.17+.29*u+.82*u*u,
-   z:.53-(.53-sin(rad*16)/3)*u*u,rx,ry,rz:-14+10*u}
- }
- const a=t-h,brake=(1-span(a,0,.32))**2
- const b=span(a,.081,.235),c=span(a,.235,.32)
- const rx=-16*(1-span(a,0,.081)**1.35)+4.2*sin(PI*b)-1.2*sin(PI*c)
- const z=abs(sin(rad*rx))/3+.012*sin(PI*b)+.002*sin(PI*c)
- return {x:.014*brake,y:-.04*brake-.06*z/sin(rad*16),z,rx,ry:0,rz:-4*(1-a/.5)**3}
-}
 export const scenes=[
  {name:'Drop',pose:drop,marks:[0,1.63,4.35,7.36,9.30],tilt:-3.8,card:-3.1},
  {name:'Drift',pose:drift,marks:[0,2.25,5.58,9.04,11.44],tilt:3.2,card:2.6},

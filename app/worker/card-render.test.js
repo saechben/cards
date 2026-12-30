@@ -5,7 +5,7 @@ import {standalone} from '../public/make/card.js'
 
 // Exercise the actual offline script, which has no imports or browser globals
 // beyond the DOM. A static text assertion would miss a misplaced dependency.
-function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,language='de'}={}){
+function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,choreography,language='de'}={}){
  function element(tag){
   const node={tag,className:'',children:[],dataset:{},style:{setProperty(key,value){this[key]=value}},
    setAttribute(key,value){this[key==='class'?'className':key]=value},
@@ -40,7 +40,7 @@ function readCard(design,artwork,reverse,{name='Nina',front,stampPhoto,language=
   {type:'album',html:'{{1}}{{2}}',pics:[1,2],captions:['Dawn','Dusk']},
   {type:'end',html:'{{text}}',text:'Bis bald',pics:[],effect:'none'}
  ]
- const delivery={name,language,stationery:'postcard-v1',design,artwork,pages,stampPhoto,photos:['a','b','c']}
+ const delivery={name,language,motion:'auto',choreography,stationery:'postcard-v1',design,artwork,pages,stampPhoto,photos:['a','b','c']}
  const html=standalone(delivery,[],'','')
  runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,matchMedia:()=>({matches:true})})
  return host
@@ -177,4 +177,17 @@ test('the compiled margin sketch appears on the reverse of a standalone card',as
  assert.equal(svg.firstElementChild.d,letterArt)
  assert.equal(sheet.querySelector('.setTitle').textContent,record.hello)
  assert.equal(sheet.querySelector('.setText').textContent,record.letter)
+})
+
+test('reduced motion skips the landing and a custom turn in a downloaded card',async()=>{
+ const choreography={arrival:'drift',page:3,action:'trace',ink:'sea',durationMs:1220,path:'M 10 90 Q 85 11 133 25',mark:''}
+ const host=readCard({cover:'print',turn:'flip',album:'stack',motif:'none'},'',undefined,{choreography})
+ const next=host.querySelector('.advance')
+ await next.onclick()
+ next.onclick()
+ next.onclick()
+ assert.ok(host.querySelector('.collection-stack'))
+ assert.ok(!host.querySelector('.turnInk'))
+ host.querySelector('.rewind').onclick()
+ assert.equal(host.querySelector('.setText').textContent,'The sky over the lake.')
 })

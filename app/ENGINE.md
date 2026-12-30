@@ -10,6 +10,27 @@ A sender can choose a visual reference or leave the design to the interview. The
 
 After each successful generation or edit, [template storage](worker/templates.js) projects seven choices into the shared table. These are colour, lettering, motion, motif, cover composition, photo arrangement and page turn. Equal choices share a row with an aggregate use count and last-use timestamp. D1 accepts only fixed values. Neither the row nor the listing links to a sender, draft, private drawing or media file. The signed-in picker combines three built-in examples with up to 24 recently used designs. A failed template write leaves the card usable.
 
+## How to build a card with movement
+
+The [writer](worker/studio.js) plans the movement in the same response as the words and photographs. Start with what the sender wants the recipient to feel, then look for a physical detail with a shape or direction. Pick two adjacent pages and imagine what the reader will discover between them. The gesture should still make sense with the occasion and names removed.
+
+Consider the same photo of a park bench in two interviews. One sender remembers a dog racing back under the bench with a stolen mitten. A tiny mitten can dart along a low, crooked path just before the punchline. Another sender remembers the friend who sat beside them in silence. Let the envelope settle softly and give the note room. The photograph alone cannot make that choice.
+
+1. Choose how the envelope arrives. Use `drop` for a distinct landing, `drift` for a gentler descent, or `none`.
+2. With `motion: auto`, choose at most one transition to personalise. The destination `page` is one-based. Page 2 reveals the letter. Later pages can reveal a print, a short story or the closing line. Leave all other turns to the reader. Never add filler to make a transition possible.
+3. Give the gesture a path, a contrasting ink and a duration of 650 to 1800 ms. Keep it away from faces and the line the recipient is about to read. Try a short, tight movement for a quick joke or a longer, smoother one for a pause. Avoid importing personal movement from a template.
+
+| Action | Direction for the writer |
+| --- | --- |
+| `trace` | Draw a distinctive contour or trajectory, such as a particular kink in a familiar route. |
+| `carry` | Draw a small object in `mark` and give it a path with the right weight and direction. |
+| `wash` | Let the next page appear from left to right behind a contour taken from the scene. The contour runs down the page from y=0 to y=100. Keep every x between 40 and 120 and every y at least as large as the previous y, including control points. |
+| `none` | Keep the ordinary turn if the gesture would distract, expose private information or depend on an invented detail. Set `page` to 0, `ink` to `ink`, `durationMs` to 1000, and leave the two paths empty. |
+
+The [validator](public/make/choreography.js) bounds the writer’s `choreography`. Use a 160 × 100 frame for the trajectory or contour with the origin at top left. Start with one `M` and follow it with absolute `L`, `Q` or `C` commands. Only `carry` uses `mark`, a 32 × 32 sketch that also allows multiple strokes and `Z`. Use in-bounds integers, explicit commands and at most 480 characters per path. Choose ink from `sea`, `pine`, `rose`, `sun`, `paper` or `ink`. The reader owns the animation. No scripts, markup, remote media or explanation of the sender’s intent belong in these fields.
+
+Keep the gesture on the same story beat during edits, removing it if that beat disappears. A malformed gesture falls back to the ordinary reader without a paid repair. A sender’s fade or still preference overrides the choreography. Respect reduced motion on the recipient’s device. Keep paths and marks out of the reusable design library.
+
 ## Reference data
 
 [The offline extractor](scripts/reference-data.mjs) reads the embedded collection JSON in the private example exports. Run it from the app directory with the two HTML paths as arguments. It never executes the HTML. Only [aggregate measurements](worker/reference-data.json) enter Git. The original HTML, artwork, personal messages and photos stay outside the repository. No model training takes place.
