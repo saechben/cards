@@ -1,7 +1,7 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
 import {agreement,gate,shopHome,policy} from './shop.js?v=28'
 import {readReply,report,reportStartup} from './recovery.js?v=4'
-import {collectJob} from './collect-job.js?v=1'
+import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=20'
@@ -89,7 +89,7 @@ function restore(saved){
 async function request(action,value,signal){
  let res
  try{
-  signal??=AbortSignal.timeout(action==='studio'?(value?.job?30000:360000):action==='config'?10000:60000)
+  signal??=AbortSignal.timeout(action==='studio'?(value?.job?30000:studioWaitMs):action==='config'?10000:60000)
   res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store',signal})
  }catch{
   issue('network')

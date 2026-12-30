@@ -270,7 +270,7 @@ For reply put only the spoken words in message (under 300 characters). Set showD
 
 export async function designStudio(env,input,charge){
  if(input.previewOnly||!engine.provider(env))return demo(input)
- const budget=engine.writingBudget()
+ const budget=engine.writingBudget(input.format)
  if(input.interview&&input.canAsk){
   const next=await chat(env,input,charge)
   if(next)return next
@@ -291,7 +291,7 @@ export async function designStudio(env,input,charge){
   if(usage.attempts)budget.checkRepair()
   await charge()
   const r=await engine.complete(env,freehand?directRules:rules,input,freehand?directResponse:response,18000,
-   {creative:true,previews,timeoutMs:budget.timeoutMs()})
+   {creative:true,previews,effort:freehand?'high':undefined,timeoutMs:budget.timeoutMs()})
   usage.input+=r.usage.input;usage.output+=r.usage.output;usage.model=r.usage.model;usage.attempts++
   try{
    const obj=JSON.parse(r.raw)

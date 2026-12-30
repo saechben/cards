@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {engine} from './engine.js'
 import {designStudio,prepareStudio} from './studio.js'
+import {collectJob,studioWaitMs} from '../public/make/collect-job.js'
 import {services} from '../dev.mjs'
 import worker from './index.js'
 
@@ -51,6 +52,48 @@ test('a direct card goes through the usual chat decision, photo handoff and crop
  assert.deepEqual(card.frames,[{x:10,y:15,width:70,height:60}])
  assert.equal(card.usage.attempts,1)
  assert.doesNotMatch(JSON.stringify(card),/cousin|base64/)
+})
+
+test('full HTML builds and edits use high effort and keep the repair inside the job deadline',async t=>{
+ let now=Date.now()
+ const timeouts=[],payloads=[]
+ t.mock.method(Date,'now',()=>now)
+ t.mock.method(AbortSignal,'timeout',ms=>{
+  timeouts.push(ms)
+  return new AbortController().signal
+ })
+ t.mock.method(globalThis,'fetch',async(_url,{body})=>{
+  payloads.push(JSON.parse(body))
+  const first=payloads.length===1
+  now+=first?365000:50000
+  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(first?{}:reply())}]}]})
+ })
+ const write=body=>designStudio(writer,prepareStudio(body),async()=>{})
+ const card=await write(brief)
+ assert.equal(card.usage.attempts,2)
+ const edit=await write({messages:['A warmer yellow.'],ratios:[],current:card})
+ assert.equal(edit.usage.attempts,1)
+ assert.deepEqual(timeouts,[420000,115000,420000])
+ assert.equal(timeouts[1]+365000,studioWaitMs-30000)
+ assert.ok(studioWaitMs<600000)
+ for(const p of payloads){
+  assert.equal(p.reasoning.effort,'high')
+  assert.equal(p.max_output_tokens,18000)
+ }
+})
+
+test('the browser can collect a late card after six minutes without issuing a new generation',async t=>{
+ let now=Date.now(),reads=0
+ t.mock.method(Date,'now',()=>now)
+ const read=async(route,body)=>{
+  assert.equal(route,'studio-job')
+  assert.deepEqual(body,{draft:'same',job:'original'})
+  now+=10000
+  return ++reads===48?reply():{pending:true}
+ }
+ assert.deepEqual(await collectJob(read,'same','original'),reply())
+ await assert.rejects(collectJob(read,'same','original'),{disconnected:true})
+ assert.equal(reads,48+studioWaitMs/10000)
 })
 
 test('freehand layout order is independent from the fallback photo manifest',async t=>{

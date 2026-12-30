@@ -119,10 +119,11 @@ function arrange(b){
  pages.push(page('end','',closing,photos.splice(0,4),gift?'':b.reveal))
  return pages
 }
-// The browser waits 360s. Start the clock before the interview handoff, and
-// leave time to send the result even if the writer needs a validation repair.
-function writingBudget(){
- const deadline=Date.now()+330000
+// Full HTML includes the artwork and stylesheet. Bound both paid calls
+// together, leaving 30s for delivery and staying below the 10min draft lock.
+function writingBudget(format){
+ const html=format==='html-v1'
+ const deadline=Date.now()+(html?480000:330000)
  function remaining(minimum){
   const ms=deadline-Date.now()
   if(ms<minimum)throw new ProviderError('provider_timeout',false,'deadline')
@@ -130,7 +131,7 @@ function writingBudget(){
  }
  return {
   checkRepair:()=>remaining(30000),
-  timeoutMs:()=>Math.min(300000,remaining(1))
+  timeoutMs:()=>Math.min(html?420000:300000,remaining(1))
  }
 }
 async function complete(env,instructions,input,schema,maxTokens,{
