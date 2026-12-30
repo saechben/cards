@@ -28,6 +28,14 @@ export function service(env){
  return new RegExp('^(sk|rk)_'+mode+'_[a-zA-Z0-9_-]+$').test(key)?mode:'disabled'
 }
 
+// Only billing handlers receive this view. The invitation, AI allowances
+// and free guest sharing still use the original walkthrough environment.
+export function sandboxBilling(env){
+ if(env.DEARLY_MODE!=='walkthrough'||env.STRIPE_MODE!=='test'||!env.STRIPE_TESTER_EMAIL?.trim())return
+ const billing={...env,DEARLY_MODE:'public',ENABLE_SALES:'no',FIRST_CARD_FREE:'no',privateSandbox:true}
+ if(service(billing)==='test')return billing
+}
+
 async function stripe(env,order,origin,verifiedEmail){
  const headers={Authorization:'Bearer '+env.STRIPE_SECRET_KEY}
  let body
@@ -37,12 +45,13 @@ async function stripe(env,order,origin,verifiedEmail){
   // Keep the original operational prefix so a retry uses the same key across rebrands.
   headers['Idempotency-Key']='dearly-'+await digest(JSON.stringify([order.owner,order.id,order.digest,order.created]))
   headers['Content-Type']='application/x-www-form-urlencoded'
+  const home=origin+(env.privateSandbox?'/?stripe=test':'/')
   body=new URLSearchParams({
    mode:'payment',client_reference_id:order.id,'payment_method_types[0]':'card',
    'adaptive_pricing[enabled]':'false',
    'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(price),
    'line_items[0][price_data][product_data][name]':'Dear Memori · One digital card','line_items[0][quantity]':'1',
-   success_url:origin+'/#order/'+order.id,cancel_url:origin+'/#create/preview'
+   success_url:home+'#order/'+order.id,cancel_url:home+'#create/preview'
   })
   if(env.DEARLY_MODE==='public'){
    const inbox=supportEmail(env)

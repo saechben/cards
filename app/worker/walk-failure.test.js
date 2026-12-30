@@ -72,6 +72,8 @@ async function workshop(t,initial={},other,store={},boot={}){
  install(t,'matchMedia',()=>({matches:false}))
  const location=new URL('https://preview.test/#create/'+(initial.step||(initial.pages?.length?'preview':'chat')))
  location.replace=path=>{state.redirect=path}
+ location.assign=path=>{state.redirect=path}
+ if(boot.search)location.search=boot.search
  install(t,'location',location)
  if(boot.records)install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
  class Recorder{
@@ -84,7 +86,7 @@ async function workshop(t,initial={},other,store={},boot={}){
  install(t,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[{stop(){state.stopped++}}]})},navigator)
  t.mock.method(globalThis,'fetch',async(path,options)=>{
   if(path.startsWith('/media/')&&path.endsWith('.woff2'))return new Response(null,{status:404})
-  if(path==='/api/config'&&boot.config)return boot.config()
+  if((path==='/api/config'||path==='/api/config?stripe=test')&&boot.config)return boot.config(path)
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
@@ -1169,6 +1171,31 @@ test('new card after preview opens an empty picker without confirming or overwri
 
 const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
 const newShopper=()=>({service:'live',account:{scope:'google:fixture'},price:1000,firstFree:true})
+test('a private checkout opens only the test session after agreeing to upload the finished card',async t=>{
+ let configURL,posted
+ const {host,select,click,state}=await workshop(t,card,undefined,{},{
+  search:'?stripe=test&lang=en',
+  config(path){
+   configURL=path
+   return Response.json({public:true,ai:true,account:{scope:'google:tester'},service:'test',privateSandbox:true,price:1000,firstFree:false})
+  },
+  respond(body){posted=body;return Response.json({url:'https://checkout.stripe.com/c/pay/test'})}
+ })
+ assert.equal(configURL,'/api/config?stripe=test')
+ assert.match(host.innerHTML,/Only my signed-in test account/)
+ assert.match(host.innerHTML,/Test Stripe checkout/)
+ assert.doesNotMatch(host.innerHTML,/Pay CHF|Anyone with the link|Get my free card/)
+ await click('checkout')
+ assert.equal(posted,undefined)
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.equal(posted.expected,'test')
+ assert.equal(posted.acceptTerms,true)
+ assert.equal(posted.firstFree,false)
+ assert.equal(state.redirect,'https://checkout.stripe.com/c/pay/test')
+ assert.deepEqual(state.requests,['/api/checkout'])
+})
+
 test('a free delivery needs approval, never opens Stripe and can be reopened from its draft',async t=>{
  const {host,select,click,state,saved,navigate}=await workshop(t,card,undefined,newShopper())
  assert.match(host.innerHTML,/Get my free card/)

@@ -164,10 +164,13 @@ async function api(request,env,ctx,url,owner,account){
  }
  if(action==='config'){
   const writer=engine.provider(env)
+  // A bookmarked test link must never turn into a live checkout after launch.
+  const privateSandbox=account?.privateSandbox
+  const displayMode=mode==='live'&&url.searchParams.get('stripe')==='test'?'disabled':mode
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
-  const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,mode)])
+  const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,displayMode)])
   return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
-   ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:mode,price,currency})
+   ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:privateSandbox?'test':displayMode,privateSandbox,price,currency})
  }
  check(request.method==='POST','Use POST',405)
  if(!env.BUCKET&&!['assist','studio','studio-job','voice','realtime','diagnostic','feedback'].includes(action))check(false,'Card storage is unavailable.',503)

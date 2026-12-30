@@ -1,5 +1,5 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
-import {agreement,gate,shopHome,policy} from './shop.js?v=28'
+import {agreement,gate,shopHome,policy} from './shop.js?v=29'
 import {readReply,report,reportStartup} from './recovery.js?v=4'
 import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
@@ -90,7 +90,8 @@ async function request(action,value,signal){
  let res
  try{
   signal??=AbortSignal.timeout(action==='studio'?(value?.job?30000:studioWaitMs):action==='config'?10000:60000)
-  res=await fetch('/api/'+action,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store',signal})
+  const query=action==='config'&&new URLSearchParams(location.search).get('stripe')==='test'?'?stripe=test':''
+  res=await fetch('/api/'+action+query,value?{method:'POST',headers:{'Content-Type':'application/json',...(config?.account&&action!=='open'?{'X-Dearly-Account':config.account.scope}:{})},body:JSON.stringify(value),signal}:{cache:'no-store',signal})
  }catch{
   issue('network')
   const local=['127.0.0.1','localhost'].includes(location.hostname)
@@ -654,11 +655,11 @@ async function order(id){
  const card=await request('open',{token:status.token})
  if(location.hash!=='#order/'+id)return
  delivery=card
- link=location.origin+'/#card/'+status.token
+ link=location.origin+(config.privateSandbox?'/?stripe=test':'/')+'#card/'+status.token
  document.title=t('Dear Memori · Your card','Dear Memori · Deine Karte')
- asPage('<div class="proof"><div>'+intro(t('Yours to <em>share.</em>','Bereit zum <em>Teilen.</em>'))+
+ asPage('<div class="proof"><div>'+intro(config.privateSandbox?t('Your test <em>card.</em>','Deine <em>Testkarte.</em>'):t('Yours to <em>share.</em>','Bereit zum <em>Teilen.</em>'))+
  '<p>'+(status.state==='free'?t('Your first card is free. Enjoy sharing it!','Deine erste Karte ist gratis. Viel Freude beim Verschenken!'):status.state==='demo'?t('Demo complete. No payment was taken.','Demo abgeschlossen. Es wurde nichts abgebucht.'):status.service==='live'?t('Payment received. Your card is ready.','Zahlung erhalten. Deine Karte ist bereit.'):t('Stripe test payment confirmed. No real charge.','Stripe-Testzahlung bestätigt. Es wurde nichts abgebucht.'))+'</p>'+
- '<div class="demoNotice">'+(config.public?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleDateString(de?'de-CH':'en-GB',{day:'numeric',month:'long',year:'numeric'})+t('. Download a copy to keep it.','. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
+ '<div class="demoNotice">'+(config.public&&!config.privateSandbox?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleDateString(de?'de-CH':'en-GB',{day:'numeric',month:'long',year:'numeric'})+t('. Download a copy to keep it.','. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
  '<small class="orderInfo">'+t('Order ','Bestellung ')+h(id)+'</small>'+
  '<label class="mkField">'+t('Card link','Kartenlink')+'<input readonly id="cardLink" value="'+h(link)+'"></label>'+
  '<div class="proofActions">'+btn('copy',t('Copy link','Link kopieren'))+'<a class="link" href="'+h(link)+'" target="_blank" rel="noopener">'+t('Open card','Karte öffnen')+'</a></div>'+

@@ -1,7 +1,7 @@
 import {accountFor,authRoute,authConfigured,clearExpiredSessions,previewPasswordEnabled} from './auth.js'
 import {reader,cleanupShares} from './shares.js'
 import {observe} from './diagnostics.js'
-import {cleanup} from './payments.js'
+import {cleanup,sandboxBilling} from './payments.js'
 import {storefront} from './storefront.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import app from './index.js'
@@ -79,6 +79,6 @@ export default {
   return observe(request,response,started)
  },
  async scheduled(event,env,ctx){
-  ctx.waitUntil(Promise.all([cleanup(env),clearExpiredSessions(env),cleanupShares(env)]))
+  ctx.waitUntil(Promise.all([cleanup(sandboxBilling(env)??env),clearExpiredSessions(env),cleanupShares(env)]))
  }
 }

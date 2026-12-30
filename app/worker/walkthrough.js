@@ -4,11 +4,14 @@ import {requestLanguage} from '../public/make/locale.js'
 import {googleButton} from '../public/make/google-button.js'
 import {memes} from '../public/make/memes.js'
 import {providerFetch} from './provider-fetch.js'
+import {sandboxBilling} from './payments.js'
+import {checkoutMode} from './storefront.js'
 
 // The separate recipient reader is handled before this invitation gate.
 const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal.woff2',
  '/media/dm-sans-400-normal.woff2','/media/instrument-serif-400-italic.woff2'])
 const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/studio-job','/api/realtime','/api/voice','/api/diagnostic','/api/feedback','/api/share','/api/revoke'])
+const billingAPIs=new Set(['/api/checkout','/api/order','/api/orders','/api/open','/api/delete'])
 const translate=lang=>(english,german)=>lang==='de'?german:english
 function signIn(env,request){
  const lang=requestLanguage(request),t=translate(lang)
@@ -111,9 +114,15 @@ export function previewFailure(request,response){
  return new Response(null,{status:response.status,headers})
 }
 export async function walkthrough(request,env,ctx){
- const {origin,protocol,pathname}=new URL(request.url)
+ const {origin,protocol,pathname,searchParams}=new URL(request.url)
  const reject=status=>new Response(null,{status})
  if(origin!==env.APP_ORIGIN||protocol!=='https:')return reject(404)
+ // Stripe sends no browser session or Origin. Verify its signature and
+ // event mode in the same handler that serves the public storefront.
+ if(pathname==='/api/stripe-hook'&&request.method==='POST'){
+  const billing=sandboxBilling(env)
+  if(billing)return app.fetch(request,billing,ctx)
+ }
  if(!authConfigured(env))return reject(503)
  if(pathname.startsWith('/auth/'))return authRoute(request,env)
  if(request.method!=='GET'&&request.headers.get('Origin')!==origin)return reject(403)
@@ -122,6 +131,13 @@ export async function walkthrough(request,env,ctx){
  if(!account){
   if(pathname.startsWith('/api/'))return Response.json({error:'Sign in to continue.'},{status:401})
   return pathname==='/'&&request.method==='GET'?signIn(env,request):reject(401)
+ }
+ if(billingAPIs.has(pathname)||pathname==='/api/config'&&searchParams.get('stripe')==='test'){
+  const billing=sandboxBilling(env)
+  if(billing&&account.id.startsWith('google:')&&account.email.toLowerCase()===env.STRIPE_TESTER_EMAIL.trim().toLowerCase()){
+   if(billingAPIs.has(pathname))return app.fetch(request,billing,ctx,account.id,account)
+   if(checkoutMode(billing)==='test')return app.fetch(request,env,ctx,account.id,{...account,privateSandbox:true})
+  }
  }
  if(pathname.startsWith('/api/')&&!allowedAPIs.has(pathname))return reject(404)
  if(pathname.startsWith('/reactions/'))return request.method==='GET'?reaction(pathname.slice('/reactions/'.length)):reject(405)

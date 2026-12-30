@@ -38,6 +38,9 @@ export function gate(config){
 
 export function agreement(config){
  if(isWalkthrough(config))return ''
+ if(config.privateSandbox)return '<label class="shopAgree"><input type="checkbox" id="acceptTerms"><span>'+
+  t('Upload this test card and its photos for 30 days. Only my signed-in test account can open the link. No real charge.',
+    'Diese Testkarte mit Fotos für 30 Tage hochladen. Nur mein angemeldetes Testkonto kann den Link öffnen. Es wird nichts abgebucht.')+'</span></label>'
  const free=firstFree(config)
  return '<label class="shopAgree"><input type="checkbox" id="acceptTerms"><span>'+t('I agree to the <a target="_blank" rel="noopener" href="#terms">terms</a> and want '+
  (free?'my free card now.':'my card delivered immediately after payment.'),

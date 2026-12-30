@@ -32,7 +32,7 @@ async function setup(){
   await Promise.all(tasks)
   return res
  }
- const config=async(cookie='')=>(await dispatch('/api/config',{headers:{cookie}})).json()
+ const config=async(cookie='',query='')=>(await dispatch('/api/config'+query,{headers:{cookie}})).json()
  async function post(name,value,session={},extra={}){
   const headers=new Headers({'Content-Type':'application/json',Origin:origin,...session})
   for(const [key,v] of Object.entries(extra))v==null?headers.delete(key):headers.set(key,v)
@@ -82,6 +82,9 @@ test('support links work without a seller address and cannot enable live payment
  assert.doesNotMatch(policy('terms',invalid),/mailto:/)
  env.SUPPORT_EMAIL=guest.supportEmail
  const live=await config()
+ const bookmark=await config('','?stripe=test')
+ assert.equal(bookmark.service,'disabled')
+ assert.equal(bookmark.firstFree,false)
  assert.equal(live.service,'live')
  assert.equal(live.address,env.SELLER_ADDRESS)
  assert.ok(policy('privacy',live).includes('href="mailto:hello@example.test"'))
@@ -379,7 +382,7 @@ test('removing a tester stops creator access without breaking delivery',async t=
  assert.equal(external.mock.callCount(),0)
 })
 
-test('private walkthrough serves only sign-in until invited, always disables billing and delivery',async t=>{
+test('private walkthrough serves only sign-in until invited and blocks live billing and delivery',async t=>{
  const {env,dispatch,post,signIn,config}=await setup()
  Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',
   ENABLE_SALES:'yes',SUPPORT_EMAIL:'support@example.test',SELLER_NAME:'Example',SELLER_ADDRESS:'Test Street 1'})
@@ -414,6 +417,118 @@ test('private walkthrough serves only sign-in until invited, always disables bil
  delete env.TESTER_EMAILS
  assert.equal((await dispatch('/api/config',{headers:alice})).status,401)
  assert.match(await (await dispatch('/',{headers:alice})).text(),/Sign in with Google/)
+})
+
+test('the private sandbox is opt-in and a signed test webhook delivers the order exactly once',async t=>{
+ const {env,post,signIn,config}=await setup()
+ Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_TESTER_EMAIL:'lou@example.test'})
+ const sender=await signIn('lou'),id=uuid()
+ const session={id:'cs_test_private',url:'https://checkout.stripe.com/c/pay/private',status:'open',payment_status:'unpaid',
+  amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
+ const stripe=t.mock.method(globalThis,'fetch',async()=>Response.json(session))
+ for(const query of ['','?stripe=live'])assert.equal((await config(sender.cookie,query)).service,'walkthrough')
+ const sandbox=await config(sender.cookie,'?stripe=test')
+ assert.equal(sandbox.service,'test')
+ assert.equal(sandbox.privateSandbox,true)
+ assert.equal(sandbox.firstFree,false)
+ assert.deepEqual(sandbox.usage.cards,{limit:5,remaining:5})
+ assert.doesNotMatch(JSON.stringify(sandbox),/sk_test|whsec_|STRIPE_TESTER_EMAIL/)
+ const checkout={id,expected:'test',card,acceptTerms:true}
+ assert.equal((await post('checkout',{...checkout,firstFree:true},sender)).status,409)
+ assert.equal((await post('checkout',{...checkout,acceptTerms:false},sender)).status,422)
+ assert.equal((await post('checkout',checkout,sender,{Origin:null})).status,403)
+ assert.equal((await post('checkout',checkout,sender,{'X-Dearly-Account':null})).status,401)
+ assert.equal(stripe.mock.callCount(),0)
+ assert.deepEqual(await (await post('checkout',checkout,sender)).json(),{url:session.url})
+ const [url,{body}]=stripe.mock.calls[0].arguments
+ assert.equal(url,'https://api.stripe.com/v1/checkout/sessions')
+ assert.equal(body.get('success_url'),origin+'/?stripe=test#order/'+id)
+ assert.equal(body.get('cancel_url'),origin+'/?stripe=test#create/preview')
+ assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
+ assert.equal(body.get('line_items[0][price_data][currency]'),'chf')
+ const event={type:'checkout.session.completed',livemode:false,data:{object:{...session,
+  status:'complete',payment_status:'paid',payment_intent:'pi_test_private'}}}
+ const notify=value=>{
+  const stamp=Math.floor(Date.now()/1000)
+  const mac=createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(stamp+'.'+JSON.stringify(value)).digest('hex')
+  return post('stripe-hook',value,{},{Origin:null,'Stripe-Signature':'t='+stamp+',v1='+mac})
+ }
+ assert.equal((await post('stripe-hook',event,{},{Origin:null})).status,403)
+ assert.equal((await notify({...event,livemode:true})).status,403)
+ const history=async()=>(await (await post('orders',{},sender)).json()).orders.map(o=>[o.id,o.state])
+ assert.deepEqual(await history(),[[id,'pending']])
+ const order=async()=>(await post('order',{id},sender)).json()
+ assert.deepEqual(await (await notify(event)).json(),{received:true})
+ const paid=await order()
+ assert.equal(paid.state,'paid')
+ assert.ok(paid.token)
+ assert.equal((await notify(event)).status,200)
+ assert.deepEqual(await order(),paid)
+ assert.deepEqual(await history(),[[id,'paid']])
+ assert.equal(stripe.mock.callCount(),1)
+ const open=()=>post('open',{token:paid.token},{cookie:sender.cookie})
+ assert.deepEqual(await (await open()).json(),card)
+ assert.equal((await post('delete',{id},sender)).status,200)
+ assert.equal((await open()).status,404)
+ assert.deepEqual(await history(),[])
+ assert.equal((await config(sender.cookie)).service,'walkthrough')
+})
+
+test('the private sandbox excludes guests, other invitees and revoked Google sessions even with the test URL',async t=>{
+ const {env,post,dispatch,config,signIn,seed}=await setup()
+ Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_TESTER_EMAIL:'lou@example.test',
+  PREVIEW_PASSWORD_HASH:createHash('sha256').update('preview').digest('hex'),AUTH_LIMITER:{limit:async()=>({success:true})}})
+ const stripe=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ const sender=await signIn('lou'),other=await signIn('sam')
+ const {id,token}=await seed(sender['X-Dearly-Account'])
+ const login=await dispatch('/auth/preview',{method:'POST',headers:{Origin:origin},body:new URLSearchParams({password:'preview'})})
+ assert.equal(login.status,303)
+ const cookie=login.headers.getSetCookie().map(line=>line.split(';')[0]).join('; ')
+ const guest={cookie,'X-Dearly-Account':(await config(cookie)).account.scope}
+ assert.match(guest['X-Dearly-Account'],/^guest:/)
+ for(const session of [guest,other]){
+  const settings=await config(session.cookie,'?stripe=test')
+  assert.equal(settings.service,'walkthrough')
+  assert.equal(settings.firstFree,false)
+  assert.doesNotMatch(JSON.stringify(settings),/lou@example\.test/)
+ }
+ assert.equal((await dispatch('/api/config?stripe=test')).status,401)
+ assert.equal((await post('orders',{},sender,{cookie:other.cookie})).status,404)
+ const denied=async(session,status)=>{
+  for(const [path,value] of Object.entries({open:{token},order:{id},delete:{id},orders:{},
+   checkout:{id:uuid(),expected:'test',acceptTerms:true,card}})){
+   assert.equal((await post(path,value,session)).status,status,path)
+  }
+ }
+ await denied({},401)
+ await denied(guest,404)
+ await denied(other,404)
+ env.TESTER_EMAILS='sam@example.test'
+ assert.equal((await dispatch('/api/config?stripe=test',{headers:sender})).status,401)
+ await denied(sender,401)
+ assert.equal(stripe.mock.callCount(),0)
+})
+
+test('missing test credentials and a fully configured live account cannot enable private payments',async t=>{
+ const {env,signIn,config,post}=await setup()
+ env.DEARLY_MODE='walkthrough'
+ const sender=await signIn('lou')
+ const stripe=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ const settings={STRIPE_TESTER_EMAIL:'lou@example.test',STRIPE_MODE:'test',
+  STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture'}
+ for(const change of [{STRIPE_TESTER_EMAIL:''},{STRIPE_WEBHOOK_SECRET:''},{STRIPE_SECRET_KEY:''},
+  {STRIPE_MODE:'live'},{STRIPE_SECRET_KEY:'sk_live_fixture'},
+  {STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',ENABLE_SALES:'yes',
+   SELLER_NAME:'Example',SELLER_ADDRESS:'Test Street 1',SUPPORT_EMAIL:'support@example.test'}]){
+  Object.assign(env,settings,change)
+  const result=await config(sender.cookie,'?stripe=test')
+  assert.equal(result.service,'walkthrough')
+  assert.equal(result.address,undefined)
+  for(const expected of ['test','live']){
+   assert.equal((await post('checkout',{id:uuid(),expected,card,acceptTerms:true},sender)).status,404)
+  }
+ }
+ assert.equal(stripe.mock.callCount(),0)
 })
 
 test('invited creators can use voice and the writer before connecting Stripe',async t=>{
