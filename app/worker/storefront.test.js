@@ -444,6 +444,8 @@ test('the private sandbox is opt-in and a signed test webhook delivers the order
  assert.equal(url,'https://api.stripe.com/v1/checkout/sessions')
  assert.equal(body.get('success_url'),origin+'/?stripe=test#order/'+id)
  assert.equal(body.get('cancel_url'),origin+'/?stripe=test#create/preview')
+ assert.equal(body.get('allowed_payment_method_types[0]'),'card')
+ assert.match(body.get('custom_text[submit][message]'),/No real charge.*signed-in test account/)
  assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
  assert.equal(body.get('line_items[0][price_data][currency]'),'chf')
  const event={type:'checkout.session.completed',livemode:false,data:{object:{...session,

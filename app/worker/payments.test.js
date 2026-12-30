@@ -45,6 +45,9 @@ test('Stripe sees server price and reference only. Retries reuse one immutable s
  const {env,id,calls,session,start,read,row}=await context(t)
  assert.equal((await (await start()).json()).url,session.url)
  const body=calls[0].body
+ assert.equal(calls[0].headers['Stripe-Version'],'2026-12-16.endive')
+ assert.equal(body.get('allowed_payment_method_types[0]'),'card')
+ assert.equal(body.has('payment_method_types[0]'),false)
  assert.equal(body.get('success_url'),env.APP_ORIGIN+'/#order/'+id)
  assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
  assert.equal(body.get('line_items[0][price_data][currency]'),'chf')

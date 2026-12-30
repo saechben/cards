@@ -37,7 +37,7 @@ export function sandboxBilling(env){
 }
 
 async function stripe(env,order,origin,verifiedEmail){
- const headers={Authorization:'Bearer '+env.STRIPE_SECRET_KEY}
+ const headers={Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Stripe-Version':'2026-12-16.endive'}
  let body
  if(!order.checkout){
   // Never create a second session after Stripe's idempotency window.
@@ -47,7 +47,7 @@ async function stripe(env,order,origin,verifiedEmail){
   headers['Content-Type']='application/x-www-form-urlencoded'
   const home=origin+(env.privateSandbox?'/?stripe=test':'/')
   body=new URLSearchParams({
-   mode:'payment',client_reference_id:order.id,'payment_method_types[0]':'card',
+   mode:'payment',client_reference_id:order.id,'allowed_payment_method_types[0]':'card',
    'adaptive_pricing[enabled]':'false',
    'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(price),
    'line_items[0][price_data][product_data][name]':'Dear Memori · One digital card','line_items[0][quantity]':'1',
@@ -57,7 +57,10 @@ async function stripe(env,order,origin,verifiedEmail){
    const inbox=supportEmail(env)
    const support=inbox?' Help at '+inbox+'.':''
    const url=body.get('success_url')
-   body.set('custom_text[submit][message]','After payment, return to [your order]('+url+') to download the card and share its 30-day link.'+support)
+   const message=env.privateSandbox?
+    'No real charge. Return to [your test order]('+url+') to download the card. Only your signed-in test account can open its link.':
+    'After payment, return to [your order]('+url+') to download the card and share its 30-day link.'
+   body.set('custom_text[submit][message]',message+support)
    body.set('payment_intent_data[description]','Dear Memori digital card with download and 30-day link. '+url+support)
    // Only the verified account, never an address from the checkout request.
    if(verifiedEmail){
