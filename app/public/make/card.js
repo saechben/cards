@@ -1,3 +1,4 @@
+import {mountDirect,standaloneDirect} from './direct-reader.js'
 import {normalizeScene} from './scene.js'
 import {printScene,printSlip} from './scene-render.js'
 import {normalizeChoreography} from './choreography.js'
@@ -6,6 +7,7 @@ import {contextTurn} from './context-turn.js'
 import {paperLayout} from './layout.js'
 // Runs in the sender preview, the recipient page and the standalone HTML download.
 export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false){
+ if(card.direct)return mountDirect(host,card)
  const el=(tag,cls,text)=>{const a=document.createElement(tag);a.className=cls;if(text)a.textContent=text;return a}
  const root=el('div','keepsake '+(['rose','sun','pine','sea'].includes(card.theme)?card.theme:'rose'))
  const postal=card.stationery==='postcard-v1'
@@ -480,6 +482,7 @@ export function mountKeepsake(host,card,start=0,editing=false,skipEnvelope=false
 }
 
 export function standalone(delivery,fonts,css,notices){
+ if(delivery.direct)return standaloneDirect(delivery,fonts,css,notices)
  const data=JSON.stringify(delivery).replaceAll('<','\\u003c')
  return '<!doctype html><html lang="'+(delivery.language==='de'?'de':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>'+(delivery.language==='de'?'Eine Karte für dich':'A card for you')+' · Dear Memori</title><!--'+notices+'--><style>'+fonts.join('')+css+'body{margin:0;padding:24px 12px;background:#fffcf5}main{max-width:min(100%,880px,109svh);margin:auto}main>.postal{width:100%}</style><main></main><script>'+[paperLayout,normalizeChoreography,normalizeScene,printScene,printSlip,envelopePose,contextTurn,mountKeepsake].map(fn=>fn.toString()).join(';')+';mountKeepsake(document.querySelector("main"),'+data+')</script></html>'
 }

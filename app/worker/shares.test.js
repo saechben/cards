@@ -79,11 +79,12 @@ test('anonymous recipients get the card reader without access to the creator or 
  const html=await shell.text()
  assert.match(html,/make\/receive\.js/)
  assert.doesNotMatch(html,/make\/walk\.js|auth\/preview|api\/config/)
- for(const file of ['receive.js','shared.js','card.js','layout.js','choreography.js','context-turn.js','arrivals.js','scene.js','scene-render.js','receive.css','card.css']){
+ for(const file of ['receive.js','shared.js','card.js','layout.js','choreography.js','context-turn.js','arrivals.js','scene.js','scene-render.js','direct.js','direct-reader.js','receive.css','card.css']){
   const asset=await get('/make/'+file+'?v=1')
   assert.equal(asset.status,200,file)
   assert.equal(asset.headers.get('content-type'),file.endsWith('.js')?'text/javascript':'text/css')
  }
+ assert.equal((await get('/media/fraunces-800-normal.woff2')).status,200)
  for(const path of ['/make/walk.js','/app.js','/api/config','/api/templates'])assert.equal((await get(path)).status,401,path)
  for(const path of ['/api/studio','/api/share','/api/revoke'])assert.equal((await post(path,bytes)).status,401,path)
 })

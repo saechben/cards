@@ -38,6 +38,7 @@ function validate(c){
  check(c.lettering===undefined||['hand','serif','sans'].includes(c.lettering))
  check(c.signOnLetter===undefined||typeof c.signOnLetter==='boolean')
  check(c.stationery===undefined||c.stationery==='postcard-v1')
+ if(c.direct!==undefined)check(c.stationery==='postcard-v1')
  if(c.stampPhoto!==undefined)check(c.stationery==='postcard-v1'&&validStampPhoto(c.stampPhoto))
  check(c.design===undefined||normalizeTemplate(c))
  check(c.artwork===undefined||c.artwork===''||!!inkDrawing(c.artwork))
@@ -256,9 +257,10 @@ async function api(request,env,ctx,url,owner,account){
   check(body.expected===mode&&['test','live','demo'].includes(mode),'Checkout is unavailable. Please refresh.',409)
   if(publicSite)check(body.acceptTerms===true,'Review the terms before checkout.',422)
   validate(body.card)
+  const card=snapshot(body.card)
   await reserve(env,owner,new Date().toISOString().slice(0,10),'orders',40)
   if(!publicSite)ctx.waitUntil(cleanup(env))
-  return checkout(env,owner,{...body,card:snapshot(body.card)},url.origin,account?.email)
+  return checkout(env,owner,{...body,card},url.origin,account?.email)
  }
  check(isId(body.id))
  if(publicSite){

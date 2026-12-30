@@ -1,5 +1,6 @@
 import {normalizeChoreography} from './choreography.js'
 import {normalizeScene} from './scene.js'
+import {validateDirect} from './direct.js'
 import {paperLayout} from './layout.js'
 
 const id=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
@@ -46,18 +47,27 @@ export function recipientCard(input){
   check(typeof input.artwork==='string'&&input.artwork.length<=1400&&/^M[MLQCZ0-9.,\s]+$/.test(input.artwork))
   card.artwork=input.artwork
  }
+ const photoAt=index=>{
+  const photo=input.photos[index]
+  check(typeof photo==='string'&&photo.length<=1600000&&photo.startsWith('data:image/jpeg;base64,')&&!/[^a-zA-Z0-9+/=]/.test(photo.slice(23)))
+  return photo
+ }
  const used=[]
  card.photos=[]
+ if(input.direct!==undefined){
+  // HTML references photo numbers independently of the fallback pages.
+  card.direct=validateDirect(input.direct,input.photos.length)
+  card.photos=Array.from(input.photos,(_,i)=>photoAt(i))
+ }
  card.pages=input.pages.map(page=>{
   check(['cover','note','line','album','route','gift','end'].includes(page.type))
   const p=strings(page,['type','title','text','action','egg','surprise','effect','turn'],800)
   check(Array.isArray(page.pics)&&page.pics.length<=4)
   p.pics=page.pics.map(index=>{
    check(Number.isInteger(index)&&index>=0&&index<input.photos.length)
+   if(card.direct)return index
    if(!used.includes(index)){
-    const photo=input.photos[index]
-    check(typeof photo==='string'&&photo.length<=1600000&&photo.startsWith('data:image/jpeg;base64,')&&!/[^a-zA-Z0-9+/=]/.test(photo.slice(23)))
-    used.push(index);card.photos.push(photo)
+    used.push(index);card.photos.push(photoAt(index))
    }
    return used.indexOf(index)
   })

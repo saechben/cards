@@ -82,3 +82,23 @@ test('scene layers and an optional reveal survive both deliveries without expand
   assert.deepEqual(recipientCard({...card,scene:bad}),recipientCard(card))
  }
 })
+
+test('freehand documents keep original photo numbering and only approved content across both delivery paths',async()=>{
+ const direct={html:'<main><img src="photo:2" alt="The cake"><details><summary>Open</summary><img src="photo:1" alt="The forks">For two.</details></main>',css:'main{background:#ffeadb}'}
+ const photos=['data:image/jpeg;base64,/9j/AAAA','data:image/jpeg;base64,/9j/ABBB']
+ const pages=card.pages.map((p,i)=>({...p,pics:[1-i],...(i?{egg:'A cherry',surprise:'A fork'}:{})}))
+ const input={...card,photos,pages,direct:{...direct,transcript:'private',draft:'private'},interview:'private'}
+ const {body,key}=await sealCard(input)
+ for(const copy of [recipientCard(input),await unsealCard(body,key),snapshot(input)]){
+  assert.deepEqual(copy.direct,direct)
+  assert.deepEqual(copy.photos,photos)
+  assert.deepEqual(copy.pages,pages)
+  assert.doesNotMatch(JSON.stringify(copy),/private/)
+ }
+ assert.equal(templateFor(input),undefined)
+ assert.equal(templateFor({...input,design:undefined}),undefined)
+ for(const bad of [{...direct,html:direct.html.replace('photo:2','photo:1')},null,{html:'',css:''}]){
+  assert.throws(()=>recipientCard({...input,direct:bad}),{status:422})
+  assert.throws(()=>snapshot({...input,direct:bad}),{status:422})
+ }
+})

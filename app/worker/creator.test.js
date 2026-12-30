@@ -199,3 +199,15 @@ test('automatic guidance respects length, skips unrelated samples and tolerates 
   assert.equal(await referenceFor({get},engine.getBrief(story)),undefined)
  }
 })
+
+test('checkout validates a direct card and delivers the projected HTML and CSS only',async()=>{
+ const {post}=await context(),id=uuid()
+ const direct={html:'<details><summary>Open</summary>Hi Max!</details>',css:'details{color:navy}'}
+ const purchase=d=>post('checkout',{id,expected:'demo',card:{...card,stationery:'postcard-v1',direct:d}})
+ assert.equal((await purchase({...direct,html:''})).status,422)
+ assert.equal((await purchase({...direct,transcript:'private'})).status,200)
+ const {token}=await post('order',{id})
+ const opened=await post('open',{token},'')
+ assert.deepEqual(opened.direct,direct)
+ assert.doesNotMatch(JSON.stringify(opened),/private/)
+})

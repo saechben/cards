@@ -1,5 +1,5 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
-import {agreement,gate,shopHome,policy} from './shop.js?v=27'
+import {agreement,gate,shopHome,policy} from './shop.js?v=28'
 import {readReply,report,reportStartup} from './recovery.js?v=4'
 import {collectJob} from './collect-job.js?v=1'
 import {de} from './locale.js?v=1'
@@ -7,14 +7,15 @@ import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=20'
 import {building} from './building.js?v=2'
 import {dictation} from './voice.js?v=18'
-import {mountKeepsake,standalone} from './card.js?v=23'
+import {mountKeepsake,standalone} from './card.js?v=24'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
 import {memes} from './memes.js?v=1'
 import {normalizeChoreography} from './choreography.js'
 import {normalizeScene} from './scene.js'
-import {validStampPhoto} from './shared.js?v=4'
-import {activeLink,sharePanel,share} from './sharing.js?v=5'
-import {feedbackPanel,sendFeedback} from './feedback.js?v=1'
+import {validateDirect} from './direct.js'
+import {validStampPhoto} from './shared.js?v=5'
+import {activeLink,sharePanel,share} from './sharing.js?v=6'
+import {feedbackPanel,sendFeedback} from './feedback.js?v=2'
 ;(()=>{
 const t=(english,german)=>de?german:english
 const language=de?'de':'en'
@@ -31,7 +32,7 @@ const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'
 const intro=(title,desc='')=>'<h1>'+title+'</h1>'+(desc?'<p>'+desc+'</p>':'')
 const flow=()=>['photos','chat','preview']
 const stepTitles={photos:t('Photos','Fotos'),chat:'Interview',preview:t('Preview','Vorschau')}
-const pageCard=()=>({stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,scene:data.scene,choreography:data.choreography,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
+const pageCard=()=>({direct:data.direct,stampPhoto:data.stampPhoto,design:data.design,artwork:data.artwork,scene:data.scene,choreography:data.choreography,stationery:'postcard-v1',signOnLetter:!data.legacy,name:data.name.trim(),sign:data.sign.trim(),theme:data.style,lettering:data.lettering,motion:data.motion||'auto',language:data.language||'en',title:data.pages[0]?.title||'',photos:data.photos.map((src,i)=>data.crops?.[i]||src),pages:data.pages})
 const valid=()=>data.name.trim()&&data.pages.length>=2&&data.pages[0].title.trim()&&(data.pages.at(-1).text.trim()||data.pages.at(-1).pics.length)
 function restore(saved){
  const draft={...empty(),...saved}
@@ -65,7 +66,7 @@ function restore(saved){
  }
  // Previous local proofs put the answer on the reverse. Mask those drafts
  // in the reader, without mutating their pages, photos or saved interview.
- if(saved.layoutOnly===undefined&&saved.studio&&saved.turns?.length&&saved.pages?.length>=2&&!saved.order){
+ if(!saved.direct&&saved.layoutOnly===undefined&&saved.studio&&saved.turns?.length&&saved.pages?.length>=2&&!saved.order){
   const reverse=saved.pages[1]
   const copied=saved.turns.some((v,i)=>i%2&&reverse.text&&v.includes(reverse.text))
   const localTitle=['Happy birthday!','Alles Gute zum Geburtstag!','For '+saved.name,'Für '+saved.name].includes(saved.pages[0].title)
@@ -75,6 +76,12 @@ function restore(saved){
  if(!validStampPhoto(draft.stampPhoto)){delete draft.stampPhoto;delete draft.stampReaction}
  if(draft.choreography)draft.choreography=normalizeChoreography(draft.choreography,draft.pages.length)
  if(draft.scene)draft.scene=normalizeScene(draft.scene)
+ if(draft.direct!==undefined){
+  // If an older document no longer validates, the plain reading copy
+  // can still open and the draft stays available for recovery.
+  try{draft.direct=validateDirect(draft.direct,draft.photos.length)}
+  catch{delete draft.direct}
+ }
  delete draft.messages
  delete draft.sharePreviews
  return draft
@@ -92,6 +99,12 @@ async function request(action,value,signal){
  try{
   const info=await readReply(res,action==='studio-job'&&!value.ack?'studio':action,value?.deferPhotos===true)
   updateUsage(info.usageLimits)
+  if((action==='studio'||action==='studio-job')&&info.direct!==undefined){
+   // A stale client can reject a newer format. Keep the reading copy instead
+   // of trapping a finished generation in the polling screen on every reload.
+   try{info.direct=validateDirect(info.direct,value.ratios?.length??data.photos.length)}
+   catch{delete info.direct;issue('reader')}
+  }
   return info
  }catch(error){
   if((action==='studio-job'||value?.job)&&res.headers.get('X-Dearly-Job')!=='complete'&&
@@ -434,7 +447,7 @@ function conversation(){
 function layoutCard(){
  const card=pageCard(),de=card.language==='de'
  const title=de?'Für dich':'For you'
- return {...card,scene:undefined,name:de?'dich':'you',sign:'',title,pages:card.pages.map((p,i)=>({
+ return {...card,direct:undefined,scene:undefined,name:de?'dich':'you',sign:'',title,pages:card.pages.map((p,i)=>({
   ...p,title:i===0?title:'',text:i===1?(de?'Hier wird deine persönliche Nachricht stehen.':'Your personal message will appear here.'):'',
   captions:p.captions?.map(()=>'')
  }))}
@@ -450,12 +463,14 @@ function layoutPreview(){
 function preview(){
  if(data.layoutOnly)return layoutPreview()
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
- intro(t('One last <em>look.</em>','Ein letzter <em>Blick.</em>'),t('Open the envelope and turn the card over.','Öffne den Umschlag und dreh die Karte um.'))+
+ intro(t('One last <em>look.</em>','Ein letzter <em>Blick.</em>'),data.direct?
+  t('Try your card before sharing it.','Probier deine Karte aus, bevor du sie teilst.'):
+  t('Open the envelope and turn the card over.','Öffne den Umschlag und dreh die Karte um.'))+
  (data.crops?.some(Boolean)?'<div class="draftTools">'+data.crops.map((src,i)=>src?btn('uncrop:'+i,t('Restore full photo ','Ganzes Foto zeigen · ')+(i+1),'link'):'').join('')+'</div>':'')+
  '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
  '<details id="stampExtras" class="extras stampEditor"><summary>'+t('Stamp surprise','Überraschung unter der Briefmarke')+'</summary>'+stampFields()+'</details>'+
- checkoutPanel()+feedbackPanel(data.feedbackSent)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
+ checkoutPanel()+feedbackPanel(data.feedbackSent,data)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
 function checkoutPanel(){
  if(isWalkthrough(config))return sharePanel(data.shared)
@@ -579,7 +594,8 @@ async function importBatch(files){
 }
 function approvedCard(){
  const c=pageCard()
- const used=[...new Set(c.pages.flatMap(p=>p.pics))]
+ // Direct HTML references the original one-based photo numbers.
+ const used=c.direct?c.photos.map((_,i)=>i):[...new Set(c.pages.flatMap(p=>p.pics))]
  return {...c,photos:used.map(i=>c.photos[i]),pages:c.pages.map(p=>({surprise:'',...p,pics:p.pics.map(i=>used.indexOf(i))}))}
 }
 async function checkout(){
@@ -658,11 +674,16 @@ async function download(){
   return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob)})
  }
  const faces=[['Instrument','instrument-serif-400-normal'],['Instrument','instrument-serif-400-italic'],
-  ['DM','dm-sans-400-normal'],['DM','dm-sans-700-normal',700],['Hand','caveat-600-normal']]
+  ['DM','dm-sans-400-normal'],['DM','dm-sans-700-normal',700],['Hand','caveat-600-normal',delivery.direct?600:400]]
+ const licenses=['instrument-serif','dm-sans','caveat']
+ if(delivery.direct){
+  faces.push(['Fraunces','fraunces-800-normal',800])
+  licenses.push('fraunces')
+ }
  const fonts=await Promise.all(faces.map(async([name,file,weight=400])=>'@font-face{font-family:'+name+';font-weight:'+weight+';font-style:'+(file.endsWith('italic')?'italic':'normal')+';src:url('+await fetchBlob(file)+')}'))
  const resource=async path=>{const r=await fetch(path);if(!r.ok)throw Error(t('Could not package this card. Try again.','Die Karte konnte nicht erstellt werden. Versuch es erneut.'));return r.text()}
- const css=await resource('make/card.css?v=20')
- const notices=(await Promise.all(['instrument-serif','dm-sans','caveat'].map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
+ const css=await resource('make/card.css?v=21')
+ const notices=(await Promise.all(licenses.map(name=>resource('media/'+name+'-license.txt')))).join('\n').replaceAll('--','—')
  const html=standalone(delivery,fonts,css,notices)
  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='dearmemori-card.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
@@ -945,10 +966,10 @@ async function sendDraft(finish,compose){
  if(turns.length>120||JSON.stringify(edit?[[message],turns]:[turns,null]).length>24000)
   return note(edit?t('Try a shorter edit. Your card is saved.','Versuche eine kürzere Änderung. Deine Karte ist gespeichert.'):
    t('Your interview is full. Shorten this reply or clear it and finish.','Das Interview ist voll. Kürze die Antwort oder lösche sie und beende das Interview.'))
- const payload={draft:data.writerDraft||draft,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
+ const payload={draft:data.writerDraft||draft,format:!edit||data.direct?'html-v1':undefined,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
  if(edit){
   const c=pageCard()
-  payload.current={design:c.design,artwork:c.artwork,scene:c.scene,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
+  payload.current={direct:c.direct,design:c.design,artwork:c.artwork,scene:c.scene,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
    frames:data.frames,pages:c.pages.map(({title,text,pics,captions})=>({title,text,pics,captions}))}
   payload.focus=focus
   payload.context=data.turns
@@ -1086,6 +1107,7 @@ async function applyCard(result,turns,edit,draft){
  }
  data.choreography=normalizeChoreography(result.choreography,data.pages.length)
  data.scene=normalizeScene(result.scene)
+ data.direct=result.direct
  data.design=result.design;data.artwork=result.artwork;data.letterArt=result.letterArt
  data.lettering=result.lettering||'hand';data.motion=result.motion||'auto'
  data.style=result.theme;data.language=result.language;data.name=result.name;data.sign=result.sign
@@ -1135,10 +1157,10 @@ async function act(action){
  }
  if(a==='layout'&&!config.ai){
   const draft=data.id,seq=epoch
-  const result=await request('studio',{draft:data.writerDraft||draft,language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
+  const result=await request('studio',{draft:data.writerDraft||draft,format:'html-v1',language,template:data.template,messages:data.turns.length?data.turns:['Layout preview'],interview:!!data.turns.length,ratios:data.ratios,finish:true,previewOnly:true})
   if(seq!==epoch||data.id!==draft)return
   if(!result.layoutOnly)throw Error(t('Connection changed. Please check the connection again.','Die Verbindung hat sich geändert. Bitte prüfe sie erneut.'))
-  Object.assign(data,{layoutOnly:true,choreography:undefined,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
+  Object.assign(data,{layoutOnly:true,direct:undefined,scene:undefined,choreography:undefined,design:result.design,lettering:result.lettering,motion:result.motion,pages:result.pages,name:result.name,style:result.theme,language:result.language})
   return move('preview')
  }
  if(a==='reconnect'){

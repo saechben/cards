@@ -5,6 +5,7 @@ import {normalizeTemplate} from './templates.js'
 import {inkDrawing} from './artwork.js'
 import {normalizeChoreography} from '../public/make/choreography.js'
 import {normalizeScene} from '../public/make/scene.js'
+import {validateDirect} from '../public/make/direct.js'
 import {validStampPhoto} from '../public/make/shared.js'
 
 export const storefront=env=>['public','walkthrough'].includes(env.DEARLY_MODE)
@@ -37,6 +38,7 @@ export async function listOrders(env,owner){
 export function snapshot(card){
  const take=(input,fields)=>Object.fromEntries(fields.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]))
  const result=take(card,['title','name','sign','theme','lettering','language','motion','stationery','signOnLetter','photos'])
+ if(card.stationery==='postcard-v1'&&card.direct!==undefined)result.direct=validateDirect(card.direct,card.photos.length)
  const style=normalizeTemplate(card)
  if(style)result.design=style.design
  const cue=normalizeChoreography(card.choreography,card.pages.length)

@@ -20,6 +20,8 @@ export function normalizeTemplate(value){
 }
 
 export function templateFor(card){
+ // Bespoke HTML has no corresponding reusable stationery preset.
+ if(card?.direct!==undefined)return
  if(card?.design!==undefined)return normalizeTemplate(card)
  if(!valid(card,styles))return
  // Legacy cards predate design settings. Never infer a style from their contents.

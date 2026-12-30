@@ -49,8 +49,8 @@ async function workshop(t,initial={},other,store={},boot={}){
   return req
  }})
  install(t,'IDBKeyRange',{bound(){}})
- const node=()=>({dataset:{},style:{setProperty(){}},value:'',classList:{add(){},remove(){},toggle(){}},
-  append(child){if(child)child.parentElement=this},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
+ const node=()=>({dataset:{},children:[],style:{setProperty(){}},value:'',classList:{add(){},remove(){},toggle(){}},
+  append(...items){for(const child of items)if(child){child.parentElement=this;this.children.push(child)}},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){},replaceChildren(){},
   addEventListener(name,fn){this[name]=fn}})
  const host=node(),elements=new Map(),listeners=new Map()
  const win={addEventListener(name,fn){
@@ -83,6 +83,7 @@ async function workshop(t,initial={},other,store={},boot={}){
  install(t,'MediaRecorder',Recorder)
  install(t,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[{stop(){state.stopped++}}]})},navigator)
  t.mock.method(globalThis,'fetch',async(path,options)=>{
+  if(path.startsWith('/media/')&&path.endsWith('.woff2'))return new Response(null,{status:404})
   if(path==='/api/config'&&boot.config)return boot.config()
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
@@ -574,6 +575,7 @@ async function reloadDuringJob(t,edit,afterReload){
   assert.match(body.job,/^[0-9a-f-]{36}$/)
   assert.equal(stored.id,body.job)
   assert.equal(stored.edit,edit)
+  assert.equal(body.format,edit?undefined:'html-v1')
   assert.equal(body.draft,id)
   assert.deepEqual(body.previews,[small])
   assert.deepEqual(poll.body,{draft:id,job:body.job})
@@ -773,6 +775,8 @@ test('an automatic interview finish sends a small preview only when writing the 
  assert.equal(requests.length,2)
  const [chat,write]=requests
  assert.equal(chat.deferPhotos,true)
+ assert.equal(chat.format,'html-v1')
+ assert.equal(write.format,'html-v1')
  assert.equal(chat.previews,undefined)
  assert.equal(write.finish,true)
  assert.deepEqual(write.messages,chat.messages)
@@ -1355,4 +1359,54 @@ test('reloading, revising and approving a scene preserves only the latest printa
  await click('checkout')
  assert.deepEqual(approved.scene,adjusted)
  assert.deepEqual(state.requests,['/api/studio','/api/checkout'])
+})
+
+test('a resumed HTML creation saves the document before acknowledging the job',async t=>{
+ await reloadDuringJob(t,false,async({calls,reply,saved})=>{
+  const direct={html:'<details><summary>Open</summary><img src="photo:1" alt="The cove">See you soon!</details>',css:'details{background:#e8fafa}'}
+  reply.resolve(Response.json({...card,direct:{...direct,transcript:'private'}},{headers:{'X-Dearly-Job':'complete'}}))
+  await settle()
+  assert.ok(calls.at(-1).body.ack)
+  assert.deepEqual(calls.at(-1).stored.direct,direct)
+  assert.deepEqual(saved().direct,direct)
+ })
+})
+
+test('a freehand draft survives restore, revision and approval without sending the private stamp to the writer',async t=>{
+ const direct={html:'<details><summary>Open</summary>See you soon!</details>',css:'details{color:navy}'}
+ const initial={...card,direct:{...direct,notes:'private'},step:'preview',turns:['Who?','Mia'],
+  pages:[card.pages[0],{...card.pages[1],egg:'Private note',surprise:'Private gift'}]}
+ const {state,click,type,saved,select}=await workshop(t,initial,undefined,newShopper())
+ const adjusted={...direct,css:'details{color:green}'}
+ let submitted,approved
+ state.respond=payload=>{
+  if(payload.current){
+   submitted=payload
+   return Response.json({...card,direct:{...adjusted,interview:'private'},remaining:2})
+  }
+  approved=payload.card
+  return Response.json({id:payload.id})
+ }
+ type('change','Use green ink.')
+ await click('send')
+ assert.equal(submitted.format,'html-v1')
+ assert.deepEqual(submitted.current.direct,direct)
+ assert.doesNotMatch(JSON.stringify(submitted),/private/i)
+ assert.deepEqual(saved().direct,adjusted)
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.deepEqual(approved.direct,adjusted)
+ assert.equal(approved.pages[1].egg,'Private note')
+ assert.equal(approved.pages[1].surprise,'Private gift')
+})
+
+test('a stale HTML reader drops an incompatible document and keeps the readable card after reload',async t=>{
+ await reloadDuringJob(t,false,async({calls,reply,saved})=>{
+  reply.resolve(Response.json({...card,direct:{html:'',css:''}},{headers:{'X-Dearly-Job':'complete'}}))
+  await settle()
+  assert.ok(calls.at(-1).body.ack)
+  assert.equal(saved().direct,undefined)
+  assert.equal(saved().pendingJob,undefined)
+  assert.deepEqual(saved().pages,card.pages)
+ })
 })

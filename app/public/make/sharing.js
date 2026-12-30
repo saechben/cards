@@ -1,5 +1,5 @@
 import {de} from './locale.js?v=1'
-import {sealCard,validLink} from './shared.js?v=4'
+import {sealCard,validLink} from './shared.js?v=5'
 
 const t=(en,german)=>de?german:en
 export const activeLink=link=>validLink(link)&&Number.isSafeInteger(link.expires)&&link.expires>Date.now()

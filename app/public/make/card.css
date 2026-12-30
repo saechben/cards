@@ -543,3 +543,20 @@ body>main>.postal .advance,.recipientBook>.postal .advance{background:var(--pape
 .ticketDesk .paperTicket .longAside{font-size:clamp(20px,4.7vw,34px)}
 .ticketDesk .paperTicket svg.paperDrawing{width:24%;color:var(--wax);margin:0;padding-right:4%;border-right:1px dashed var(--rule)}
 .keepsake .ticketDesk button{display:inline-block;background:var(--paper);color:var(--dark);font:700 15px DM,sans-serif;padding:13px 22px;margin-top:34px;border-radius:32px}
+
+/* Author-controlled canvas. The editor and the private extras stay outside it. */
+.keepsake.directCard{width:100%;margin:0;position:relative;background:#f7f1e4}
+.directSheet{display:block;width:100%;height:clamp(470px,76svh,920px);border:0}
+body:has(>main>.directCard),body:has(.recipientBook>.directCard){display:block;min-height:100svh;margin:0;padding:0;background:#f7f1e4}
+body>main:has(>.directCard),body .recipientBook:has(>.directCard){width:100%;max-width:none;padding:0;margin:0}
+body>main>.directCard>.directSheet,.recipientBook>.directCard>.directSheet{height:100svh}
+body>main>.directCard:has(.directExtras)>.directSheet,.recipientBook>.directCard:has(.directExtras)>.directSheet{height:calc(100svh - 68px)}
+.previewDesk .desk:has(.directCard){padding:0;min-height:0;overflow:hidden;background:none}
+.previewDesk .desk #mock:has(.directCard){width:100%}
+.directExtras{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;padding:12px}
+.directCard .directExtras button,.directCard .directNote button{padding:10px 16px;min-height:44px;background:#423227;color:#fff9ed;font:600 14px/1.2 system-ui,sans-serif;border-radius:22px}
+.directCard .directExtras .imprint{background:#fffcf5;color:#6b392a;border:2px dashed #9f7050;border-radius:2px;transform:rotate(-1.5deg)}
+.directNote,.directFallback{background:#fffaf0;color:#422414;padding:22px;border:none;max-width:min(94vw,610px);text-align:center;overflow-wrap:anywhere;white-space:pre-line;font:22px/1.35 Georgia,serif}
+.directNote{box-shadow:0 12px 35px #21170d55}
+.directNote::backdrop{background:#1d120ec9}
+.directNote img,.directFallback img{max-width:100%;max-height:62svh;display:block;margin:0 auto 15px}

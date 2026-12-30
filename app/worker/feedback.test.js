@@ -67,7 +67,7 @@ test('retry keys deduplicate exact submissions without linking a user or touchin
  assert.equal(records.length,1)
  const {created_at,...stored}=records[0]
  assert.ok(Number.isInteger(created_at)&&created_at>0)
- assert.deepEqual(stored,value)
+ assert.deepEqual(stored,{...value,edition:null,interaction:null,reason:null,stage:null})
  for(const change of [{rating:'no'},{language:'en'},{comment:'Other'}]){
   const res=await send({...value,...change})
   assert.equal(res.status,409)
@@ -138,4 +138,24 @@ test('local sender can submit to the in-memory database with no external binding
  }),env,{},owner)
  assert.equal((await send()).status,401)
  assert.deepEqual(await (await send('local-demo')).json(),{ok:true})
+})
+
+test('design report counts only explicit ratings, separates revisions and excludes private material',async t=>{
+ const {sql,send,rows}=await setup(t)
+ const value={...feedback(),edition:'html-1',stage:'first',interaction:'fold',reason:'personal'}
+ const summary=async()=>(await sql('SELECT * FROM creator_design_summary ORDER BY stage').all()).results.map(x=>({...x}))
+ for(const invalid of [{interaction:'home'},{stage:0},{edition:'secret'},{reason:'recipient'},{html:'body'},{reason:{text:'sensitive'}}])
+  assert.equal((await send({...value,...invalid})).status,422)
+ assert.equal((await rows()).length,0)
+ assert.equal((await send(feedback())).status,200)
+ assert.deepEqual(await summary(),[])
+ for(let i=0;i<2;i++)assert.equal((await send(value)).status,200)
+ assert.equal((await send({...value,reason:'ease'})).status,409)
+ assert.equal((await send({...value,id:crypto.randomUUID()})).status,200)
+ assert.equal((await send({...value,stage:'edited',rating:'yes',reason:undefined,id:crypto.randomUUID()})).status,200)
+ const dims={edition:'html-1',interaction:'fold'}
+ assert.deepEqual(await summary(),[
+  {...dims,stage:'edited',reason:'unspecified',rating:'yes',votes:1},
+  {...dims,stage:'first',reason:'personal',rating:'almost',votes:2}
+ ])
 })

@@ -324,3 +324,6 @@ html[lang=de] .workshop h1{text-wrap:balance}
 .stampActions [data-act=stampTry]{margin-left:auto;color:var(--red)}
 .review .stampEditor summary{margin:0;min-height:32px;line-height:32px}
 .review .stampEditor{margin:16px 0}
+.cardFeedback:has([name=rating][value=yes]:checked) .changeReason,
+.cardFeedback:not(:has([name=rating][value=yes]:checked)) .positiveReason{display:none}
+.cardFeedback .mkField select{width:100%;margin-top:5px;border:1px solid var(--stroke);border-radius:8px;background:#fffcf5;color:inherit;font:16px DM,sans-serif;padding:11px 9px}
