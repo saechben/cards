@@ -5,7 +5,7 @@ import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=21'
-import {building} from './building.js?v=3'
+import {building,waitEstimate} from './building.js?v=4'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=24'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
@@ -328,12 +328,13 @@ const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
 const opening=t('Who’s the card for, and what’s the occasion?','Für wen ist die Karte und was ist der Anlass?')
 const ask=()=>data.question||opening
-const speakingNotice=()=>config.speech==='hosted'?t('OpenAI transcribes your voice.','OpenAI schreibt deine Sprachnachricht mit.'):t('Voice uses your browser’s speech service.','Die Spracherkennung läuft über deinen Browser.')
+const editHint=()=>(config.speech==='hosted'?t('OpenAI transcribes your voice.','OpenAI schreibt deine Sprachnachricht mit.'):t('Voice uses your browser’s speech service.','Die Spracherkennung läuft über deinen Browser.'))+
+ t(' Review before sending.',' Vor dem Senden bitte prüfen.')
 function composer(){
  return '<div class="composer"><textarea aria-label="'+t('What would you like to change?','Was möchtest du ändern?')+'" rows="2" maxlength="2200" data-field="change" placeholder="'+t('Make the ending funnier and put the beach photo first…','Mach den Schluss witziger und zeig das Strandfoto zuerst …')+'">'+h(data.change)+'</textarea>'+
  '<div class="composeBar"><button class="record" type="button" data-act="talk">'+mic+t(' Talk',' Sprechen')+'</button>'+
  btn('send',t('Apply change','Änderung übernehmen')+arrow,'pill',!data.change.trim())+'</div></div>'+
- '<small id="voiceInfo" role="status">'+speakingNotice()+t(' Review before sending.',' Vor dem Senden bitte prüfen.')+'</small>'
+ '<small id="voiceInfo" role="status">'+editHint()+'</small>'
 }
 // Load only when the optional panel opens. Reuse the same image elements
 // across redraws. An unavailable template never blocks a personal upload.
@@ -758,7 +759,7 @@ async function route(){
    if(sharing)await sharing.catch(()=>{})
    if((!arg||arg==='new')&&feedbackRequest)asPage(intro(t('Saving your feedback…','Dein Feedback wird gespeichert …')))
    if(writing){
-    if(creating)showBuilding()
+    if(creating||data.pendingJob?.edit)showBuilding()
     else asPage(intro(t('Finishing your <em>draft.</em>','Gleich <em>fertig.</em>'),t('Keep this tab open while we finish your last request.','Lass diesen Tab offen, bis deine Anfrage abgeschlossen ist.')))
     await writing.catch(error=>{writeError=error})
    }
@@ -1057,12 +1058,16 @@ async function sendDraft({finish=false,reviewNow=false}={}){
   payload.focus=focus
   payload.context=data.turns
  }
+ const startedAt=Date.now()
  const saving=save()
  const field=$('[data-act=send]')
  if(field)field.disabled=true
  if(finish&&!edit)showBuilding()
  else if(edit){
   $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent=t('Making changes…','Änderungen werden übernommen …')
+  // Keep the editor locked, but let assistive technology announce the estimate.
+  host.setAttribute('aria-busy','false')
+  $('#voiceInfo').innerHTML=waitEstimate(true,startedAt)
  }else{
   pending=true
   for(const button of document.querySelectorAll('#designTray button'))button.disabled=true
@@ -1108,7 +1113,7 @@ async function sendDraft({finish=false,reviewNow=false}={}){
    if(framePhotos)payload.previews=await photoPreviews()
    if(data.id!==draft)return
    if(config.resumable){
-    const job={id:newId(),startedAt:Date.now(),edit,question:!edit&&message?turns.at(-2):''}
+    const job={id:newId(),startedAt,edit,question:!edit&&message?turns.at(-2):''}
     data.pendingJob=job
     // Persist the job ID and the final reply together before any paid call.
     // Never duplicate thumbnail data, the full card or the conversation.
@@ -1159,6 +1164,7 @@ async function sendDraft({finish=false,reviewNow=false}={}){
   pending=false
   if(edit&&seq===epoch&&$('.composer textarea')){
    $('.composer textarea').readOnly=false;$('.record').disabled=false
+   $('#voiceInfo').textContent=editHint()
    field.disabled=false;field.innerHTML=t('Apply change','Änderung übernehmen')+arrow
   }
  }

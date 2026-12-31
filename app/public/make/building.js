@@ -43,12 +43,14 @@ const stationery=`<svg class="buildingPost" viewBox="0 0 320 266" aria-hidden="t
 
 // Estimate the total wait. The writer has an eight-minute budget (engine.js),
 // but we don't get progress or a completion time from the server.
-const estimateMs=6*60000,writingMs=8*60000
+const estimateMs=edit=>(edit?5:6)*60000
+const writingMs=8*60000
 function estimate(elapsed,edit){
  if(elapsed>=writingMs)return de?'Es dauert länger als erwartet.':'This is taking longer than expected.'
- if(edit)return de?'Wir schauen nach, ob deine neue Vorschau fertig ist.':'We’re checking for your updated preview.'
- if(elapsed>=estimateMs)return de?'Wir sind noch dabei. Es kann insgesamt bis zu 8 Minuten dauern.':
+ if(elapsed>=estimateMs(edit))return de?'Wir sind noch dabei. Es kann insgesamt bis zu 8 Minuten dauern.':
   'We’re still working. This can take up to 8 minutes in total.'
+ if(edit)return de?'Kleine Änderungen können in Sekunden fertig sein. Plane für ein neues Design etwa 5 Minuten ein.':
+  'Small edits can take seconds. Allow about 5 minutes for a redesign.'
  return de?'Plane insgesamt etwa 6 Minuten ein.':'Allow about 6 minutes in total.'
 }
 
@@ -63,7 +65,8 @@ if(globalThis.customElements&&!customElements.get('dm-build-estimate')){
     const elapsed=Date.now()-start
     const message=estimate(elapsed,edit)
     if(message!==this.textContent)this.textContent=message
-    if(elapsed<writingMs)this.timer=setTimeout(update,(!edit&&elapsed<estimateMs?estimateMs:writingMs)-elapsed)
+    const target=estimateMs(edit)
+    if(elapsed<writingMs)this.timer=setTimeout(update,(elapsed<target?target:writingMs)-elapsed)
    }
    update()
   }
@@ -71,18 +74,22 @@ if(globalThis.customElements&&!customElements.get('dm-build-estimate')){
  })
 }
 
-export function building(resuming=false,edit=false,startedAt){
+export function waitEstimate(edit,startedAt){
  const now=Date.now()
  // Older saved jobs have no timestamp. Show the total estimate without
  // pretending their wait started when the tab reopened.
- const start=Number.isSafeInteger(startedAt)&&startedAt>0&&startedAt<=now?startedAt:resuming?null:now
+ const start=Number.isSafeInteger(startedAt)&&startedAt>0&&startedAt<=now?startedAt:null
+ return '<dm-build-estimate data-start="'+(start??'')+'"'+(edit?' data-edit':'')+'>'+estimate(now-(start??now),edit)+'</dm-build-estimate>'
+}
+
+export function building(resuming=false,edit=false,startedAt){
  const title=edit?(de?'Wir ändern <em>deine Karte.</em>':'Updating <em>your card.</em>'):
   de?'Deine Karte <em>entsteht.</em>':'Making <em>your card.</em>'
  let note=de?'Lass diesen Tab bitte offen, bis die Vorschau erscheint.':'Please keep this tab open until your preview appears.'
  if(resuming)note=edit?
   (de?'Dein Entwurf ist gespeichert. Du musst deine Änderung nicht erneut senden.':'Your draft is saved. No need to submit your change again.'):
   (de?'Dein Entwurf ist gespeichert. Wir schauen nach, ob deine Vorschau fertig ist.':'Your draft is saved. We’re checking for your preview.')
- const timing='<dm-build-estimate data-start="'+(start??'')+'"'+(edit?' data-edit':'')+'>'+estimate(now-(start??now),edit)+'</dm-build-estimate>'
+ const timing=waitEstimate(edit,resuming?startedAt:Date.now())
  return '<section class="cardBuilding" role="status" aria-atomic="true">'+stationery+
   '<div><h1>'+title+'</h1><p>'+timing+' '+note+'</p></div></section>'
 }

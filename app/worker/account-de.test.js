@@ -20,6 +20,9 @@ test('German account, privacy and checkout text preserve names, prices and links
   t.after(()=>delete globalThis[key])
  }
  const account=await import('../public/make/account.js?v=25')
+ const {waitEstimate,building}=await import('../public/make/building.js')
+ assert.match(waitEstimate(true,Date.now()),/Kleine Änderungen.*Sekunden.*5 Minuten/)
+ assert.match(building(true,true,Date.now()-5*60000),/bis zu 8 Minuten.*nicht erneut senden/)
  const {shopHome,policy,agreement,gate,orderConfirmation}=await import('../public/make/shop.js')
  const counter={remaining:1,limit:2}
  const config={public:true,service:'walkthrough',account:{scope:'guest:test',name:'Guest'},supportEmail:'hello@example.test',

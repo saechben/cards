@@ -575,7 +575,7 @@ async function reloadDuringJob(t,edit,afterReload){
  let snapshot
  await t.test('submit once and interrupt the first poll',async tab=>{
   const initial=edit?{...card,step:'preview',turns:['Who?','Mia']}:{turns:['Who?','Mia'],question:'Where?'}
-  const {state,click,type,saved,records,id}=await photoWorkshop(tab,initial,{resumable:true})
+  const {state,click,type,saved,records,id,select}=await photoWorkshop(tab,initial,{resumable:true})
   const calls=[]
   state.respond=(body,path)=>{
    calls.push({body,stored:structuredClone(saved().pendingJob)})
@@ -589,6 +589,10 @@ async function reloadDuringJob(t,edit,afterReload){
   assert.match(body.job,/^[0-9a-f-]{36}$/)
   assert.equal(stored.id,body.job)
   assert.equal(stored.edit,edit)
+  if(edit){
+   assert.ok(select('#voiceInfo').innerHTML.includes('data-start="'+stored.startedAt+'" data-edit'))
+   assert.match(select('#voiceInfo').innerHTML,/5 minutes for a redesign/)
+  }
   assert.equal(body.format,edit?undefined:'html-v1')
   assert.equal(body.draft,id)
   assert.deepEqual(body.previews,[small])
@@ -615,6 +619,7 @@ async function reloadDuringJob(t,edit,afterReload){
    assert.deepEqual(poll.body,{draft,job})
   }
   assert.equal(studio.saved().pendingJob.id,job)
+  if(edit)assert.match(studio.host.innerHTML,/5 minutes for a redesign/)
   assert.doesNotMatch(studio.host.innerHTML,/Start interview|Resume interview/)
   await afterReload({...studio,tab,calls,reply,draft,job})
  })
@@ -914,6 +919,24 @@ test('returning to preview while feedback is in flight cannot create a second re
  await Promise.all([first,second])
  assert.deepEqual(state.requests,['/api/feedback'])
  assert.equal(saved().feedbackSent,true)
+})
+
+test('a failed revision restores dictation and keeps the requested change available',async t=>{
+ const {state,click,type,select,saved}=await workshop(t,card)
+ const response=Promise.withResolvers()
+ state.respond=()=>response.promise
+ type('change','Redesign it as a departure board')
+ await click('send')
+ assert.match(select('#voiceInfo').innerHTML,/Small edits can take seconds.*5 minutes/)
+ assert.equal(select('.record').disabled,true)
+ await click('send')
+ response.resolve(Response.json({code:'provider_timeout'},{status:504}))
+ await settle()
+ assert.equal(select('#voiceInfo').textContent,'OpenAI transcribes your voice. Review before sending.')
+ assert.equal(select('.record').disabled,false)
+ assert.deepEqual(state.requests,['/api/studio'])
+ assert.equal(saved().remaining,3)
+ assert.equal(saved().change,'Redesign it as a departure board')
 })
 
 test('opening a new draft while a revision is pending preserves the revision on the original only',async t=>{
