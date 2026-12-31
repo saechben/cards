@@ -501,8 +501,13 @@ test('staged live notifications and sandbox notifications require separate signa
  assert.deepEqual(await refunds(),[])
  assert.equal((await notify(sandboxKey,false)).status,200)
  assert.deepEqual(await refunds(),['test'])
+ const liveKey=env.STRIPE_LIVE_SECRET_KEY
+ delete env.STRIPE_LIVE_SECRET_KEY
+ assert.equal((await notify(sandboxKey,true)).status,403)
  assert.equal((await notify(live,true)).status,200)
  assert.deepEqual(await refunds(),['live','test'])
+ assert.equal((await config(user.cookie)).service,'walkthrough')
+ env.STRIPE_LIVE_SECRET_KEY=liveKey
  delete env.STRIPE_TESTER_EMAIL
  assert.equal((await notify(sandboxKey,false)).status,403)
  assert.equal((await notify(live,true)).status,200)

@@ -36,26 +36,45 @@ export function reportResult(report,generate,log=console){
   ' voice='+(voice===true)+' transcription='+(transcription===true))
  return configured&&http===200&&!reason&&models.every(flag=>flag===true)
 }
+export function reportWebhook(report,log=console){
+ const flags=['configured','created','expired','received','cleaned']
+ log.log('Stripe expiry check '+flags.map(key=>key+'='+(report?.[key]===true)).join(' '))
+ return flags.every(key=>report?.[key]===true)
+}
+export function triggerArgs(args,env=process.env){
+ if(!args.length)return []
+ if(args.length===1&&args[0]==='--generate'){
+  if(env.CI||env.GITHUB_ACTIONS)throw Error('Generation checks are manual only.')
+  return ['{"generate":true}']
+ }
+ if(args.length===1&&args[0]==='--verify-live-webhook'){
+  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_REF!=='refs/heads/main'||
+   env.VERIFY_LIVE_WEBHOOK!=='true'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^\d+$/.test(env.GITHUB_RUN_ID))
+   throw Error('Live webhook checks require an explicit manual dispatch on main.')
+  // A repeated trigger for this dispatch must not create another session.
+  return ['{"verifyLiveWebhook":true}','--id','stripe-expiry-'+env.GITHUB_RUN_ID]
+ }
+ throw Error('Usage: npm run check:cloud [-- --generate]')
+}
 async function check(args){
- const generate=args.length===1&&args[0]==='--generate'
- if(args.length&&!generate)throw Error('Usage: npm run check:cloud [-- --generate]')
- if(generate&&(process.env.CI||process.env.GITHUB_ACTIONS))throw Error('Generation checks are manual only.')
+ const params=triggerArgs(args)
+ const generate=args[0]==='--generate',webhook=args[0]==='--verify-live-webhook'
  // Allow time for the new Workflow version to propagate on deployment.
- if(process.env.GITHUB_ACTIONS)await delay(10000)
- const {id}=await wrangler('trigger',workflow,...(generate?['{"generate":true}']:[]))
+ if(process.env.GITHUB_ACTIONS&&!webhook)await delay(10000)
+ const {id}=await wrangler('trigger',workflow,...params)
  if(typeof id!=='string'||!id)throw Error('Cloudflare did not return a workflow instance ID.')
- for(let i=0;i<(generate?70:12);i++){
+ for(let i=0;i<(generate?70:webhook?35:12);i++){
   await delay(2000)
   const instance=await wrangler('instances','describe',workflow,id)
   if(['queued','running','waiting','waitingForPause'].includes(instance.status))continue
-  if(instance.status!=='complete')throw Error('The model check did not complete on Cloudflare.')
+  if(instance.status!=='complete')throw Error('The check did not complete on Cloudflare.')
   const record=instance.output
   const report=typeof record==='string'?JSON.parse(record):record
-  if(!reportResult(report,generate))process.exitCode=1
+  if(!(webhook?reportWebhook(report):reportResult(report,generate)))process.exitCode=1
   return
  }
- throw Error('Timed out waiting for Cloudflare to check the models.')
+ throw Error('Timed out waiting for the Cloudflare check.')
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- check(process.argv.slice(2)).catch(error=>{console.error(error instanceof SyntaxError?'Invalid model check output.':error.message);process.exitCode=1})
+ check(process.argv.slice(2)).catch(error=>{console.error(error instanceof SyntaxError?'Invalid check output.':error.message);process.exitCode=1})
 }

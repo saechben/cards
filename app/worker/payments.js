@@ -47,19 +47,24 @@ export function activeBilling(env){
 }
 
 export function notificationSources(env){
- if(env.DEARLY_MODE!=='walkthrough')return env.STRIPE_WEBHOOK_SECRET&&['test','live'].includes(service(env))?[env]:[]
- const sources=[sandboxBilling(env)]
- // Only the signature verifier receives this temporary view. Preview
- // accounts can never use it to create or open a live order.
- if(env.STRIPE_LIVE_SECRET_KEY&&env.STRIPE_LIVE_WEBHOOK_SECRET){
-  const live=activeBilling({...env,DEARLY_MODE:'public',STRIPE_MODE:'live',ENABLE_SALES:'no'})
-  if(service(live)==='live')sources.push(live)
+ const sources=[]
+ const preview=env.DEARLY_MODE==='walkthrough'
+ const billing=preview?sandboxBilling(env):env
+ const mode=billing&&service(billing)
+ if(['test','live'].includes(mode)&&billing.STRIPE_WEBHOOK_SECRET)
+  sources.push({mode,secret:billing.STRIPE_WEBHOOK_SECRET})
+ // Verification is inbound only. It can start before provisioning the
+ // live Checkout API key and continues during a key rotation.
+ const secret=env.STRIPE_LIVE_WEBHOOK_SECRET
+ if(preview&&env.DB&&env.BUCKET&&/^whsec_[A-Za-z0-9_-]+$/.test(secret)&&secret!==env.STRIPE_WEBHOOK_SECRET){
+  sources.push({mode:'live',secret})
  }
- return sources.filter(Boolean)
+ return sources
 }
 
+const stripeHeaders=env=>({Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Stripe-Version':'2026-12-16.endive'})
 async function stripe(env,order,origin,verifiedEmail){
- const headers={Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Stripe-Version':'2026-12-16.endive'}
+ const headers=stripeHeaders(env)
  let body
  if(!order.checkout){
   // Never create a second session after Stripe's idempotency window.
@@ -106,6 +111,58 @@ function verifySession(order,s){
  check(/^cs_[a-zA-Z0-9_]+$/.test(s?.id)&&(!order.checkout||order.checkout===s.id)&&
   order.id===s.client_reference_id&&s.livemode===(order.service==='live')&&
   Number.isSafeInteger(order.amount)&&order.amount>0&&s.amount_total===order.amount&&s.currency===currency&&s.mode==='payment',403,'Session does not match.')
+}
+
+// Only ModelCheck calls this. Keep the session and fixture inside a single
+// non-retrying step. Only the signed webhook can mark the fixture expired.
+export async function checkLiveWebhook(env){
+ const report={configured:false,created:false,expired:false,received:false,cleaned:false}
+ if(env.DEARLY_MODE!=='walkthrough'||env.STRIPE_MODE!=='test'||env.ENABLE_SALES==='yes'||
+  !/^rk_live_[a-zA-Z0-9_-]+$/.test(env.STRIPE_LIVE_SECRET_KEY)||price!==199||currency!=='chf')return report
+ const live=activeBilling({...env,DEARLY_MODE:'public',STRIPE_MODE:'live'})
+ if(service(live)!=='live'||!notificationSources(env).some(source=>source.mode==='live'))return report
+ report.configured=true
+ const id=crypto.randomUUID(),owner='diagnostic:stripe-expiry',created=Date.now()
+ const order={id,owner,created,digest:id,amount:price,service:'live'}
+ let inserted=false
+ try{
+  const session=await stripe({...live,SUPPORT_EMAIL:undefined},order,live.APP_ORIGIN)
+  if(!/^cs_live_[a-zA-Z0-9_]+$/.test(session?.id)||session.client_reference_id!==id||
+   session.livemode!==true||session.status!=='open'||session.payment_status!=='unpaid')return report
+  order.checkout=session.id
+  try{
+   verifySession(order,session)
+   report.created=true
+   // Keep scheduled cleanup out of the brief observation window.
+   const until=created+300000
+   await sql(env,`INSERT INTO creator_orders(id,owner,digest,checkout,state,expires,service,created,amount,purge_after)
+    VALUES(?,?,?,?,'pending',?,'live',?,?,?)`,id,owner,id,session.id,until,created,price,until).run()
+   inserted=true
+  }finally{
+   // Attempt expiration even if the D1 write failed. Never open the URL.
+   const headers={...stripeHeaders(live),'Content-Type':'application/x-www-form-urlencoded'}
+   const response=await providerFetch('https://api.stripe.com/v1/checkout/sessions/'+session.id+'/expire',
+    {method:'POST',headers,signal:AbortSignal.timeout(12000)})
+   if(response.ok){
+    const closed=await response.json()
+    verifySession(order,closed)
+    report.expired=closed.status==='expired'&&closed.payment_status==='unpaid'
+   }
+  }
+  if(report.expired)for(let i=0;i<=25;i++){
+   if(i)await new Promise(resolve=>setTimeout(resolve,1000))
+   const row=await byId(env,id)
+   if(row?.state==='pending')continue
+   report.received=row?.state==='expired'&&row.owner===owner&&row.checkout===session.id
+   break
+  }
+ }catch{}finally{
+  if(inserted)try{
+   report.cleaned=!!await sql(env,`DELETE FROM creator_orders WHERE id=? AND owner=? AND checkout=?
+    AND service='live' AND state IN ('pending','expired') RETURNING id`,id,owner,order.checkout).first()
+  }catch{}
+ }
+ return report
 }
 
 async function reconcile(env,order,session){
@@ -225,12 +282,12 @@ async function verifiedEvent(request,sources){
  const signatures=parts.filter(p=>/^v1=[a-f0-9]{64}$/.test(p))
  check(signatures.length>0&&signatures.length<=8,403,'Invalid signature.')
  // The signing secret determines the mode before we parse any event data.
- for(const source of sources){
-  const key=await crypto.subtle.importKey('raw',encode(source.STRIPE_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify'])
+ for(const {mode,secret} of sources){
+  const key=await crypto.subtle.importKey('raw',encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify'])
   for(const part of signatures){
    const sig=Uint8Array.from(part.slice(3).match(/../g),v=>parseInt(v,16))
    if(await crypto.subtle.verify('HMAC',key,sig,signed)){
-    try{return {event:JSON.parse(body),mode:service(source)}}catch{check(false)}
+    try{return {event:JSON.parse(body),mode}}catch{check(false)}
    }
   }
  }

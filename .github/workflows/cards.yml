@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verify_live_webhook:
+        description: Create and immediately expire one unpaid live CHF 1.99 Checkout on the deployed walkthrough
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ env:
 
 jobs:
   check:
+    if: ${{ !inputs.verify_live_webhook }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -34,7 +40,7 @@ jobs:
         run: uv run --locked pytest -q
 
   ready:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.verify_live_webhook
     runs-on: ubuntu-latest
     outputs:
       configured: ${{ steps.credentials.outputs.configured }}
@@ -82,3 +88,25 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run check:cloud
+
+  verify-live-webhook:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_live_webhook && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    concurrency: dearly-cards-deploy
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: app
+      - name: Verify the deployed Stripe expiry webhook
+        working-directory: app
+        timeout-minutes: 3
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERIFY_LIVE_WEBHOOK: ${{ inputs.verify_live_webhook }}
+        run: npm run check:cloud -- --verify-live-webhook

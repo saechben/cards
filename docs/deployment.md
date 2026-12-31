@@ -113,6 +113,14 @@ Keep `DEARLY_PREVIEW_HOSTNAME` and the existing invitation gate. Use the four sa
 
 Sign in to the normal preview with that Google account, then open `/?stripe=test#create`. Use a fictional card and Stripe test payment details. This flow stores the finished card in private R2, skips the free offer and returns to the same test view after payment or cancellation. Only the signed-in tester can open its order links. Test the first-card offer separately in the public test storefront. The usual URL still offers free preview sharing and keeps the original AI allowances.
 
+### Check delivery without taking payment
+
+The private walkthrough can verify incoming live events using the separate live signing secret before a Checkout API key exists. This does not open sales. Use Stripe's sandbox for payment and refund simulations.
+
+After both live secrets are present, an operator can select **Cards → Run workflow → main** and enable `verify_live_webhook`. This is a separate manual run against the deployed walkthrough. It creates one unpublished CHF 1.99 live Checkout Session with no card, buyer or payment information, immediately requests expiration and waits for the signed event to expire a temporary order. It never uses the payment page. The job reports only configuration, creation, expiration, delivery and cleanup flags. A successful response from the expiry API alone cannot pass the check.
+
+If expiration is unconfirmed, check the session in Stripe and expire it there if necessary. If receipt is unconfirmed, check delivery attempts for `checkout.session.expired` before running another check. Delivery can take longer than the 25-second observation window.
+
 ### Provision server settings
 
 Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put NAME --name dearly-cards` interactively. Do not put keys in variables, source files, command arguments, Actions logs or chat. Use the existing OpenAI project key if already configured. Never put a customer email, seller address or payment key in this public repository.
