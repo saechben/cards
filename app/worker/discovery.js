@@ -20,7 +20,7 @@ const response=(request,body,type,extra={})=>new Response(request.method==='HEAD
 
 function robots(origin){
  // Repeat exclusions for named crawlers. A more specific group replaces '*'.
- const rules='Allow: /\nDisallow: /auth/\nDisallow: /api/\nDisallow: /*?*stripe=\nDisallow: /*?*signin=\n'
+ const rules='Content-Signal: search=yes, ai-train=no\nAllow: /\nDisallow: /auth/\nDisallow: /api/\nDisallow: /*?*stripe=\nDisallow: /*?*signin=\n'
  return 'User-agent: *\n'+rules+'\n'+
   ['OAI-SearchBot','ChatGPT-User','Claude-SearchBot','Claude-User','PerplexityBot','Perplexity-User']
    .map(name=>'User-agent: '+name+'\n').join('')+rules+'\n'+
@@ -100,10 +100,12 @@ function head(item,lang,origin,terms){
 
 // Render the existing app shell once, before the gallery and account scripts run.
 // All translated text and labels come from the site's own static data-de fields.
-function renderHome(source,lang,origin,terms){
+function renderHome(source,lang,origin,terms,googleProof){
  const de=lang==='de'
+ const verification=/^[a-zA-Z0-9_-]{20,128}$/.test(googleProof||'')?
+  '<meta name="google-site-verification" content="'+googleProof+'">\n':''
  let body=source.replace('<html lang="en">','<html lang="'+lang+'" data-served-lang="'+lang+'">')
-  .replace(/<title>[^]*?(?=<link rel="icon")/,()=>head(home,lang,origin,terms)+'\n')
+  .replace(/<title>[^]*?(?=<link rel="icon")/,()=>verification+head(home,lang,origin,terms)+'\n')
   .replace('<!-- public card guide -->',()=>guide(lang,terms))
   .replace('<p id="shopPrice" hidden></p>',()=>'<p id="shopPrice">'+(terms.offer?
    (de?'Erste Karte gratis für neue Konten · Danach ':'First card free for new accounts · Then '):'')+
@@ -144,8 +146,8 @@ export async function discovery(request,env,url){
  if(prefersMarkdown(request))return response(request,markdown(item,lang,origin,terms),'text/markdown',headers)
  if(item!==home)return response(request,'<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8">'+
   '<meta name="viewport" content="width=device-width, initial-scale=1">'+head(item,lang,origin,terms)+
-  '<link rel="stylesheet" href="/style.css?v=21"></head><body>'+occasionBody(item,lang,terms)+'</body></html>','text/html',headers)
+  '<link rel="stylesheet" href="/style.css?v=22"></head><body>'+occasionBody(item,lang,terms)+'</body></html>','text/html',headers)
  const shell=await env.ASSETS.fetch(new Request(origin+'/'))
  if(shell.status!==200||!shell.headers.get('content-type')?.includes('text/html'))return shell
- return response(request,renderHome(await shell.text(),lang,origin,terms),'text/html',headers)
+ return response(request,renderHome(await shell.text(),lang,origin,terms,env.GOOGLE_SITE_VERIFICATION),'text/html',headers)
 }

@@ -119,6 +119,7 @@ test('crawler files advertise only live, canonical public pages and keep API and
  const basic=groups.find(group=>/^User-agent:\s*\*\s*$/im.test(group))
  const search=groups.find(group=>/^User-agent:\s*OAI-SearchBot\s*$/im.test(group))||basic
  for(const group of new Set([basic,search])){
+  assert.match(group,/^Content-Signal: search=yes, ai-train=no$/im)
   assert.match(group,/^Disallow:\s*\/api\//im)
   assert.match(group,/^Disallow:\s*\/auth\//im)
   assert.doesNotMatch(group,/^Disallow:\s*\/\s*$/im)
@@ -131,6 +132,18 @@ test('crawler files advertise only live, canonical public pages and keep API and
  assert.ok(guide.includes(origin+'/cards/birthday'))
  assert.ok(guide.includes(origin+'/?lang=en#create/new'))
  assert.doesNotMatch(sitemap+guide.replace(origin+'/?lang=en#create/new',''),/\/(?:api\/|auth\/|impressum|card(?:[?#<\s]|$))|#(?:card|order|create)\/|[?&](?:signin|stripe)=/)
+})
+
+test('only the live homepage renders a valid Google Search Console verification tag',async()=>{
+ const proof='test-proof-for-a-brand-account'
+ const {get}=await setup({GOOGLE_SITE_VERIFICATION:proof})
+ for(const path of ['/','/?lang=de']){
+  const html=await (await get(path)).text()
+  assert.equal(attribute(html.split('</head>')[0],'meta',/name="google-site-verification"/,'content'),proof)
+ }
+ for(const path of [...files,'/cards/travel'])assert.ok(!(await (await get(path)).text()).includes(proof))
+ const bad=await setup({GOOGLE_SITE_VERIFICATION:proof+'"><script>'})
+ assert.doesNotMatch(await (await bad.get('/')).text(),/google-site-verification/)
 })
 
 test('IndexNow answers only for the configured key on the trusted origin',async()=>{

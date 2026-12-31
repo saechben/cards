@@ -225,4 +225,6 @@ Only the live storefront publishes the bilingual homepage, public sample pages, 
 
 After deploying, check the actual `/robots.txt` because Cloudflare can prepend crawler rules. The search and user-agent groups permit discovery. The training-only groups are separate. Verify all 10 URLs in the sitemap, with their respective language, canonical, price and example videos. Test-mode, creator, sign-in and recipient views should not be indexed. Robots directives are advisory. Keep all existing authentication and access checks.
 
+The optional Worker setting `GOOGLE_SITE_VERIFICATION` supplies the public HTML tag value for the brand's Search Console URL-prefix property. Keep it configured while the property is active. The property uses the HTTPS origin and its sitemap is `/sitemap.xml`.
+
 For IndexNow use a dedicated random 32-character lowercase hex Worker secret named `INDEXNOW_KEY`. The Worker serves the matching verification file at the root on live deployments only. Only send the canonical URLs from the sitemap. Do not reuse a payment, deployment or AI key. This verification file is intentionally public to anyone who knows its URL. Keep the key and its URL out of the repository, templates and site navigation.
