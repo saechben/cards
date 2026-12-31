@@ -1,9 +1,10 @@
-import {firstFree,googleSignIn,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=24'
+import {firstFree,googleSignIn,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=25'
 import {de} from './locale.js?v=1'
+import {amount,firstCardOffer} from './pricing.js?v=1'
+export {amount}
 const t=(english,german)=>de?german:english
 
 const escapeText=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-export const amount=(config,compact=false)=>'CHF '+(config.price/100).toFixed(compact&&config.price%100===0?0:2)
 const help=config=>config.supportEmail?'<a href="mailto:'+escapeText(config.supportEmail)+'">'+escapeText(config.supportEmail)+'</a>':''
 export function orderHelp(id,config){
  const order=/^[a-f0-9-]{36}$/i.test(id)?t('Order ','Bestellung ')+escapeText(id):''
@@ -21,9 +22,8 @@ export function orderConfirmation(status){
 function pricing(config){
  if(isPublicPreview(config))return t('Planned price '+amount(config)+' per card · Sales haven’t opened yet','Geplant sind '+amount(config)+' pro Karte · Der Verkauf hat noch nicht begonnen')
  if(config.service==='disabled')return t('New orders are paused.','Neue Bestellungen sind gerade nicht möglich.')
- const test=config.service==='test'?t('Test checkout · No real payments','Testkauf · Keine echte Zahlung'):''
- const offer=config.account?t('Your first card is free','Deine erste Karte ist gratis'):t('First card free for new accounts','Erste Karte gratis für neue Konten')
- const price=firstFree(config)?offer+t(' · Then '+amount(config)+' per card',' · Danach '+amount(config)+' pro Karte'):
+ const test=config.service==='test'?t('Test checkout · No real payments.','Testkauf · Keine echte Zahlung.'):''
+ const price=firstFree(config)?firstCardOffer(de,amount(config),config.account).html:
   amount(config)+t(' per card · Preview before you pay',' pro Karte · Erst ansehen, dann bezahlen')
  return [price,test].filter(Boolean).join(' · ')
 }
@@ -36,7 +36,7 @@ export function shopHome(config){
   document.querySelector('.hero .intro>p').textContent=copy
   for(const meta of document.querySelectorAll('meta[name="description"],meta[property="og:description"]'))meta.content=copy
  }
- price.textContent=privatePreview?'':pricing(config)
+ price.innerHTML=privatePreview?'':pricing(config)
  price.hidden=!config.public||privatePreview
  contact.innerHTML=imprintLink(config)+help(config)
 }
@@ -50,10 +50,13 @@ export function gate(config){
   '<p class="shopDetails"><a class="link" href="#gallery">'+t('Explore sample cards','Beispielkarten ansehen')+'</a></p>'+shopLinks(config)+'</section>'
  if(isWalkthrough(config))return t('<section class="shopGate"><h1>Private <em>preview.</em></h1><p>Sign in with the Google account on your invitation.</p>','<section class="shopGate"><h1>Private <em>Vorschau.</em></h1><p>Melde dich mit dem Google-Konto aus deiner Einladung an.</p>')+googleSignIn()+'</section>'
  if(config.service==='disabled')return t('<section class="shopGate"><h1>New cards are <em>paused.</em></h1><p>You can still open existing cards or browse examples.</p><a class="pill" href="#gallery">Explore cards</a>','<section class="shopGate"><h1>Wir machen kurz <em>Pause.</em></h1><p>Du kannst weiterhin deine Karten öffnen und dir Beispiele ansehen.</p><a class="pill" href="#gallery">Karten entdecken</a>')+shopLinks(config)+'</section>'
+ const free=firstFree(config)
  return t('<section class="shopGate"><h1>Make a card <em>together.</em></h1>','<section class="shopGate"><h1>Gestalten wir <em>deine Karte.</em></h1>')+
- t('<p>Sign in to add photos and tell your story by voice or text. Only you need an account. Whoever gets the link can open it with a tap.</p>','<p>Melde dich an, füge Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Nur du brauchst ein Konto. Wer den Link bekommt, kann die Karte direkt öffnen.</p>')+
+ '<p>'+(free?pricing(config):t('Sign in with your Google account to add photos and tell your story by voice or text.',
+   'Melde dich mit deinem Google-Konto an, füge Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat.'))+
+ t(' Your recipient can open the link without signing in.',' Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.')+'</p>'+
  googleSignIn()+
- '<p class="shopDetails">'+pricing(config)+t('<br>Three edits, a 30-day link and a download to keep.</p>','<br>Drei Änderungen, ein 30 Tage gültiger Link und ein Download zum Behalten.</p>')+
+ '<p class="shopDetails">'+(free?'':pricing(config)+'<br>')+t('Three edits, a 30-day link and a download to keep.</p>','Drei Änderungen, ein 30 Tage gültiger Link und ein Download zum Behalten.</p>')+
  shopLinks(config)+'</section>'
 }
 
@@ -104,7 +107,7 @@ function providers(privatePreview){
 function englishPolicy(privacy,privatePreview,config){
  const usage='<h2>What you can '+(privatePreview?'use':'share')+'</h2><p>Only use images and words you have permission to share. Don’t upload unlawful, abusive or intimate content, or use a card to impersonate or harass someone. Review AI-generated content for mistakes.</p>'
  const terms=privatePreview?'<h2>Private preview</h2><p>Use your invitation to create, preview and edit a card. Drafts are saved in this browser on this device. Share only with people you trust. Anyone with the full link can open the finished card for 30 days unless you disable it earlier.</p>'+usage:
- '<h2>One digital card</h2>'+(config.offerEnabled===false?'':'<p>If you see the offer after signing in, your first finished card is free. The offer applies once per account. You can preview a draft without using it. We count the card only when we save it online and issue your link. If saving fails, you can try again. Deleting the card or letting the link expire doesn’t renew the offer.</p>')+
+ '<h2>One digital card</h2>'+(config.offerEnabled===false?'':'<p>If you see the offer after signing in, your first finished card is free. The offer applies once per Google account. You can preview a draft without using it. We count the card only when we save it online and issue your link. If saving fails, you can try again. Deleting the card or letting the link expire doesn’t renew the offer.</p>')+
  '<p>The total for one paid card is '+amount(config)+'. You can preview it and make up to three successful edits before ordering. There’s no subscription or physical delivery.</p>'+
  '<h2>Payment and delivery</h2><p>Review your card and make any corrections in the preview. Continuing to Stripe uploads this version. You place the order when you confirm payment on Stripe. For paid orders, Stripe sends a receipt to the email address you signed in with.</p>'+
  '<p>Once the order is confirmed, open My cards to copy the link or download the interactive HTML file. The link works for 30 days unless you delete the card or receive a refund. Anyone with the link can see and copy the card. Download it before the link expires.</p>'+
@@ -128,7 +131,7 @@ function germanPolicy(privacy,privatePreview,config){
  const usage='<h2>'+(privatePreview?'Was du verwenden darfst':'Was du teilen darfst')+'</h2><p>Verwende nur Bilder und Texte, die du teilen darfst. Lade keine rechtswidrigen, beleidigenden oder intimen Inhalte hoch. Nutze eine Karte weder zur Belästigung noch dazu, dich als jemand anderes auszugeben. Prüfe KI-generierte Inhalte auf Fehler.</p>'
  if(!privacy)return privatePreview?
   '<h2>Private Vorschau</h2><p>Mit deiner Einladung kannst du eine Karte gestalten, ansehen und bearbeiten. Deine Entwürfe bleiben in diesem Browser auf diesem Gerät gespeichert. Teile die Karte nur mit Menschen, denen du vertraust. Alle mit dem vollständigen Link können die fertige Karte 30 Tage lang öffnen, solange du den Link nicht vorher deaktivierst.</p>'+usage:
-  '<h2>Eine digitale Karte</h2>'+(config.offerEnabled===false?'':'<p>Wenn du das Angebot nach der Anmeldung siehst, ist deine erste fertige Karte gratis. Die Vorschau zählt noch nicht. Du nutzt das Angebot erst, wenn wir die Karte online speichern und deinen Link erstellen. Schlägt das Speichern fehl, kannst du es erneut versuchen. Das Angebot gilt einmal pro Konto, auch wenn du die Karte löschst oder der Link abläuft.</p>')+
+  '<h2>Eine digitale Karte</h2>'+(config.offerEnabled===false?'':'<p>Wenn du das Angebot nach der Anmeldung siehst, ist deine erste fertige Karte gratis. Die Vorschau zählt noch nicht. Du nutzt das Angebot erst, wenn wir die Karte online speichern und deinen Link erstellen. Schlägt das Speichern fehl, kannst du es erneut versuchen. Das Angebot gilt einmal pro Google-Konto, auch wenn du die Karte löschst oder der Link abläuft.</p>')+
   '<p>Eine kostenpflichtige Karte kostet insgesamt '+amount(config)+'. Vor der Bestellung kannst du dir die Vorschau ansehen und bis zu drei erfolgreiche Änderungen vornehmen. Es gibt kein Abo und keinen Postversand.</p>'+
   '<h2>Zahlung und Lieferung</h2><p>Prüfe deine Karte in der Vorschau und korrigiere sie bei Bedarf. Wenn du zu Stripe weitergehst, laden wir diese Version hoch. Du bestellst kostenpflichtig, sobald du die Zahlung bei Stripe bestätigst. Bei bezahlten Bestellungen schickt Stripe den Beleg an die E-Mail-Adresse, mit der du dich angemeldet hast.</p>'+
   '<p>Nach der Bestätigung kannst du unter „Meine Karten“ den Link kopieren oder die interaktive HTML-Datei herunterladen. Ab dann gilt der Link 30 Tage, sofern die Karte nicht gelöscht oder der Kaufpreis erstattet wird. Alle mit dem Link können die Karte ansehen und kopieren. Lade sie vor Ablauf des Links herunter.</p>'+

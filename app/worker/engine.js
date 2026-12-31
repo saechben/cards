@@ -136,12 +136,14 @@ function writingBudget(format){
 }
 // Count each Responses call before validating the card, including a failed
 // first attempt followed by a repair. Cached and reasoning counts are subsets.
-function logUsage(mode,model,creative,usage){
+function logUsage(mode,model,creative,usage,editMode,effort){
  try{
   if(!['public','walkthrough'].includes(mode)||!usage)return
   const count=n=>Number.isSafeInteger(n)&&n>=0?n:0
   const inputTokens=count(usage.input_tokens),outputTokens=count(usage.output_tokens)
+  const edit=creative&&['patch','full','repair'].includes(editMode)&&['low','medium','high'].includes(effort)
   console.log({message:'dearmemori',code:'ai_usage',mode,stage:creative?'composition':'conversation',
+   ...(edit?{editMode,effort}:{}),
    model:['gpt-6.3-astra','gpt-6-luna'].includes(model)?model:'other',
    inputTokens,cachedInputTokens:Math.min(inputTokens,count(usage.input_tokens_details?.cached_tokens)),
    outputTokens,reasoningTokens:Math.min(outputTokens,count(usage.output_tokens_details?.reasoning_tokens))})
@@ -150,7 +152,7 @@ function logUsage(mode,model,creative,usage){
  }
 }
 async function complete(env,instructions,input,schema,maxTokens,{
- creative=false,previews=[],effort='xhigh',timeoutMs=creative?100000:45000
+ creative=false,previews=[],effort='xhigh',editMode,timeoutMs=creative?100000:45000
 }={}){
  const active=provider(env)
  requirePlan(active,'AI writing is unavailable.',503)
@@ -173,7 +175,7 @@ async function complete(env,instructions,input,schema,maxTokens,{
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  const result=await aiRequest(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeoutMs)})
- if(!claude)logUsage(env.DEARLY_MODE,payload.model,creative,result.usage)
+ if(!claude)logUsage(env.DEARLY_MODE,payload.model,creative,result.usage,editMode,payload.reasoning?.effort)
  // A reasoning-only response may have no text. Only an explicit provider
  // stop reason justifies logging a token cap. Keep the public error generic.
  if(result.status==='incomplete'||result.stop_reason==='max_tokens'){

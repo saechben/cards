@@ -52,3 +52,13 @@ test('skip private previews, other providers and missing usage, and isolate logg
  assert.equal(logs.mock.callCount(),1)
  assert.equal(requests.mock.callCount(),5)
 })
+
+test('revision telemetry includes only the selected mode and effort from fixed lists',async t=>{
+ const logs=t.mock.method(console,'log',()=>{})
+ t.mock.method(globalThis,'fetch',async()=>Response.json(reply))
+ for(const editMode of ['patch','private request']){
+  await engine.complete({DEARLY_MODE:'public',OPENAI_API_KEY:'fixture'},'private rules',{revisionRequest:'private'}, {},18000,
+   {creative:true,editMode,effort:'low'})
+ }
+ assert.deepEqual(logs.mock.calls.map(c=>c.arguments),[[{...event,editMode:'patch',effort:'low'}],[event]])
+})

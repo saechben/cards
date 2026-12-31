@@ -25,7 +25,7 @@ export async function reserve(env,owner,draft,kind,limit,message='You’ve reach
  const record=await sql(env,`INSERT INTO creator_budget (owner,draft,kind,calls,touched) VALUES(?,?,?,1,?)
  ON CONFLICT(owner,draft,kind) DO UPDATE SET calls=calls+1,touched=excluded.touched WHERE calls<? RETURNING calls`,
  owner,draft,kind,Date.now(),limit).first()
- if(!record)throw Object.assign(Error(message),{status:429,resetAt})
+ if(!record)throw Object.assign(Error(message),{status:429,resetAt,chatLimit:kind==='conversation'})
  return record.calls
 }
 export function release(env,owner,draft,kind){

@@ -150,7 +150,7 @@ Apply migration `0008_order_amount.sql` before releasing the updated Worker. The
 
 The introductory price is CHF 1.99 across countries. Check the same amount in both languages and verify that the browser requests fresh consent if a quoted price changes. Stripe Adaptive Pricing is disabled. A private Stripe sandbox always skips the free offer. Public accounts can claim one free card by default. Set `FIRST_CARD_FREE=no` to stop new claims. Check customer tax and reporting requirements separately. Pausing sales hides checkout links but does not expire sessions already open at Stripe.
 
-The Worker logs one ai_usage event for each hosted OpenAI Responses call that reports usage, including unsuccessful validation and retries. The only dimensions are mode, stage and model from fixed lists. The event includes inputTokens and outputTokens. The cachedInputTokens and reasoningTokens counts are already included in those totals. Do not double count them. Use the provider's final bill for audio, cache charges, missing usage and requests that timed out.
+The Worker logs one ai_usage event for each hosted OpenAI Responses call that reports usage, including unsuccessful validation and retries. Hosted revision calls also report editMode (patch, full or repair) and effort (low, medium or high). All labels come from fixed lists. Use the edit stage on the final request log for end-to-end Worker time. The event includes inputTokens and outputTokens. The cachedInputTokens and reasoningTokens counts are already included in those totals. Do not double count them. Use the provider's final bill for audio, cache charges, missing usage and requests that timed out.
 
 For a quick pilot comparison, use existing D1 counters and Stripe’s paid order report over the same UTC days. The counts include retries, so compare variable costs against all previews, including abandoned ones. Run after cutover and omit any days shared with the walkthrough. Retention is about 30 days. No card content or customer IDs are needed.
 
@@ -179,7 +179,7 @@ GROUP BY draft ORDER BY draft DESC LIMIT 30;
 
 ### AI cost and sign-in controls
 
-In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits follow the verified Google identity across devices or the guest identity in one browser. The UI shows new card and voice allowances with the reset time in the browser’s local timezone.
+In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits follow the verified Google identity across devices or the guest identity in one browser. Public accounts see a notice when a limit affects them, with the reset time in the browser’s local timezone. The private walkthrough still shows remaining allowances. The free offer applies once per verified Google account when the finished card is delivered. A guest cannot claim it.
 
 | Daily operation | Per account | Across all accounts |
 | --- | ---: | ---: |

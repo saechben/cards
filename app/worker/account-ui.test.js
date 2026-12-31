@@ -68,23 +68,48 @@ test('a free card reopens from My cards with its expiry alongside paid and pendi
  assert.equal(pending.textContent,'Payment pending · 29 Mar 2031')
 })
 
+test('My cards omits daily counters while the studio can still explain an exhausted limit',async t=>{
+ const counter={remaining:3,limit:5}
+ const usage={cards:counter,voice:counter,resetAt:Date.now()+3600000}
+ const {account,dialog,element}=await menu(t,{...owner,service:'live',usage,firstFree:true,price:199})
+ await settle()
+ assert.match(dialog.innerHTML,/accountOrders/)
+ assert.doesNotMatch(dialog.innerHTML,/accountUsage|Remaining today|3 of 5|Daily reset/)
+ assert.match(element('.accountOrders').textContent,/first card is free.*CHF 1\.99 per card/)
+ const exhausted={...usage,voice:{...counter,remaining:0}}
+ account.updateUsage(exhausted)
+ assert.equal(element('.accountUsage').innerHTML,undefined)
+ assert.equal(account.accountUsage().voice.remaining,0)
+ assert.match(account.resetLabel(account.accountUsage()),/Daily reset/)
+})
+
+test('sign-in explains who gets the free card and what the next card costs',async t=>{
+ const visitor={public:true,service:'live',firstFree:true,price:199,account:null}
+ const {dialog}=await menu(t,visitor)
+ const intro=/Your first card is free with a Google account.*Then CHF 1\.99 per card/
+ assert.match(dialog.innerHTML,intro)
+ assert.match(dialog.innerHTML,/Sign in with Google/)
+ assert.match(gate(visitor),intro)
+ assert.match(gate(visitor),/recipient can open the link without signing in.*Sign in with Google/)
+})
+
 test('the first-card offer follows the account and keeps test checkout and invite previews separate',t=>{
  const price={}
+ const live={...owner,service:'live',firstFree:true,price:199}
  install(t,'document',{getElementById:id=>id==='shopPrice'?price:{},querySelector:()=>({}),querySelectorAll:()=>[]})
  install(t,'location',{hash:'#create/chat'})
- const live={...owner,service:'live',firstFree:true,price:199}
  shopHome({...live,account:null})
- assert.match(price.textContent,/new accounts.*CHF 1\.99 per card/)
+ assert.match(price.innerHTML,/first card is free with a Google account.*Then CHF 1\.99 per card/)
  shopHome(live)
- assert.match(price.textContent,/Your first card is free/)
+ assert.match(price.innerHTML,/Your first card is free/)
  assert.match(gate(live),/first card is free.*Three edits.*30-day.*download/)
  assert.match(agreement(live),/acceptTerms.*free card/)
  assert.doesNotMatch(agreement(live),/payment|checkout|Stripe/)
  const redeemed={...live,firstFree:false}
  shopHome(redeemed)
- assert.doesNotMatch(price.textContent,/free/i)
+ assert.doesNotMatch(price.innerHTML,/free/i)
  assert.match(agreement(redeemed),/after payment/)
- assert.match(policy('terms',redeemed),/once per account.*saving fails.*CHF 1\.99/)
+ assert.match(policy('terms',redeemed),/once per Google account.*saving fails.*CHF 1\.99/)
  assert.match(policy('privacy',live),/don’t go through Stripe.*free or paid.*record remains after the card expires or you delete it/)
  assert.match(gate({...live,service:'test'}),/first card is free.*No real payments/)
  assert.doesNotMatch(gate({...live,service:'disabled'}),/free/i)
@@ -101,7 +126,7 @@ test('the paid pilot links to seller details and discloses the total and upload 
  install(t,'location',{hash:'#create/photos'})
  const live={...owner,service:'live',firstFree:false,offerEnabled:false,price:199,supportEmail:'support@example.test'}
  shopHome(live)
- assert.match(nodes.shopPrice.textContent,/CHF 1\.99 per card.*Preview/)
+ assert.match(nodes.shopPrice.innerHTML,/CHF 1\.99 per card.*Preview/)
  assert.match(nodes.shopSupport.innerHTML,/href="\/impressum\?lang=en">Seller &amp; contact.*mailto:support@example.test/)
  assert.match(gate(live),/CHF 1\.99.*30-day/)
  assert.match(agreement(live),/Stripe.*uploads your card.*hidden surprises/)
@@ -183,7 +208,7 @@ test('visitors can browse terms, proposed pricing and contact before accessing t
  account.initAccount(visitor)
  shopHome(visitor)
  assert.equal(nodes.shopPrice.hidden,false)
- assert.match(nodes.shopPrice.textContent,/Planned price CHF 1\.99 per card.*Sales haven’t opened/)
+ assert.match(nodes.shopPrice.innerHTML,/Planned price CHF 1\.99 per card.*Sales haven’t opened/)
  assert.match(nodes.account.innerHTML,/href="\/\?signin=1".*Sign in/)
  assert.doesNotMatch(nodes.account.innerHTML,/aria-haspopup|auth\/login/)
  events.click({target:{closest:()=>true}})

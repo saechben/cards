@@ -65,13 +65,62 @@ function scenarios(t){
   calls.push({instructions,input,schema})
   return {raw:JSON.stringify(decision)}
  })
- async function step(messages,action,message='',alternative=''){
-  decision={action,message,alternative}
-  const input=prepareStudio({interview:true,messages,ratios:[1.5,1.2],deferPhotos:true})
+ async function run(messages,reply,options){
+  decision=reply
+  const input=prepareStudio({interview:true,messages,ratios:[1.5,1.2],deferPhotos:true,...options})
   return designStudio(env,input,async kind=>charges.push(kind))
  }
- return {calls,charges,step}
+ const step=(messages,action,message='',alternative='')=>run(messages,{action,message,alternative})
+ const review=(messages,mode,reply,language='en')=>run(messages,reply,{review:mode,language,format:'html-v1'})
+ return {calls,charges,step,review}
 }
+
+test('automatic finish returns the proposed story and design in one conversation call',async t=>{
+ const {review,calls,charges}=scenarios(t)
+ const turns=['For whom?','For Nina. Our first trip together. Use photo 2 on the front.']
+ const plan={story:'I’ll tell Nina about our first trip.',design:'Photo 2 opens like a folded map.'}
+ const result=await review(turns,'auto',{action:'finish',message:'',alternative:'',showDesigns:false,...plan})
+ assert.deepEqual(result,{readyToWrite:true,plan})
+ assert.deepEqual(charges,['conversation'])
+ assert.equal(calls.length,1)
+ const [{instructions,input,schema}]=calls
+ assert.match(instructions,/Start in English/)
+ assert.deepEqual(input.conversation,[{question:turns[0],answer:turns[1]}])
+ assert.equal(input.photoCount,2)
+ assert.equal(input.previews,undefined)
+ for(const field of ['action','story','design'])assert.ok(schema.required.includes(field))
+})
+
+test('ending a German interview after a pause requests only a plan',async t=>{
+ const {review,calls,charges}=scenarios(t)
+ const turns=['Für wen?','Für Jule. Sie rettet meine Zimmerpflanzen.','Welche Farben?','…']
+ const plan={story:'Wir danken Jule für die geretteten Pflanzen.',design:'Grüne Blätter rahmen die Fotos ein.'}
+ assert.deepEqual(await review(turns,'auto',{},'de'),{waiting:true})
+ assert.deepEqual(calls,[])
+ assert.deepEqual(charges,[])
+ assert.deepEqual(await review(turns,'now',plan,'de'),{readyToWrite:true,plan})
+ assert.equal(calls.length,1)
+ assert.deepEqual(charges,['conversation'])
+ const [{instructions,input,schema}]=calls
+ assert.match(instructions,/informal German/)
+ assert.deepEqual(input.conversation.flatMap(({question,answer})=>[question,answer]),turns)
+ assert.deepEqual(schema.properties,{story:{type:'string'},design:{type:'string'}})
+ assert.deepEqual(schema.required,['story','design'])
+ assert.equal(schema.additionalProperties,false)
+})
+
+for(const mode of ['auto','now'])test('invalid plans never start the writer with review='+mode,async t=>{
+ const {review,calls,charges}=scenarios(t)
+ const turns=['For whom?','For Nina.']
+ const invalid=[{},{story:42,design:'Blue ink.'},{story:'   ',design:'Blue ink.'},{story:'For Nina.',design:''},
+  {story:'For Nina.',design:'<i>Blue ink</i>'},{story:'x'.repeat(361),design:'Blue ink.'}]
+ for(const plan of invalid){
+  const reply=mode==='auto'?{action:'finish',message:'',alternative:'',showDesigns:false,...plan}:plan
+  await assert.rejects(review(turns,mode,reply),{status:502})
+ }
+ assert.equal(calls.length,invalid.length)
+ assert.deepEqual(charges,invalid.map(()=>'conversation'))
+})
 
 test('a rich opening can finish immediately without spending the question allowance',async t=>{
  const {step,calls,charges}=scenarios(t)

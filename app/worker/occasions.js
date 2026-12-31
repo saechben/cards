@@ -1,13 +1,17 @@
+import {firstCardOffer} from '../public/make/pricing.js'
+
 // Public sample stories. The cover and film stay in the existing gallery.
 export const occasions = [
  {
   id:'cake',
   en:{
    path:'/cards/birthday',label:'Birthday cards',title:'Personalized digital birthday cards | Dear Memori',
+   teaser:'See how a dropped cake becomes a birthday card. Make one with your own photos.',
    description:'Watch Jo’s birthday card turn a dropped cake into an invitation. Make a funny digital birthday card with your own photos and an inside joke.'
   },
   de:{
    path:'/karten/geburtstag',label:'Geburtstagskarten',title:'Persönliche digitale Geburtstagskarten | Dear Memori',
+   teaser:'Schau dir Jos Geburtstagskarte an und gestalte deine eigene mit Fotos.',
    description:'Wie aus einer verunglückten Torte eine Einladung wird, siehst du in Jos Geburtstagskarte. Gestalte deine eigene Karte mit Fotos und einem Insiderwitz.'
   }
  },
@@ -15,10 +19,12 @@ export const occasions = [
   id:'tuesdays',
   en:{
    path:'/cards/thank-you',label:'Thank-you cards',title:'Digital thank-you cards with your photos | Dear Memori',
+   teaser:'Make a thank-you card about a small kindness, like Nina’s card for her dad.',
    description:'See how Nina thanks her dad for every Tuesday he spent fixing her flat. Make a digital thank-you card about a small kindness you still remember.'
   },
   de:{
    path:'/karten/danke',label:'Dankeskarten',title:'Digitale Dankeskarten mit eigenen Fotos | Dear Memori',
+   teaser:'Gestalte eine persönliche Dankeskarte mit Fotos, wie Nina für ihren Vater.',
    description:'Nina bedankt sich bei ihrem Vater für die Dienstage in ihrer ersten Wohnung. Gestalte eine digitale Dankeskarte mit deinen Fotos und Erinnerungen.'
   }
  },
@@ -26,10 +32,12 @@ export const occasions = [
   id:'ferry',
   en:{
    path:'/cards/travel',label:'Travel postcards',title:'Digital postcards with your travel photos | Dear Memori',
+   teaser:'Turn a favourite travel photo or an unexpected detour into a digital postcard.',
    description:'Watch two friends take the wrong ferry in Amalfi. Turn a detour, a favourite photo or an invitation to travel again into a digital postcard.'
   },
   de:{
    path:'/karten/reise',label:'Reisepostkarten',title:'Digitale Postkarten mit Reisefotos | Dear Memori',
+   teaser:'Mach aus deinem liebsten Reisefoto eine digitale Postkarte wie die aus Amalfi.',
    description:'Mia und Sam nehmen in Amalfi die falsche Fähre. Schau dir ihre Karte an und gestalte aus deinen Reisefotos eine digitale Postkarte zum Verschicken.'
   }
  },
@@ -37,10 +45,12 @@ export const occasions = [
   id:'stars',
   en:{
    path:'/cards/christmas',label:'Christmas cards',title:'Personalized digital Christmas cards | Dear Memori',
+   teaser:'Make a digital Christmas card with family photos and a favourite tradition.',
    description:'Watch Max share a family recipe with his sister in a Christmas card. Make a digital card with your photos, a holiday memory and an invitation.'
   },
   de:{
    path:'/karten/weihnachten',label:'Weihnachtskarten',title:'Persönliche digitale Weihnachtskarten | Dear Memori',
+   teaser:'Gestalte mit Familienfotos und Erinnerungen eine digitale Weihnachtskarte.',
    description:'Max schickt seiner Schwester ein altes Familienrezept. Gestalte eine digitale Weihnachtskarte mit Fotos und einer Erinnerung an euer Weihnachtsfest.'
   }
  }
@@ -118,6 +128,7 @@ const styles = `<style>
 .occasion .pill{gap:16px;max-width:100%;text-align:center}
 .occasion .pill svg{flex:none}
 .occasion .price,.occasion figcaption{font-size:14px;color:#625854;line-height:1.55;margin:14px 0 0}
+.occasion .price strong{display:block;color:var(--ink);text-wrap:balance}
 .occasion figure{margin:0 auto;width:min(100%,max(320px,57svh),500px);text-align:center}
 .occasion video{width:100%;max-width:none;aspect-ratio:4/5;mix-blend-mode:normal;background:var(--paper);border-radius:5px;box-shadow:0 12px 34px #50301724,0 1px 5px #50301720}
 .occasion figcaption{margin-top:20px}
@@ -172,8 +183,7 @@ export function occasionBody(item,lang,{offer,price}){
  const copy=stories[item.id][lang]
  const home='/?lang='+lang
  const cost=String(price).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const pricing=offer?
-  t('First card free for new accounts. Then '+cost+' per card.','Erste Karte gratis für neue Konten. Danach '+cost+' pro Karte.'):
+ const pricing=offer?firstCardOffer(lang==='de',cost).html:
   t(cost+' per card. Preview before you pay.',cost+' pro Karte. Erst ansehen, dann bezahlen.')
  const switcher=(code,name)=>`<a href="${item[code].path}" lang="${code}" hreflang="${code}" aria-label="${name}"${lang===code?' aria-current="page"':''}>${code.toUpperCase()}</a>`
  const more=occasions.filter(other=>other.id!==item.id).map(other=>

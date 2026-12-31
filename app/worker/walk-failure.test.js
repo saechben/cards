@@ -3,6 +3,7 @@ import {memes} from '../public/make/memes.js'
 import assert from 'node:assert/strict'
 import {setImmediate as settle} from 'node:timers/promises'
 
+const proposedPlan={story:'Wish Mia a happy birthday on the lake.',design:'Open with the blue ferry ticket.'}
 const card={name:'Mia',sign:'Jo',theme:'pine',remaining:3,layoutOnly:false,
  pages:[{type:'cover',title:'Birthday',text:'',pics:[]},{type:'end',title:'',text:'See you soon!',pics:[]}]}
 function install(t,key,value,target=globalThis){
@@ -91,6 +92,14 @@ async function workshop(t,initial={},other,store={},boot={}){
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
   if(path==='/api/diagnostic')return new Response(null,{status:204})
+  if(path==='/api/studio'&&JSON.parse(options.body).review==='now'){
+   const body=JSON.parse(options.body)
+   assert.ok(!body.job&&!body.finish&&!body.previews&&body.deferPhotos)
+   state.reviews??=[]
+   state.reviews.push(body)
+   if(state.reviewReply)return state.reviewReply(body)
+   return Response.json({readyToWrite:true,plan:proposedPlan})
+  }
   state.requests.push(path)
   if(path==='/api/realtime')return Response.json({answer:'test',usageLimits:state.afterVoice})
   if(path==='/api/share')return state.respond(options.body,path,options)
@@ -101,6 +110,12 @@ async function workshop(t,initial={},other,store={},boot={}){
  await import('../public/make/walk.js?test='+crypto.randomUUID())
  await settle()
  async function click(act){
+  if(act==='reviewAndCreate'){
+   await click('finish')
+   assert.match(html,/Does this <em>feel right/)
+   assert.doesNotMatch(html,/class="cardBuilding"/)
+   return click('approvePlan')
+  }
   assert.ok(html.includes('data-act="'+act+'"'),'Missing '+act+' button')
   const target={dataset:{act},closest:key=>key.startsWith('button')?target:null}
   await host.click({target});await settle()
@@ -186,7 +201,7 @@ test('Save & exit during generation keeps the finished card in the original draf
  const {state,host,click,type,exit,saved}=await workshop(t)
  const pending=Promise.withResolvers()
  state.respond=()=>pending.promise
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  assert.deepEqual(state.requests,['/api/studio'])
  await exit()
  assert.equal(host.hidden,true)
@@ -233,7 +248,7 @@ test('a long resumed interview can still finish and accept a short edit after hi
  type('prompt','B'.repeat(1000));await click('send')
  assert.deepEqual(state.requests,[])
  assert.match(select('#mkStatus').textContent,/shorten/i)
- type('prompt','');await click('finish');await navigate(location.hash)
+ type('prompt','');await click('reviewAndCreate');await navigate(location.hash)
  assert.deepEqual(saved().turns,turns)
  type('change','C'.repeat(1000));await click('send')
  assert.deepEqual(state.requests,['/api/studio'])
@@ -274,13 +289,13 @@ test('a malformed first card response keeps the original prompt available for on
   attempts.push(payload)
   return Response.json(attempts.length===1?{pages:[]}:card)
  }
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  assert.equal(attempts.length,1)
  assert.equal(saved().prompt,'For Mia')
  assert.deepEqual(saved().turns,[])
- assert.match(host.innerHTML,/For Mia/)
- assert.match(select('#mkStatus').innerHTML,/data-act="finish"/)
- await click('finish')
+ assert.match(host.innerHTML,/Wish Mia a happy birthday on the lake/)
+ assert.match(select('#mkStatus').innerHTML,/data-act="approvePlan"/)
+ await click('approvePlan')
  assert.equal(attempts.length,2)
  assert.deepEqual(attempts[1].messages,attempts[0].messages)
  assert.equal(attempts[1].draft,attempts[0].draft)
@@ -432,14 +447,9 @@ test('hiding the last voice session preserves pending speech and returns to a us
  assert.deepEqual(state.requests,['/api/realtime'])
 })
 
-test('hiding the tab after End preserves the explicit decision to make the card',async t=>{
- const {click,state,doc}=await workshop(t,{channel:'talk'})
+test('hiding the tab after End cannot approve a voice plan or start a writer',async t=>{
+ const {click,state,doc,saved}=await workshop(t,{channel:'talk'})
  const {emit}=installVoice(t,state)
- state.respond=payload=>{
-  assert.equal(payload.messages.at(-1),'For my brother')
-  assert.ok(payload.finish)
-  return Response.json(card)
- }
  await click('begin')
  emit('input_audio_buffer.speech_started')
  emit('input_audio_buffer.speech_stopped')
@@ -448,8 +458,9 @@ test('hiding the tab after End preserves the explicit decision to make the card'
  t.mock.timers.tick(500)
  emit('conversation.item.input_audio_transcription.completed',{transcript:'For my brother'})
  await settle()
- assert.deepEqual(state.requests,['/api/realtime','/api/studio'])
- assert.equal(location.hash,'#create/preview')
+ assert.deepEqual(state.requests,['/api/realtime'])
+ assert.equal(saved().turns.at(-1),'For my brother')
+ assert.equal(location.hash,'#create/chat')
 })
 
 test('failed storage during voice exit leaves the final transcript available to edit and retry',async t=>{
@@ -572,7 +583,7 @@ async function reloadDuringJob(t,edit,afterReload){
    return new Promise(()=>{})
   }
   if(edit){type('change','Make it warmer');await click('send')}
-  else{await click('begin');type('prompt','At the cove');await click('finish')}
+  else{await click('begin');type('prompt','At the cove');await click('reviewAndCreate')}
   assert.deepEqual(state.requests,['/api/studio','/api/studio-job'])
   const [{body,stored},poll]=calls
   assert.match(body.job,/^[0-9a-f-]{36}$/)
@@ -664,7 +675,7 @@ test('an expired creation keeps its local draft and uses a fresh writer ID only 
   tab.mock.timers.tick(10000);await settle()
   assert.deepEqual(state.requests,['/api/studio-job'])
   assert.match(select('#mkStatus').innerHTML,/another card/)
-  assert.match(select('#mkStatus').innerHTML,/data-act="finish"/)
+  assert.match(select('#mkStatus').innerHTML,/data-act="approvePlan"/)
   const {writerDraft}=saved()
   assert.match(writerDraft,/^[0-9a-f-]{36}$/)
   assert.notEqual(writerDraft,draft)
@@ -680,7 +691,7 @@ test('an expired creation keeps its local draft and uses a fresh writer ID only 
    if(body.ack)return Response.json({ack:true})
    return Response.json(card,{headers:{'X-Dearly-Job':'complete'}})
   }
-  await click('finish')
+  await click('approvePlan')
   await navigate(location.hash)
   assert.deepEqual(calls[0].messages,['Who?','Mia','Where?','At the cove'])
   type('change','Make the letter warmer');await click('send')
@@ -753,7 +764,7 @@ test('a lost submission response checks the saved job and waits for upload witho
   if(calls.length===2)return Response.json({code:'job_missing'},{status:410})
   return Response.json(card,{headers:{'X-Dearly-Job':'complete'}})
  }
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  const job=saved().pendingJob.id
  assert.match(host.innerHTML,/cardBuilding/)
  assert.equal(calls[0].body.job,job)
@@ -772,9 +783,12 @@ test('an automatic interview finish sends a small preview only when writing the 
  const requests=[]
  state.respond=payload=>{
   requests.push(payload)
-  return Response.json(requests.length===1?{readyToWrite:true}:{...card,frames:[{x:25,y:25,width:50,height:50}]})
+  return Response.json(requests.length===1?{readyToWrite:true,plan:proposedPlan}:{...card,frames:[{x:25,y:25,width:50,height:50}]})
  }
  await click('begin');type('prompt','For Mia');await click('send')
+ assert.equal(requests.length,1)
+ assert.deepEqual(saved().plan,proposedPlan)
+ await click('approvePlan')
  assert.equal(requests.length,2)
  const [chat,write]=requests
  assert.equal(chat.deferPhotos,true)
@@ -782,6 +796,7 @@ test('an automatic interview finish sends a small preview only when writing the 
  assert.equal(write.format,'html-v1')
  assert.equal(chat.previews,undefined)
  assert.equal(write.finish,true)
+ assert.deepEqual(write.confirmedPlan,proposedPlan)
  assert.deepEqual(write.messages,chat.messages)
  assert.deepEqual(write.previews,[small])
  assert.equal(write.sharePreviews,undefined)
@@ -798,7 +813,7 @@ test('ending the interview explicitly sends previews with the final request only
   requests.push(payload)
   return Response.json(payload.finish?card:{question:'Anything else?'})
  }
- await click('begin');type('prompt','For Mia');await click('send');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('send');await click('reviewAndCreate')
  assert.equal(requests.length,2)
  assert.equal(requests[0].previews,undefined)
  assert.deepEqual(requests[1].previews,[small])
@@ -810,7 +825,7 @@ test('an unusable thumbnail falls back to dimensions without dropping the origin
  state.invalidPreview=true
  let write
  state.respond=payload=>{write=payload;return Response.json(card)}
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  assert.deepEqual(write.ratios,[1.5])
  assert.equal(write.previews,undefined)
  assert.ok(!JSON.stringify(write).includes(original))
@@ -1113,7 +1128,7 @@ test('the design tray preserves the reply, makes no model call on tap and passes
  state.respond=payload=>{
   requests.push(payload)
   if(requests.length===1)return Response.json({question:'What should the cover feel like?',showDesigns:true})
-  if(requests.length===2)return Response.json({readyToWrite:true})
+  if(requests.length===2)return Response.json({readyToWrite:true,plan:proposedPlan})
   return response.promise
  }
  await click('begin')
@@ -1128,6 +1143,9 @@ test('the design tray preserves the reply, makes no model call on tap and passes
  assert.equal(select('.messageLine textarea').value,answer)
  assert.equal(saved().template.design.motif,'waves')
  await click('send')
+ assert.match(host.innerHTML,/Does this <em>feel right/)
+ assert.equal(requests.length,2)
+ await click('approvePlan')
  assert.match(host.innerHTML,/cardBuilding/)
  assert.doesNotMatch(host.innerHTML,/class="messageLine"|data-act="finish"/)
  assert.equal(requests.length,3)
@@ -1142,17 +1160,17 @@ test('the design tray preserves the reply, makes no model call on tap and passes
  assert.equal(saved().letterArt,'M0 0 L12 23')
 })
 
-test('ending explicitly immediately shows the loading page and a failed request restores the interview',async t=>{
+test('approving the plan shows loading immediately and a failed write preserves the plan',async t=>{
  const {state,host,type,click,select}=await workshop(t)
  const response=Promise.withResolvers()
  state.respond=()=>response.promise
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  assert.match(host.innerHTML,/cardBuilding/)
  assert.match(host.innerHTML,/role="status"/)
  response.resolve(new Response(null,{status:503}));await settle()
  assert.doesNotMatch(host.innerHTML,/cardBuilding/)
- assert.match(host.innerHTML,/For Mia/)
- assert.match(select('#mkStatus').innerHTML,/data-act="finish"/)
+ assert.match(host.innerHTML,/Wish Mia a happy birthday on the lake/)
+ assert.match(select('#mkStatus').innerHTML,/data-act="approvePlan"/)
 })
 
 test('new card after preview opens an empty picker without confirming or overwriting its predecessor',async t=>{
@@ -1160,7 +1178,7 @@ test('new card after preview opens an empty picker without confirming or overwri
  install(t,'confirm',()=>assert.fail('Unexpected popup'))
  install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
  state.respond=()=>Response.json(card)
- await click('begin');type('prompt','For Mia');await click('finish');await navigate('#create/preview')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate');await navigate('#create/preview')
  await click('reset');await navigate(location.hash)
  assert.equal(location.hash,'#create/photos')
  assert.match(host.innerHTML,/Continue without photos/)
@@ -1319,7 +1337,7 @@ test('a stamp image alone keeps a draft and never enters the album or the interv
  type('secret','Only on the stamp')
  const requests=[]
  state.respond=payload=>{requests.push(payload);return Response.json(card)}
- await click('begin');type('prompt','For Mia');await click('finish')
+ await click('begin');type('prompt','For Mia');await click('reviewAndCreate')
  assert.equal(requests.length,1)
  assert.deepEqual(requests[0].ratios,[])
  assert.ok(!JSON.stringify(requests).includes(stampPhoto))
@@ -1494,4 +1512,152 @@ test('old Google beta links can still be managed without creating free links aft
  assert.match(host.innerHTML,/data-act="share:disable"/)
  assert.doesNotMatch(host.innerHTML,/data-act="share:create"/)
  assert.match(host.innerHTML,/Pay CHF 1\.99/)
+})
+
+test('reconnecting from an offline layout reviews the whole interview before requesting a card',async t=>{
+ const store={ai:false}
+ const initial={step:'chat',turns:['Who?','Mia'],question:'Where?',prompt:'On the ferry'}
+ const {host,click,navigate,state,saved}=await workshop(t,initial,undefined,store,{hash:'#create/chat'})
+ const writes=[]
+ state.respond=payload=>{
+  if(payload.previewOnly)return Response.json({...card,layoutOnly:true})
+  writes.push(payload)
+  return Response.json(card)
+ }
+ await click('layout');await navigate(location.hash)
+ store.ai=true
+ await click('reconnect');await click('reviewLayout')
+ assert.equal(location.hash,'#create/chat')
+ assert.deepEqual(saved().pages,[])
+ assert.equal(saved().layoutOnly,false)
+ assert.equal(saved().prompt,initial.prompt)
+ assert.deepEqual(state.reviews[0].messages,[...initial.turns,initial.question,initial.prompt])
+ assert.match(host.innerHTML,/Does this <em>feel right/)
+ assert.deepEqual(writes,[])
+ await click('approvePlan')
+ assert.equal(writes.length,1)
+ assert.deepEqual(writes[0].confirmedPlan,proposedPlan)
+ assert.deepEqual(writes[0].messages,state.reviews[0].messages)
+ assert.equal(writes[0].current,undefined)
+})
+
+test('returning from a layout preserves an existing plan without another interview request',async t=>{
+ const initial={...card,step:'preview',layoutOnly:true,turns:['Who?','Mia'],plan:proposedPlan}
+ const {host,click,state,saved}=await workshop(t,initial,undefined,{}, {hash:'#create/preview'})
+ await click('reviewLayout')
+ assert.equal(saved().step,'chat')
+ assert.deepEqual(saved().plan,proposedPlan)
+ assert.match(host.innerHTML,/blue ferry ticket/)
+ assert.equal(state.reviews,undefined)
+ assert.deepEqual(state.requests,[])
+})
+
+test('an expired legacy layout job requires review before submitting a replacement',async t=>{
+ const pendingJob={id:crypto.randomUUID(),edit:false,compose:true,question:''}
+ const initial={...card,step:'preview',layoutOnly:true,turns:['Who?','Mia'],pendingJob}
+ const {id,click,select,state,saved}=await workshop(t,initial,undefined,{resumable:true},{
+  hash:'#create/preview',respond:()=>Response.json({code:'job_expired'},{status:410})
+ })
+ assert.match(select('#mkStatus').innerHTML,/data-act="reviewLayout"/)
+ assert.notEqual(saved().writerDraft,id)
+ await click('reviewLayout')
+ assert.deepEqual(state.requests,['/api/studio-job'])
+ assert.equal(state.reviews[0].draft,saved().writerDraft)
+ assert.deepEqual(saved().plan,proposedPlan)
+})
+
+test('editing a proposed design survives navigation and only the approved plan starts generation',async t=>{
+ const {host,click,type,state,select,saved,navigate}=await workshop(t)
+ let written
+ state.respond=payload=>{written=payload;return Response.json(card)}
+ await click('begin');type('prompt','Mia and the ferry');await click('finish')
+ assert.equal(state.reviews.length,1)
+ assert.equal(state.reviews[0].messages.at(-1),'Mia and the ferry')
+ assert.equal(written,undefined)
+ await click('editPlan')
+ const change=value=>host.input({target:{dataset:{plan:'design'},value}})
+ change('   ')
+ assert.equal(select('[data-act=approvePlan]').disabled,true)
+ await click('approvePlan')
+ assert.equal(written,undefined)
+ change('Use a gold ticket with a red boat.')
+ assert.equal(select('[data-act=approvePlan]').disabled,false)
+ t.mock.timers.tick(300);await settle()
+ const corrected={...proposedPlan,design:'Use a gold ticket with a red boat.'}
+ assert.deepEqual(saved().plan,corrected)
+ await navigate('#story');await navigate('#create/chat')
+ assert.match(host.innerHTML,/gold ticket/)
+ assert.deepEqual(state.requests,[])
+ await click('approvePlan')
+ assert.deepEqual(written.confirmedPlan,corrected)
+ assert.deepEqual(written.messages,state.reviews[0].messages)
+ assert.equal(saved().editingPlan,undefined)
+ assert.deepEqual(state.requests,['/api/studio'])
+})
+
+test('an incomplete plan cannot start generation and keeps the last answer',async t=>{
+ const {host,click,type,state,saved}=await workshop(t)
+ await click('begin');type('prompt','Mia and the ferry')
+ state.reviewReply=()=>Response.json({readyToWrite:true,plan:{story:'Only half a plan.'}})
+ await click('finish')
+ assert.equal(saved().prompt,'Mia and the ferry')
+ assert.equal(saved().plan,undefined)
+ assert.doesNotMatch(host.innerHTML,/data-act="approvePlan"/)
+ assert.deepEqual(state.requests,[])
+})
+
+test('the chat limit still allows a local review and explicit handoff with the last reply',async t=>{
+ const {host,click,type,state,saved}=await workshop(t)
+ await click('begin');type('prompt','Thank Mia for the ferry & the tea.')
+ state.reviewReply=()=>Response.json({error:'Chat limit',code:'local_limit',chatLimit:true},{status:429})
+ await click('finish')
+ assert.match(host.innerHTML,/Chat limit reached/)
+ assert.match(host.innerHTML,/ferry &amp; the tea/)
+ assert.deepEqual(state.requests,[])
+ let body
+ state.respond=payload=>{body=payload;return Response.json(card)}
+ await click('approvePlan')
+ assert.equal(state.reviews.length,1)
+ assert.equal(body.finish,true)
+ assert.equal(body.messages.at(-1),'Thank Mia for the ferry & the tea.')
+ assert.equal(saved().localReview,undefined)
+})
+
+test('the first voice caption waits for audio and a review correction survives a switch to typing',async t=>{
+ const {host,click,state,select,saved}=await workshop(t,{channel:'talk'})
+ const {emit}=installVoice(t,state)
+ await click('begin')
+ assert.doesNotMatch(host.innerHTML,/Who’s the card for/)
+ emit('response.created',{response:{id:'greeting'}})
+ emit('response.output_audio_transcript.done',{response_id:'greeting',transcript:'Who is it for?'})
+ assert.equal(select('.voiceRoom h1').textContent,'')
+ emit('output_audio_buffer.started',{response_id:'greeting'})
+ assert.equal(select('.voiceRoom h1').textContent,'Who is it for?')
+ emit('response.done',{response:{id:'greeting',status:'completed',output:[]}})
+ emit('output_audio_buffer.stopped',{response_id:'greeting'})
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'For Mia.'})
+ emit('response.done',{response:{id:'proposal',status:'completed',output:[{type:'function_call',name:'finish_interview',arguments:JSON.stringify(proposedPlan)}]}})
+ emit('response.created',{response:{id:'s',metadata:{review:'1'}}})
+ emit('output_audio_buffer.started',{response_id:'s'})
+ assert.match(select('#voicePlan').innerHTML,/blue ferry ticket/)
+ emit('response.done',{response:{id:'s',status:'completed',metadata:{review:'1'},output:[]}})
+ emit('output_audio_buffer.stopped',{response_id:'s'})
+ emit('input_audio_buffer.speech_started',{item_id:'correction'})
+ emit('input_audio_buffer.committed',{item_id:'correction'})
+ await click('switch')
+ emit('conversation.item.input_audio_transcription.completed',{item_id:'correction',transcript:'Change the name to Ana.'})
+ t.mock.timers.tick(500);await settle()
+ assert.equal(saved().planNote,'Change the name to Ana.')
+ assert.match(host.innerHTML,/Change the name to Ana/)
+ assert.match(host.innerHTML,/blue ferry ticket/)
+ assert.deepEqual(saved().turns,['Who is it for?','For Mia.'])
+ assert.deepEqual(state.requests,['/api/realtime'])
+ let written
+ state.respond=payload=>{written=payload;return Response.json(card)}
+ await click('editPlan')
+ host.input({target:{dataset:{plan:'story'},value:'Wish Ana a happy birthday on the lake.'}})
+ await click('approvePlan')
+ assert.match(written.confirmedPlan.story,/Ana/)
+ assert.doesNotMatch(JSON.stringify(written),/Change the name/)
+ assert.equal(saved().planNote,undefined)
 })

@@ -200,3 +200,16 @@ test('voice, transcription and chat use the same safe failures while voice attem
  await expectFailure(chat,504,'provider_timeout')
  assert.equal(requests.mock.callCount(),12)
 })
+
+test('exhausting only the conversation allowance permits review without another conversation request',async t=>{
+ const {post,requests,env}=await setup(t,success)
+ const body={...draft(),interview:true,messages:['Who?','N']}
+ await env.DB.prepare("INSERT INTO creator_budget (owner,draft,kind,calls,touched) VALUES(?,?,'conversation',20,?)").bind(owner,body.draft,Date.now()).run()
+ const blocked=await post({...body,finish:false,review:'now',deferPhotos:true})
+ assert.equal(blocked.status,429)
+ assert.equal((await blocked.json()).chatLimit,true)
+ assert.equal(requests.mock.callCount(),0)
+ const written=await post({...body,confirmedPlan:{story:'A picnic for N.',design:'A checked tablecloth.'}})
+ assert.equal(written.status,200)
+ assert.equal(requests.mock.callCount(),1)
+})

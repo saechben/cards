@@ -41,13 +41,48 @@ const stationery=`<svg class="buildingPost" viewBox="0 0 320 266" aria-hidden="t
  </g>
 </svg>`
 
-export function building(resuming=false,edit=false){
+// Estimate the total wait. The writer has an eight-minute budget (engine.js),
+// but we don't get progress or a completion time from the server.
+const estimateMs=6*60000,writingMs=8*60000
+function estimate(elapsed,edit){
+ if(elapsed>=writingMs)return de?'Es dauert länger als erwartet.':'This is taking longer than expected.'
+ if(edit)return de?'Wir schauen nach, ob deine neue Vorschau fertig ist.':'We’re checking for your updated preview.'
+ if(elapsed>=estimateMs)return de?'Wir sind noch dabei. Es kann insgesamt bis zu 8 Minuten dauern.':
+  'We’re still working. This can take up to 8 minutes in total.'
+ return de?'Plane insgesamt etwa 6 Minuten ein.':'Allow about 6 minutes in total.'
+}
+
+// Only change the live region at the two milestones. Leaving the studio or
+// replacing the loading screen automatically cancels the outstanding timer.
+if(globalThis.customElements&&!customElements.get('dm-build-estimate')){
+ customElements.define('dm-build-estimate',class extends HTMLElement{
+  connectedCallback(){
+   const start=Number(this.dataset.start),edit=this.dataset.edit!==undefined
+   if(!start)return
+   const update=()=>{
+    const elapsed=Date.now()-start
+    const message=estimate(elapsed,edit)
+    if(message!==this.textContent)this.textContent=message
+    if(elapsed<writingMs)this.timer=setTimeout(update,(!edit&&elapsed<estimateMs?estimateMs:writingMs)-elapsed)
+   }
+   update()
+  }
+  disconnectedCallback(){clearTimeout(this.timer)}
+ })
+}
+
+export function building(resuming=false,edit=false,startedAt){
+ const now=Date.now()
+ // Older saved jobs have no timestamp. Show the total estimate without
+ // pretending their wait started when the tab reopened.
+ const start=Number.isSafeInteger(startedAt)&&startedAt>0&&startedAt<=now?startedAt:resuming?null:now
  const title=edit?(de?'Wir ändern <em>deine Karte.</em>':'Updating <em>your card.</em>'):
   de?'Deine Karte <em>entsteht.</em>':'Making <em>your card.</em>'
- const note=resuming?(de?'Dein Entwurf ist gespeichert. Wir schauen nach, ob deine Karte schon fertig ist.':
-  'Your draft is saved. We’re checking whether your card is ready.'):
-  de?'Das kann ein paar Minuten dauern. Lass diesen Tab bitte offen, bis die Vorschau erscheint.':
-  'This can take a few minutes. Please keep this tab open until your preview appears.'
+ let note=de?'Lass diesen Tab bitte offen, bis die Vorschau erscheint.':'Please keep this tab open until your preview appears.'
+ if(resuming)note=edit?
+  (de?'Dein Entwurf ist gespeichert. Du musst deine Änderung nicht erneut senden.':'Your draft is saved. No need to submit your change again.'):
+  (de?'Dein Entwurf ist gespeichert. Wir schauen nach, ob deine Vorschau fertig ist.':'Your draft is saved. We’re checking for your preview.')
+ const timing='<dm-build-estimate data-start="'+(start??'')+'"'+(edit?' data-edit':'')+'>'+estimate(now-(start??now),edit)+'</dm-build-estimate>'
  return '<section class="cardBuilding" role="status" aria-atomic="true">'+stationery+
-  '<div><h1>'+title+'</h1><p>'+note+'</p></div></section>'
+  '<div><h1>'+title+'</h1><p>'+timing+' '+note+'</p></div></section>'
 }

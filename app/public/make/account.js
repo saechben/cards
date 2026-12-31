@@ -1,5 +1,6 @@
 import {de} from './locale.js?v=1'
 import {googleButton} from './google-button.js?v=1'
+import {amount,firstCardOffer} from './pricing.js?v=1'
 const t=(english,german)=>de?german:english
 
 // Home and the studio share a single account dialog. Keep account data out of
@@ -16,7 +17,7 @@ export const firstFree=config=>config.public===true&&config.firstFree===true&&['
 export const imprintLink=(config,newTab=false)=>config.service==='live'||config.imprint===true?
  '<a '+(newTab?'target="_blank" rel="noopener" ':'')+'href="/impressum?lang='+(de?'de':'en')+'">'+t('Seller &amp; contact','Impressum')+'</a>':''
 
-// Counts are advisory. A stale tab must never block a new draft or an edit.
+// The studio still needs current limits to explain when a feature is unavailable.
 function validUsage(value){
  return typeof value?.resetAt==='number'&&new Date(value.resetAt)>Date.now()&&
   [value.cards,value.voice].every(item=>Number.isSafeInteger(item?.remaining)&&Number.isSafeInteger(item.limit)&&item.remaining>=0&&item.remaining<=item.limit)
@@ -38,7 +39,7 @@ function usagePanel(){
 export function updateUsage(next){
  if(!config?.public||!config.account||!validUsage(next))return
  config.usage=next
- const panel=activeDialog?.querySelector('.accountUsage')
+ const panel=isWalkthrough(config)&&activeDialog?.querySelector('.accountUsage')
  if(panel)panel.innerHTML=usagePanel()
  return next
 }
@@ -100,14 +101,14 @@ function showAccount(failed=false){
  dialog.innerHTML='<button class="accountClose" type="button" aria-label="'+t('Close dialog','Dialog schließen')+'" autofocus>×</button>'+
   (owner?
    '<h2 id="accountHeading">'+(privatePreview?t('Private <em>preview.</em>','Private <em>Vorschau.</em>'):t('My <em>cards.</em>','Meine <em>Karten.</em>'))+'</h2><p class="accountIdentity"></p>'+
-   '<div class="accountUsage" aria-live="polite">'+usagePanel()+'</div>'+
-   (privatePreview?'':'<section class="accountOrders" aria-label="'+t('Orders','Bestellungen')+'" aria-live="polite"></section>')+
+   (privatePreview?'<div class="accountUsage" aria-live="polite">'+usagePanel()+'</div>':
+    '<section class="accountOrders" aria-label="'+t('Orders','Bestellungen')+'" aria-live="polite"></section>')+
    '<a href="#create/new" class="pill">'+t('Create a new card','Neue Karte gestalten')+' <svg aria-hidden="true"><use href="#arrow"/></svg></a>':
    '<h2 id="accountHeading">'+(failed?t('Let’s try <em>again.</em>','Noch ein <em>Versuch.</em>'):t('Sign in to <em>Dear Memori.</em>','Bei <em>Dear Memori</em> anmelden'))+'</h2>'+
    '<p>'+(failed?(privatePreview||config.service==='test'?t('The preview is invite-only. Try signing in with the Google account that was invited.','Die Vorschau ist nur auf Einladung zugänglich. Versuch es mit dem eingeladenen Google-Konto.'):
     t('Sign-in didn’t finish. Try your Google account again or return to Dear Memori.','Die Anmeldung hat nicht geklappt. Versuch es erneut mit deinem Google-Konto oder kehre zu Dear Memori zurück.')):
     privatePreview?t('Use your invited Google account to create a card in the private preview.','Melde dich mit dem eingeladenen Google-Konto an, um eine Karte zu gestalten.'):
-    firstFree(config)?t('New here? Your first card is free. Sign in to create, share and download it.','Neu hier? Deine erste Karte ist gratis. Melde dich an, um sie zu gestalten, zu teilen und herunterzuladen.'):
+    firstFree(config)?firstCardOffer(de,amount(config)).html:
     t('Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.','Gestalte deine Karte, sieh dir deine Bestellungen an und lade eine Kopie herunter. Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.'))+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
@@ -191,7 +192,7 @@ async function loadOrders(dialog){
   const {orders}=await response.json()
   const rows=orders.filter(order=>['pending','paid','free'].includes(order.state)&&/^[a-f0-9-]{36}$/.test(order.id))
   if(!rows.length){
-   list.textContent=(firstFree(config)?t('Your first card is free. ','Deine erste Karte ist gratis. '):t('Your cards will appear here. ','Hier findest du deine Karten. '))+
+   list.textContent=(firstFree(config)?firstCardOffer(de,amount(config),true).text+' ':t('Your cards will appear here. ','Hier findest du deine Karten. '))+
     t('You can reopen a card or download it while its link is active.','Solange der Link gültig ist, kannst du die Karte öffnen oder herunterladen.')
    return
   }

@@ -43,7 +43,7 @@ export async function readReply(response,action,deferPhotos=false){
  else if(status===429)message='Please wait a minute before trying again.'
  else if(status===504)message='That took too long. Please try again.'
  if(de)message=germanFailure(code,status,message,action)
- throw Object.assign(Error(message),{status:response.ok?502:status,code,ref,usage:info?.usage})
+ throw Object.assign(Error(message),{status:response.ok?502:status,code,ref,usage:info?.usage,chatLimit:status===429&&code==='local_limit'&&info.chatLimit===true})
 }
 
 function germanFailure(code,status,message,action){

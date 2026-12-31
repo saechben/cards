@@ -1,14 +1,17 @@
 import {price,currency,offerEnabled} from './payments.js'
 import {checkoutMode} from './storefront.js'
 import {requestLanguage} from '../public/make/locale.js'
+import {firstCardOffer} from '../public/make/pricing.js'
 import {occasions,occasionBody} from './occasions.js'
 
 // These are the only pages advertised to search engines. The list never
 // reads account data, paid cards, interviews, user templates or query text.
 const home={
  en:{path:'/',title:'Personalized digital greeting cards with photos | Dear Memori',
+  teaser:'Make an interactive greeting card from your photos and stories.',
   description:'Make an interactive greeting card from your photos and stories. Talk or type, preview the card and share a link. No account needed to open it.'},
  de:{path:'/?lang=de',title:'Persönliche digitale Grusskarten mit Fotos | Dear Memori',
+  teaser:'Gestalte aus deinen Fotos und Geschichten eine interaktive Grusskarte.',
   description:'Gestalte aus deinen Fotos und Geschichten eine interaktive Grusskarte. Sprich oder schreib, schau dir die Karte an und verschick sie per Link.'}
 }
 const pages=[home,...occasions]
@@ -44,7 +47,7 @@ function facts(lang,terms){
   ['Kann ich eine Überraschung verstecken?','Ja. Versteck ein eigenes Bild unter der Briefmarke und schreib eine kleine Nachricht dazu. Ein Tipp auf die Marke verrät die Überraschung.']
  ]:[
   ['How do I make a card?','Sign in with Google and choose your photos. In a voice or text chat, tell us who the card is for, what you remember together and how it should look. AI designs the card for you. Preview it and make up to three changes before you send it.'],
-  ['How much does a card cost?',(terms.offer?'The first card is free per Google account. Each additional card':'One digital card')+' costs '+terms.price+'. There’s no subscription.'],
+  ['How much does a card cost?',(terms.offer?'Your first card is free with a Google account. Each additional card':'One digital card')+' costs '+terms.price+'. There’s no subscription.'],
   ['How do I send it?','Send the link by message or email. Anyone with the link can open and copy the card without signing in. The link lasts 30 days. Download the interactive HTML file to keep a copy.'],
   ['Can I hide a surprise?','Yes. Tuck a picture under the stamp and add an optional message. A tap on the stamp reveals it.']
  ]
@@ -71,7 +74,8 @@ function markdown(item,lang,origin,terms){
 }
 
 function head(item,lang,origin,terms){
- const {path,title,description}=item[lang],url=origin+path
+ const {path,title,teaser}=item[lang],url=origin+path
+ const description=terms.offer?teaser+' '+firstCardOffer(lang==='de',terms.price).text:item[lang].description
  const image=origin+(item.id?'/gallery/'+item.id+'/0.webp':'/media/fan.webp')
  const org=origin+'/#organization',site=origin+'/#website',service=origin+'/#service'
  const graph=[
@@ -108,8 +112,7 @@ function renderHome(source,lang,origin,terms,googleProof){
   .replace(/<title>[^]*?(?=<link rel="icon")/,()=>verification+head(home,lang,origin,terms)+'\n')
   .replace('<!-- public card guide -->',()=>guide(lang,terms))
   .replace('<p id="shopPrice" hidden></p>',()=>'<p id="shopPrice">'+(terms.offer?
-   (de?'Erste Karte gratis für neue Konten · Danach ':'First card free for new accounts · Then '):'')+
-   terms.price+(de?' pro Karte':' per card')+'</p>')
+   firstCardOffer(de,terms.price).html:terms.price+(de?' pro Karte':' per card'))+'</p>')
   .replace('<span id="shopSupport"></span>','<span id="shopSupport"><a href="/impressum?lang='+lang+'">'+(de?'Impressum':'Seller &amp; contact')+'</a></span>')
  if(de)body=body.replace(/(<[^<>]*? data-de="([^"]*)"[^<>]*>)[^<]*(?=<\/)/g,'$1$2')
   .replace(/(aria-label|alt)="[^"]*" data-de-(?:label|alt)="([^"]*)"/g,'$1="$2"')

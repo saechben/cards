@@ -1,5 +1,6 @@
 import {aiRequest,ProviderError} from './provider-fetch.js'
 import {conversationRules} from './interview.js'
+import {planLength} from '../public/make/plan.js'
 import {hangUpVoice,voiceCallId} from './voice-cutoff.js'
 // The server exchanges SDP only. Live audio flows directly between the browser
 // and OpenAI. The permanent credential is never sent to the browser.
@@ -20,9 +21,15 @@ export async function connectVoice(env,sdp,safetyId,language='en'){
   instructions:conversationRules+`
 ${language==='de'?'Start in German. Use informal du.':'Start in English.'} Follow the sender if they prefer another language or resume in a different one. The requested language of the finished card may differ from the conversation.
 Speak like a relaxed friend. If interrupted, listen. A styleHint update on its own is a tap. Remember it silently and let them keep speaking. Never treat a tap as a spoken answer or a reason to finish.
-At connection, remainingQuestions includes the current unanswered prompt. Call wait_for_user without any speech when they need time, even at the last question. Only continue once they speak again. When ready to finish or once the final prompt has an answer, call finish_interview without a farewell.`,
+At connection, remainingQuestions includes the current unanswered prompt. Call wait_for_user without any speech when they need time, even at the last question. Only continue once they speak again.
+When ready or once the final prompt has an answer, silently call finish_interview with a short proposed story and design in the conversation language. This ends the questions, never approves the card. The app will request a spoken review separately. Do not speak a farewell, claim to have made the card or treat a request to finish as approval.`,
   tools:[
-   {type:'function',name:'finish_interview',description:'Finish when the sender is done and ready for the card. Never while they are thinking.',parameters:{type:'object',properties:{},additionalProperties:false}},
+   {type:'function',name:'finish_interview',description:'End the questions and propose a plan for review. Respect the latest corrections and exclusions. Write two short, conversational sentences ready to say aloud, without headings or a question. Never while the sender is thinking.',parameters:{
+    type:'object',properties:{
+     story:{type:'string',maxLength:planLength,description:'What the card will tell or express. Anchor it in a real detail the sender gave, without inventing any facts.'},
+     design:{type:'string',maxLength:planLength,description:'A concrete visual direction that fits their story, style and photo choices. Never assume photo contents.'}
+    },required:['story','design'],additionalProperties:false
+   }},
    {type:'function',name:'wait_for_user',description:'Silently give the speaker the floor, including requests to pause, incomplete thoughts or background noise.',parameters:{type:'object',properties:{},additionalProperties:false}}
   ],
   tool_choice:'auto'

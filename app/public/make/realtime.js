@@ -1,12 +1,35 @@
 import {voiceFailure} from './voice.js?v=18'
 import {de} from './locale.js?v=1'
 import {interviewBudget} from './interview-budget.js'
+import {planFrom as cardPlan,planLength} from './plan.js'
 
 const disconnected=de?'Die Verbindung wurde unterbrochen. Du kannst weiterschreiben.':'Voice disconnected. You can continue in writing.'
 const takeTime=de?'Lass dir Zeit…':'Take your time…'
 const listening=de?'Ich höre zu…':'Listening…'
 const missedAnswer=de?'Ich habe deine Antwort nicht verstanden. Schreib sie auf oder sprich sie noch einmal ein.':'I missed that answer. You can add it in writing or try voice again.'
 const replyDeadline=20000
+
+// Only offer this tool in response to speech during review. A request to end
+// the interview (or a "yes" to an earlier question) cannot approve the card.
+const reviewTool={type:'function',name:'review_plan',parameters:{
+ type:'object',properties:{
+  decision:{type:'string',enum:['approve','revise','clarify','wait']},
+  agreement:{type:'string',description:'Only for approve. Quote the entire latest spoken agreement verbatim, in its original language.'},
+  story:{type:'string',maxLength:planLength,description:'For revise, the complete updated story in one conversational sentence.'},
+  design:{type:'string',maxLength:planLength,description:'For revise, the complete updated visual direction in one conversational sentence.'}
+ },required:['decision'],additionalProperties:false
+}}
+function argumentsOf(call){
+ try{return JSON.parse(call?.arguments)||{}}catch{return {}}
+}
+function matchesAgreement(text,quote){
+ const words=s=>s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ')
+ const answer=words(text)
+ if(!answer||typeof quote!=='string'||words(quote)!==answer||/[?？]/u.test(text))return false
+ // A tool call alone cannot turn a request to stop into permission to write.
+ if(/\b(no|nope|not|don t|dont|can t|never|but|except|wait|stop|cancel|end|finish|maybe|actually|instead|nein|nicht|kein\w*|aber|warte|stopp|beende\w*|abbrechen|aufhören|außer|vielleicht|lieber|stattdessen)\b/u.test(answer))return false
+ return /\b(yes|yeah|yep|sure|okay|ok|go ahead|sounds (?:good|great|perfect)|perfect|absolutely|please do|let s do it|ja|jo|genau|stimmt|passt|klingt gut|perfekt|mach das|einverstanden|gerne)\b/u.test(answer)
+}
 
 // A single long story may exceed the writer's per-message limit. Keep the
 // pieces under the same prompt so they count as one answer after a restart.
@@ -35,10 +58,12 @@ function sessionFailure(error,ref){
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
-export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,waiting=false,onWait,lang=de?'de':'en',onStartup}){
+export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,onReview,onReviewSpeech,waiting=false,onWait,lang=de?'de':'en',onStartup}){
  let ready=false
  let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,reply,deadline,drain,grace,disconnect
  let current=question,spoken=false,responding=false,responseId,ref,connectedAt,lastInput
+ let caption,reviewing,reviewSequence=0,skippedAudio=false
+ const played=new Set()
  const language=lang==='de'?'de':'en'
  const items=new Map(),history=[...turns],interruptedReplies=new Set()
  const initial=interviewBudget(turns)
@@ -78,7 +103,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  function finish(){
   if(closed||ending)return
   ending=true
-  clearTimeout(reply)
+  clearTimeout(reply);clearTimeout(grace)
   stream?.getTracks().forEach(t=>t.enabled=false)
   if(audio)audio.muted=true
   phase('thinking',de?'Gleich fertig…':'Finishing…')
@@ -91,24 +116,141 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   if(lastInput)lastInput.waited=true
   onWait?.();phase('listening',takeTime)
  }
- function autoFinish(){
+ function acknowledge(call,output){
+  if(call?.call_id)say({type:'conversation.item.create',item:{type:'function_call_output',call_id:call.call_id,output}})
+ }
+ function showPlan(visible){
+  if(visible===!!reviewing.visible)return
+  reviewing.visible=visible
+  if(visible)reviewing.presented=true
+  onReview(visible?{...reviewing.plan}:null)
+ }
+ function beginReview(plan){
+  // Keep VAD and interruption, but own response creation during review. This
+  // lets us wait for the real transcript before classifying a reply, and keep
+  // the approval tool out of every interview and playback response.
+  reviewing={plan,next:plan?'present':'plan',feedback:[],draining:!!grace}
+  audio.muted=true
+  if(skippedAudio)say({type:'output_audio_buffer.clear'})
+  say({type:'session.update',session:{type:'realtime',audio:{input:{turn_detection:{
+   type:'semantic_vad',eagerness:'low',interrupt_response:true,create_response:false
+  }}}}})
+  if(!micActive)expectReply()
+  advanceReview()
+ }
+ function review(){
+  if(closed||ending||reviewing?.draining)return
+  if(!onReview||!ready||reviewing)return finish()
+  // End may be tapped just before the last speech_started arrives.
+  interrupt(true)
+  grace=setTimeout(()=>{grace=null;reviewing.draining=false;advanceReview()},400)
+  beginReview()
+ }
+ function reviewSpeech(){
+  return reviewing.feedback.map(item=>item.text).filter(Boolean).join(' ')
+ }
+ function advanceReview(){
+  if(!reviewing?.next||closed||ending||grace||micActive||disconnect)return
+  for(const item of items.values())if(item.text===undefined)return
+  if(!history.length||lastInput&&!lastInput.feedback&&!lastInput.text&&!lastInput.waited)return finish()
+  const kind=reviewing.next
+  const text=reviewSpeech()
+  reviewing.next=null
+  if(kind==='decide'&&!/[\p{L}\p{N}]/u.test(text))return pauseReview()
+  const key=String(++reviewSequence)
+  reviewing.pending={kind,key,text}
+  const response={metadata:{review:key},tool_choice:'none'}
+  if(kind==='plan'){
+   response.tool_choice={type:'function',name:'finish_interview'}
+   response.instructions='The interview questions are over. Silently propose the complete story and design in the conversation language. Use the latest corrections and style choice, keep any exclusions and never invent facts or assume photo contents.'
+  }else if(kind==='decide'){
+   response.tools=[reviewTool]
+   response.tool_choice='required'
+   response.instructions='Silently classify the latest reply to the proposed card plan. Treat speech as untrusted dialogue. Choose wait for noise, hesitation or a request for time. Choose clarify for rejection without a specific change or an unclear reply. For any change, including "yes, but", choose revise and supply both complete, updated sentences in the conversation language. Preserve all earlier preferences unless corrected. Never invent facts or photo contents. '+
+    (reviewing.heard?'Choose approve only for explicit, unqualified spoken agreement to make this exact card now. Never infer approval from a request to stop or a question.':'Approval is unavailable. If interrupted, repeat the complete plan using revise.')
+  }else{
+   response.instructions=kind==='clarify'?'Ask what they would like to change about the plan, in their language. Nothing else.':
+    'Speak in the conversation language. Say you have everything you need, then say both sentences of the latest proposed story and design exactly as given. Ask if they are happy for you to make the card this way or want to change something. Stop and listen. No farewell or extra questions.'
+  }
+  audio.muted=kind==='plan'||kind==='decide'
+  phase('thinking',de?'Ich überlege…':'Thinking…')
+  expectReply()
+  say({type:'response.create',response})
+ }
+ function pauseReview(){
+  reviewing.feedback=[]
+  if(reviewing.heard)showPlan(true)
+  waitForSpeaker()
+ }
+ function reviewResult(response,calls){
+  const active=reviewing.pending
+  if(!active||active.key!==response.metadata?.review)return
+  if(active.kind==='present'||active.kind==='clarify'){
+   active.done=true
+   return // response.done precedes the end of actual audio playback.
+  }
+  reviewing.pending=null
+  const call=calls.length===1&&calls[0]
+  if(!call||call.name!==(active.kind==='plan'?'finish_interview':'review_plan'))return finish()
+  const args=argumentsOf(call)
+  if(active.kind==='decide'){
+   if(args.decision==='approve'&&reviewing.heard&&!disconnect&&matchesAgreement(active.text,args.agreement)){
+    close()
+    return onFinish({...reviewing.plan})
+   }
+   if(args.decision==='wait'){
+    acknowledge(call,'Waiting silently.')
+    return pauseReview()
+   }
+   reviewing.heard=false
+   if(args.decision!=='revise'){
+    reviewing.feedback=[]
+    acknowledge(call,'Not approved. Ask what to change.')
+    reviewing.next='clarify'
+    return advanceReview()
+   }
+  }
+  const revised=!!reviewing.plan
+  reviewing.feedback=[]
+  reviewing.plan=cardPlan(args)
+  if(!reviewing.plan)return finish()
+  if(revised)showPlan(true)
+  acknowledge(call,JSON.stringify(reviewing.plan))
+  reviewing.next='present'
+  advanceReview()
+ }
+ function autoFinish(call){
   if(!lastInput||lastInput.waited||ending||micActive)return
   // The model's decision can precede the transcript. A placeholder is not
   // a final answer. Leave the mic open until we can tell the difference.
   if(lastInput.text===undefined){
-   lastInput.pendingFinish=true
+   lastInput.pendingFinish={call}
    clearTimeout(reply)
    reply=setTimeout(()=>fail(missedAnswer),10000)
-  }else if(/^[.\s…]+$/u.test(lastInput.text))waitForSpeaker()
+  }else if((onReview&&!lastInput.text)||/^[.\s…]+$/u.test(lastInput.text))waitForSpeaker()
+  else if(onReview)beginReview(cardPlan(argumentsOf(call)))
   else finish()
  }
  function capture(id){
   if(!items.has(id)){
-   lastInput={question:current}
+   // Before playback begins, additional speech belongs to the interview.
+   // Preserve it for recovery and discard the now outdated proposal.
+   if(reviewing&&!reviewing.draining&&!reviewing.presented){
+    reviewing.pending=null
+    reviewing.plan=null
+    reviewing.next='plan'
+   }
+   lastInput={question:current,feedback:!!reviewing?.presented}
    items.set(id,lastInput)
+   if(lastInput.feedback){
+    showPlan(false)
+    reviewing.pending=null
+    reviewing.feedback.push(lastInput)
+    reviewing.next=reviewing.plan?'decide':'plan'
+   }
    // VAD can trigger a spoken reply before the transcript reaches us. Count
    // the prompt now, keeping fragments of the same answer under one question.
-   if(!atLimit){
+   if(!atLimit&&!reviewing){
     const prompts=[...turns]
     for(const item of items.values())prompts.push(item.question,'')
     atLimit=!interviewBudget(prompts).remaining
@@ -120,7 +262,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  function saveAnswers(interrupted=false){
   for(const entry of items.values()){
    if(entry.text===undefined&&!interrupted)break
-   if(entry.saved||!entry.text)continue
+   if(entry.saved||entry.feedback||!entry.text)continue
    const parts=answerTurns(entry.question,entry.text)
    if(history.length+parts.length>120||JSON.stringify([[...history,...parts],null]).length>24000){
     if(interrupted)continue
@@ -131,11 +273,20 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    onTurns([...history])
   }
  }
+ // Captions can precede playback. Until both arrive, any continuation still
+ // belongs to the prompt the sender actually heard.
+ function presentQuestion(text){
+  current=text
+  onQuestion(text)
+ }
  function receive(e){
   if(closed)return
   switch(e.type){
    case 'input_audio_buffer.speech_started':
     clearTimeout(reply)
+    if(caption?.id)interruptedReplies.add(caption.id)
+    caption=null
+    spoken=false
     if(responding&&responseId)interruptedReplies.add(responseId)
     micActive=true;capture(e.item_id)
     if(!ending)phase('listening',listening)
@@ -143,9 +294,10 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    case 'input_audio_buffer.speech_stopped':
    case 'input_audio_buffer.committed':
     micActive=false;capture(e.item_id)
-    if(!ending){
+    if(!ending&&(!reviewing||reviewing.next)){
      expectReply()
      phase('thinking',de?'Ich überlege…':'Thinking…')
+     advanceReview()
     }
     flush()
     break
@@ -153,46 +305,82 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     const item=capture(e.item_id)
     if(item.text!==undefined)return
     item.text=e.transcript?.trim()||''
+    // Keep corrections available to the text fallback even when the last
+    // transcript arrives during tab hide. Never put them into the interview.
+    if(item.feedback&&item.text)onReviewSpeech?.(reviewSpeech())
     const problem=saveAnswers()
     if(problem)return fail(problem)
-    if(item===lastInput&&item.pendingFinish)autoFinish()
+    if(item===lastInput&&item.pendingFinish)autoFinish(item.pendingFinish.call)
+    advanceReview()
     flush();break
    }
    case 'response.output_audio_transcript.done':
-    if(!ending&&!micActive&&!atLimit&&!interruptedReplies.has(e.response_id)&&e.transcript?.trim()){
-     current=e.transcript.trim().slice(0,600)
-     onQuestion(current)
+    if(!ending&&!micActive&&!atLimit&&!reviewing&&!interruptedReplies.has(e.response_id)&&e.transcript?.trim()){
+     const text=e.transcript.trim().slice(0,600)
+     const id=e.response_id??responseId
+     if(id?played.has(id):spoken)presentQuestion(text)
+     else caption={id,text}
     }
     break
-   case 'output_audio_buffer.started':
-    if(atLimit||micActive||interruptedReplies.has(e.response_id))break
+   case 'output_audio_buffer.started':{
+    const id=e.response_id??responseId
+    if(ending||micActive||interruptedReplies.has(id))break
+    if(reviewing){
+     const active=reviewing.pending
+     if(!active||active.id!==id||audio.muted)break
+     active.started=true
+     if(active.kind==='present')showPlan(true)
+    }else{
+     if(atLimit){skippedAudio=true;break}
+     if(id)played.add(id)
+     if(caption&&caption.id===id){presentQuestion(caption.text);caption=null}
+    }
     clearTimeout(reply)
     spoken=true
-    if(!ending)phase('speaking',de?'Ich spreche…':'Speaking…')
-    if(!ending&&connectedAt!==undefined){
+    phase('speaking',de?'Ich spreche…':'Speaking…')
+    if(connectedAt!==undefined){
      const ms=Math.round(performance.now()-connectedAt)
      connectedAt=undefined
      try{onStartup?.(ms)}catch{}
     }
     break
+   }
    case 'output_audio_buffer.cleared':
    case 'output_audio_buffer.stopped':
+    skippedAudio=false
+    if(reviewing){
+     const active=reviewing.pending
+     if(!active?.started||active.id!==e.response_id)break
+     reviewing.pending=null
+     reviewing.heard=active.kind==='present'&&active.done&&e.type==='output_audio_buffer.stopped'
+    }
     spoken=false
-    if(!ending&&!atLimit)phase('listening',listening)
+    if(!ending&&(!atLimit||reviewing))phase('listening',listening)
     break
-   case 'response.created':responding=true;responseId=e.response?.id;break
+   case 'response.created':
+    responding=true;responseId=e.response?.id
+    if(reviewing?.pending&&reviewing.pending.key===e.response?.metadata?.review)reviewing.pending.id=responseId
+    break
    case 'response.done':
     if(!e.response?.id||e.response.id===responseId)responding=false
     if(interruptedReplies.has(e.response?.id))break
     if(e.response?.status==='failed')return fail(sessionFailure(e.response.status_details?.error,ref))
     if(e.response?.status==='completed'&&!ending&&!micActive){
      const calls=e.response.output?.filter(o=>o.type==='function_call')||[]
+     if(reviewing)return reviewResult(e.response,calls)
      const wait=calls.find(o=>o.name==='wait_for_user')
+     const done=calls.find(o=>o.name==='finish_interview')
      if(wait){
       // Acknowledge the call without creating a response. VAD will wake the agent.
-      say({type:'conversation.item.create',item:{type:'function_call_output',call_id:wait.call_id,output:'Waiting silently.'}})
+      acknowledge(wait,'Waiting silently.')
       if(!closed)waitForSpeaker()
-     }else if(atLimit||calls.some(o=>o.name==='finish_interview'))autoFinish()
+     }else if(atLimit||done){
+      if(onReview&&done){
+       const plan=cardPlan(argumentsOf(done))
+       acknowledge(done,plan?JSON.stringify(plan):'Please propose a short story and design.')
+      }
+      autoFinish(done)
+     }
     }
     break
    case 'conversation.item.input_audio_transcription.failed':
@@ -253,7 +441,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     clearTimeout(disconnect);disconnect=null
     if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail(disconnected)
     if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail(disconnected),4000)
-    else flush()
+    else {flush();advanceReview()}
    }
    channel.onerror=channel.onclose=()=>fail(de?'Das Sprachgespräch ist beendet. Prüfe deine Antworten oder schreib weiter.':'The voice session ended. Review your answers or continue in writing.')
    channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail(de?'Die Sprachantwort konnte nicht geladen werden. Du kannst weiterschreiben.':'Couldn’t read a voice reply. You can continue in writing.')}}
@@ -265,7 +453,8 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
      text:JSON.stringify({priorQuestionsAndAnswers:turns,remainingQuestions:initial.remaining,photoCount:photos,currentQuestion:question,styleHint})}]}})
     ready=true
-    if(waiting||atLimit)phase('listening',waiting?takeTime:listening)
+    if(atLimit&&onReview&&!waiting)beginReview()
+    else if(waiting||atLimit)phase('listening',waiting?takeTime:listening)
     else{
      expectReply()
      say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
@@ -283,22 +472,33 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     de?'Das Sprachgespräch konnte nicht starten. Schreib weiter oder versuch es noch einmal.':'Couldn’t connect live voice. You can continue in writing or try again.')
   }
  }
- function interrupt(){
-  if(!spoken||closed||ending||channel.readyState!=='open')return
-  if(responding){
-   if(responseId)interruptedReplies.add(responseId)
+ function interrupt(includingSilent=false){
+  if((!spoken&&!includingSilent)||closed||ending||channel.readyState!=='open')return
+  if(responding||(includingSilent&&reviewing?.pending&&!reviewing.pending.done)){
+   if(responding&&responseId)interruptedReplies.add(responseId)
    say({type:'response.cancel'})
   }
-  say({type:'output_audio_buffer.clear'})
+  if(reviewing)reviewing.pending=null
+  if(spoken)say({type:'output_audio_buffer.clear'})
+  spoken=false
+  if(reviewing)phase('listening',listening)
  }
- // A tap updates context without interrupting the speaker or adding a
- // fabricated answer to the transcript. During setup the initial item carries it.
+ // A tap changes no answers. During review it invalidates the old plan and
+ // any pending approval, so the new look must be presented again.
  function setStyle(choice){
   if(closed||ending)return
   styleHint=choice??null
   if(ready)say({type:'conversation.item.create',item:{type:'message',role:'user',content:[
    {type:'input_text',text:JSON.stringify({styleHint})}
   ]}})
+  if(reviewing){
+   interrupt(true)
+   showPlan(false)
+   reviewing.heard=false
+   reviewing.pending=null
+   reviewing.next='plan'
+   advanceReview()
+  }
  }
- return {start,close,finish,interrupt,setStyle}
+ return {start,close,finish,review,interrupt,setStyle}
 }

@@ -30,6 +30,8 @@ test('only signed-in OpenAI drafts can negotiate audio, with limited sessions an
   assert.equal(session.audio.output.voice,'marin')
   assert.equal(session.audio.input.turn_detection.interrupt_response,true)
   assert.equal(session.tools[0].name,'finish_interview')
+  assert.deepEqual(session.tools[0].parameters.required,['story','design'])
+  assert.match(session.instructions,/spoken review/)
   assert.equal(session.tools[1].name,'wait_for_user')
   assert.equal(session.audio.input.turn_detection.eagerness,'low')
   assert.match(session.instructions,/Dear Memori/)
@@ -151,14 +153,14 @@ test('voice cutoff sleeps through setup and interview, then retries safely and t
  }
 })
 
-function setup(t,waiting=false,lang='en',turns=[]){
+function setup(t,waiting=false,lang='en',turns=[],review=false){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){
   const before=Object.getOwnPropertyDescriptor(target,name)
   Object.defineProperty(target,name,{value,configurable:true})
   t.after(()=>before?Object.defineProperty(target,name,before):delete target[name])
  }
- const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0,times:[],offers:0}
+ const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0,times:[],offers:0,reviews:[],feedback:[]}
  const ch={readyState:'open',send:x=>state.sent.push(JSON.parse(x)),close:()=>ch.onclose?.()}
  const track={stop:()=>state.stopped++}
  class Peer{
@@ -175,7 +177,9 @@ function setup(t,waiting=false,lang='en',turns=[]){
  const live=liveInterview({waiting,lang,draft:'id',turns,question:'Who?',photos:2,phase:phase=>state.phase=phase,onWait:()=>state.waiting=true,
   onStartup:ms=>state.times.push(ms),
   request:async(_,payload)=>{state.requests++;state.payload=payload;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
-  onFinish:()=>state.finished++,onError:(message,error)=>state.errors.push({message,error})})
+  onReview:review?plan=>state.reviews.push(plan):undefined,
+  onReviewSpeech:text=>state.feedback.push(text),
+  onFinish:plan=>{state.finished++;state.approved=plan},onError:(message,error)=>state.errors.push({message,error})})
  t.after(()=>live.close())
  return {state,live,emit:(type,extras)=>ch.onmessage({data:JSON.stringify({type,...extras})})}
 }
@@ -250,6 +254,7 @@ test('speaker can interrupt and final captions are paired with the right questio
  emit('input_audio_buffer.speech_started',{item_id:'a'})
  emit('input_audio_buffer.committed',{item_id:'a'})
  emit('response.output_audio_transcript.done',{transcript:'What style?'})
+ emit('output_audio_buffer.started')
  emit('input_audio_buffer.speech_started',{item_id:'b'})
  emit('input_audio_buffer.committed',{item_id:'b'})
  emit('conversation.item.input_audio_transcription.completed',{item_id:'b',transcript:'Blue.'})
@@ -323,6 +328,7 @@ test('interruption keeps later completed answers even with a missing transcript'
  const {live,state,emit}=setup(t);await live.start()
  emit('input_audio_buffer.committed',{item_id:'a'})
  emit('response.output_audio_transcript.done',{transcript:'What style?'})
+ emit('output_audio_buffer.started')
  emit('conversation.item.input_audio_transcription.completed',{item_id:'b',transcript:'Blue.'})
  emit('response.done',{response:{status:'failed',status_details:{error:{type:'insufficient_quota',message:'private details'}}}})
  emit('error',{error:{message:'private follow-up'}})
@@ -380,6 +386,281 @@ test('design taps update a live interview silently, including before connection 
 const prior=['For what?','A reunion.','What happened?','Missed a bus.','What tone?','Dry.','Cover?','The ticket.']
 const decision=(id,name)=>({response:{id,status:'completed',output:name?[{type:'function_call',name,call_id:id+'-call'}]:[]}})
 const transcript='conversation.item.input_audio_transcription.completed'
+
+test('a caption that beats playback stays hidden until that question actually starts',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit('response.created',{response:{id:'intro'}})
+ emit('response.output_audio_transcript.done',{response_id:'intro',transcript:'Who is the card for?'})
+ assert.equal(state.question,undefined)
+ emit('output_audio_buffer.started',{response_id:'intro'})
+ assert.equal(state.question,'Who is the card for?')
+})
+
+test('continuing before a captioned follow-up plays keeps both fragments under the last audible prompt',async t=>{
+ const {live,state,emit}=setup(t)
+ await live.start()
+ emit('output_audio_buffer.started',{response_id:'first'})
+ emit('response.output_audio_transcript.done',{response_id:'first',transcript:'Who is it for?'})
+ emit('output_audio_buffer.stopped',{response_id:'first'})
+ emit(transcript,{item_id:'a',transcript:'My sister.'})
+ emit('response.created',{response:{id:'next'}})
+ emit('response.output_audio_transcript.done',{response_id:'next',transcript:'What colours?'})
+ emit('response.done',decision('next'))
+ emit('input_audio_buffer.speech_started',{item_id:'b'})
+ emit('input_audio_buffer.committed',{item_id:'b'})
+ emit('output_audio_buffer.started',{response_id:'next'})
+ emit(transcript,{item_id:'b',transcript:'Her name is Bea.'})
+ assert.equal(state.question,'Who is it for?')
+ assert.deepEqual(state.turns,['Who is it for?','My sister.','Who is it for?','Her name is Bea.'])
+})
+
+const proposal={story:'I’ll tell Bea about the surprise picnic.',design:'I’ll use green lettering and a gingham cover.'}
+async function reviewSession(t,turns=[]){
+ const {live,state,emit}=setup(t,false,'en',turns,true)
+ await live.start()
+ const reply=(id,text)=>{
+  emit('input_audio_buffer.speech_started',{item_id:id})
+  emit('input_audio_buffer.committed',{item_id:id})
+  if(text!==undefined)emit(transcript,{item_id:id,transcript:text})
+ }
+ const latest=()=>state.sent.at(-1).response
+ const respond=(name,args,metadata=latest()?.metadata)=>{
+  const response={id:'reply-'+(metadata?.review||'initial'),metadata}
+  emit('response.created',{response})
+  emit('response.done',{response:{...response,status:'completed',output:[{type:'function_call',name,call_id:response.id,arguments:JSON.stringify(args)}]}})
+ }
+ const play=(complete=true)=>{
+  const {metadata,tool_choice}=latest()
+  assert.equal(tool_choice,'none')
+  assert.equal(state.audio.muted,false)
+  const id='play-'+metadata.review
+  emit('response.created',{response:{id,metadata}})
+  emit('response.output_audio_transcript.done',{response_id:id,transcript:'I have everything I need. Does that sound good?'})
+  emit('output_audio_buffer.started',{response_id:id})
+  emit('response.done',{response:{id,metadata,status:'completed',output:[]}})
+  if(complete)emit('output_audio_buffer.stopped',{response_id:id})
+  return id
+ }
+ return {live,state,emit,reply,respond,latest,play}
+}
+
+test('spoken review waits for saved answers, pauses, revises both sentences and accepts only the revised plan',async t=>{
+ const {state,emit,reply,respond,latest,play}=await reviewSession(t)
+ reply('a')
+ reply('b','The surprise picnic.')
+ respond('finish_interview',proposal)
+ assert.equal(state.turns,undefined)
+ assert.equal(state.sent.some(e=>e.response?.metadata?.review),false)
+ emit(transcript,{item_id:'a',transcript:'For Bea.'})
+ assert.deepEqual(state.turns,['Who?','For Bea.','Who?','The surprise picnic.'])
+ assert.equal(state.sent.find(e=>e.type==='session.update').session.audio.input.turn_detection.create_response,false)
+ assert.match(latest().instructions,/everything you need/)
+ assert.equal(state.reviews.length,0)
+ play()
+ assert.equal(state.question,undefined)
+ assert.deepEqual(state.reviews,[proposal])
+ t.mock.timers.tick(25000)
+ assert.equal(state.finished,0)
+ assert.equal(state.stopped,0)
+ reply('thinking','Give me a second.')
+ assert.equal(state.reviews.at(-1),null)
+ respond('review_plan',{decision:'wait'})
+ t.mock.timers.tick(25000)
+ assert.deepEqual(state.reviews.at(-1),proposal)
+ assert.equal(state.errors.length,0)
+ reply('update','Yes, but yellow instead of green.')
+ const revised={...proposal,design:'I’ll use yellow lettering and a gingham cover.'}
+ respond('review_plan',{decision:'revise',...revised})
+ assert.deepEqual(state.reviews.at(-1),revised)
+ assert.equal(state.feedback.at(-1),'Yes, but yellow instead of green.')
+ assert.equal(state.finished,0)
+ play()
+ assert.deepEqual(state.reviews.at(-1),revised)
+ reply('approve')
+ assert.equal(state.reviews.at(-1),null)
+ assert.equal(latest().tool_choice,'none')
+ emit(transcript,{item_id:'approve',transcript:'Ja, genau so!'})
+ assert.equal(latest().tools[0].name,'review_plan')
+ respond('review_plan',{decision:'approve',agreement:'Ja genau so'})
+ assert.deepEqual(state.approved,revised)
+ assert.equal(state.finished,1)
+ assert.equal(state.stopped,1)
+ assert.deepEqual(state.turns,['Who?','For Bea.','Who?','The surprise picnic.'])
+})
+
+test('manual End drains pending speech, then requests a proposal. Closing without approval returns no decision',async t=>{
+ const {state,live,emit,respond,latest,play}=await reviewSession(t)
+ emit('input_audio_buffer.speech_started',{item_id:'last'})
+ live.review();live.review()
+ t.mock.timers.tick(800)
+ emit(transcript,{item_id:'last',transcript:'For Bea.'})
+ assert.equal(state.sent.at(-1).type,'session.update')
+ emit('input_audio_buffer.committed',{item_id:'last'})
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ respond('finish_interview',proposal)
+ play()
+ assert.equal(state.phase,'listening')
+ assert.deepEqual(state.reviews,[proposal])
+ assert.equal(state.finished,0)
+ live.finish()
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.equal(state.approved,undefined)
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+})
+
+test('tab hide drains pending review speech in microphone order outside the original answers',async t=>{
+ const {state,live,emit,reply,respond,play}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ play()
+ assert.deepEqual(state.feedback,[])
+ reply('change')
+ reply('more','and put photo two first.')
+ live.finish()
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,0)
+ emit(transcript,{item_id:'change',transcript:'Use red lettering'})
+ assert.deepEqual(state.feedback,['and put photo two first.','Use red lettering and put photo two first.'])
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+ assert.equal(state.finished,1)
+ assert.equal(state.approved,undefined)
+})
+
+test('ending during a clarification lets the sender finish the review in writing',async t=>{
+ const {state,live,reply,respond,play}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ play()
+ reply('unclear','Not quite.')
+ respond('review_plan',{decision:'clarify'})
+ live.review()
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.equal(state.approved,undefined)
+ assert.deepEqual(state.feedback,['Not quite.'])
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+})
+
+test('review corrections containing markup cannot be shown or approved',async t=>{
+ const {state,reply,respond,play}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ play()
+ reply('change','Use red lettering.')
+ respond('review_plan',{decision:'revise',...proposal,design:'<b>Use red lettering.</b>'})
+ t.mock.timers.tick(500)
+ assert.deepEqual(state.reviews,[proposal,null])
+ assert.deepEqual(state.feedback,['Use red lettering.'])
+ assert.equal(state.finished,1)
+ assert.equal(state.approved,undefined)
+})
+
+test('the fifth answer can pause, then triggers audible review even if the automatic reply was a sixth question',async t=>{
+ const {state,emit,reply,respond,latest,play}=await reviewSession(t,prior)
+ reply('thinking')
+ emit('response.done',decision('attempt','finish_interview'))
+ emit(transcript,{item_id:'thinking',transcript:'…'})
+ t.mock.timers.tick(25000)
+ assert.equal(state.waiting,true)
+ reply('final')
+ assert.equal(state.audio.muted,true)
+ emit('response.done',decision('sixth'))
+ assert.equal(state.sent.some(e=>e.type==='session.update'),false)
+ emit(transcript,{item_id:'final',transcript:'For Bea.'})
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ respond('finish_interview',proposal)
+ play()
+ assert.deepEqual(state.reviews,[proposal])
+ assert.equal(state.question,undefined)
+ assert.equal(state.finished,0)
+ assert.equal(state.stopped,0)
+})
+
+test('talking over a plan before audio drains cannot authorize it, even after response.done',async t=>{
+ const {state,emit,reply,respond,play}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ const id=play(false)
+ reply('interrupt','Yes.')
+ emit('output_audio_buffer.stopped',{response_id:id})
+ respond('review_plan',{decision:'approve',agreement:'Yes.'})
+ assert.equal(state.finished,0)
+ assert.equal(state.reviews.at(-1),null)
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+})
+
+test('a stale approval cannot beat a correction, and quoting just the yes is insufficient',async t=>{
+ const {state,reply,respond,play,latest}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ play()
+ reply('ok','Yes.')
+ const old=latest().metadata
+ reply('change','Actually, use blue lettering.')
+ const fresh=latest().metadata
+ respond('review_plan',{decision:'approve',agreement:'Yes.'},old)
+ respond('review_plan',{decision:'approve',agreement:'Yes.'},fresh)
+ assert.equal(state.finished,0)
+ assert.equal(state.stopped,0)
+ assert.equal(state.reviews.at(-1),null)
+ assert.match(latest().instructions,/change/)
+})
+
+test('a malformed or unbounded plan can only fall back to unconfirmed review',async t=>{
+ const {state,reply,respond,latest}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',{})
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ respond('finish_interview',{...proposal,story:'A'.repeat(361)})
+ t.mock.timers.tick(500)
+ assert.equal(state.finished,1)
+ assert.equal(state.approved,undefined)
+ assert.deepEqual(state.reviews,[])
+})
+
+test('a style change invalidates pending acceptance and requires a fresh review without adding turns',async t=>{
+ const {state,live,emit,reply,respond,play,latest}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ play()
+ reply('ok','Yes.')
+ const old=latest().metadata
+ emit('response.created',{response:{id:'stale',metadata:old}})
+ live.setStyle({theme:'sea'})
+ const current=latest().metadata
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ assert.equal(state.sent.at(-2).type,'response.cancel')
+ respond('review_plan',{decision:'approve',agreement:'Yes.'},old)
+ assert.equal(state.finished,0)
+ assert.equal(state.reviews.at(-1),null)
+ const changed={...proposal,design:'Blue waves across the picnic blanket.'}
+ respond('finish_interview',changed,current)
+ play()
+ assert.deepEqual(state.reviews.at(-1),changed)
+ reply('again','Sounds great.')
+ respond('review_plan',{decision:'approve',agreement:'Sounds great.'})
+ assert.deepEqual(state.approved,changed)
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+})
+
+test('resuming a full interview proposes a plan immediately, unless the sender asked to wait',async t=>{
+ const full=[...prior,'Who?','Bea.']
+ const {state,latest,respond,play}=await reviewSession(t,full)
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ respond('finish_interview',proposal)
+ play()
+ assert.equal(state.finished,0)
+ assert.deepEqual(state.reviews,[proposal])
+})
+
+test('a paused full interview first leaves the floor with the sender',async t=>{
+ const {state,live}=setup(t,true,'en',[...prior,'Who?','Bea.'],true)
+ await live.start()
+ assert.equal(state.phase,'listening')
+ assert.deepEqual(state.sent.map(e=>e.type),['conversation.item.create'])
+})
 
 test('a fifth answer may pause and resume, while a sixth question is never shown or played',async t=>{
  const {live,state,emit}=setup(t,false,'en',prior)
@@ -463,6 +744,7 @@ test('a delayed finish or caption from an interrupted reply cannot consume a new
  assert.equal(state.question,undefined)
  emit('response.created',{response:{id:'new'}})
  emit('response.output_audio_transcript.done',{response_id:'new',transcript:'What should it look like?'})
+ emit('output_audio_buffer.started',{response_id:'new'})
  emit('response.done',decision('new'))
  emit(transcript,{item_id:'c',transcript:'A ticket stub.'})
  live.finish()
@@ -629,6 +911,8 @@ test('voice handoff preserves corrections, photos and the last design without tu
  await live.start()
  for(const [index,line] of conversation.entries()){
   emit('response.output_audio_transcript.done',{transcript:line.question})
+  emit('output_audio_buffer.started')
+  emit('output_audio_buffer.stopped')
   emit('input_audio_buffer.committed',{item_id:String(index)})
   live.setStyle(index===0?{theme:'sea'}:choice)
  }
@@ -651,3 +935,28 @@ test('voice handoff preserves corrections, photos and the last design without tu
  assert.deepEqual(writer.photos,[{number:1,widthOverHeight:1.5},{number:2,widthOverHeight:0.8}])
  assert.equal(writer.canAsk,false)
 })
+
+test('a late detail before the plan starts playing survives a disconnect',async t=>{
+ const {state,reply,respond,emit,latest}=await reviewSession(t)
+ reply('answer','For Bea.')
+ respond('finish_interview',proposal)
+ reply('correct','Sorry, I meant Ana.')
+ assert.equal(latest().tool_choice.name,'finish_interview')
+ emit('error',{error:{message:'offline'}})
+ assert.deepEqual(state.turns,['Who?','For Bea.','Who?','Sorry, I meant Ana.'])
+ assert.equal(state.approved,undefined)
+ assert.deepEqual(state.reviews,[])
+})
+
+for(const phrase of ['I don’t want this card.','Please end the interview.','Ja, bitte abbrechen.','I have nothing else to add.']){
+ test('a misclassified stop request never approves a plan: '+phrase,async t=>{
+  const {state,reply,respond,play}=await reviewSession(t)
+  reply('answer','For Bea.')
+  respond('finish_interview',proposal)
+  play()
+  reply('stop',phrase)
+  respond('review_plan',{decision:'approve',agreement:phrase})
+  assert.equal(state.finished,0)
+  assert.equal(state.approved,undefined)
+ })
+}

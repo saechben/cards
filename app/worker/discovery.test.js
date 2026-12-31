@@ -80,6 +80,31 @@ test('public HTML has localized titles, canonical URLs, alternates and valid JSO
  }
 })
 
+test('homepage and examples show the Google offer and subsequent price only while enabled',async()=>{
+ const {get,env}=await setup()
+ for(const enabled of [true,false]){
+  env.FIRST_CARD_FREE=enabled?'yes':'no'
+  for(const [en,de] of pages){
+   for(const path of [en,de]){
+    const html=await publicBody(await get(path),'text/html')
+    const pricing=html.match(/<p (?:id="shopPrice"|class="price")>(.*?)<\/p>/)?.[1]
+    const description=attribute(html,'meta',/name="description"/,'content')
+    const graph=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph']
+    const offers=graph.find(item=>item['@type']==='Service').offers
+    assert.equal(attribute(html,'meta',/property="og:description"/,'content'),description)
+    assert.equal(graph.find(item=>item['@type']==='WebPage').description,description)
+    assert.deepEqual(offers.map(item=>item.price),enabled?['1.99','0.00']:['1.99'])
+    assert.match(pricing,/CHF 1\.99/)
+    if(enabled){
+     const offer=path===en?/first card is free with a Google account.*Then CHF 1\.99 per card/:/erste Karte pro Google-Konto ist gratis.*Danach CHF 1\.99 pro Karte/
+     assert.match(pricing,offer)
+     assert.match(description,offer)
+    }else assert.doesNotMatch(html,/\bfree\b|gratis/i)
+   }
+  }
+ }
+})
+
 test('language preferences cannot override an explicit URL or leak into later responses',async()=>{
  const {get}=await setup()
  for(const [path,preference,lang] of [['/?lang=de','en','de'],['/?lang=en','de','en'],['/',null,'en']]){

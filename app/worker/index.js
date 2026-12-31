@@ -280,7 +280,7 @@ async function errorResponse(e,request,env,owner){
   if(e instanceof ProviderError||e.status===429){
    const code=e instanceof ProviderError?e.code:'local_limit'
    failure(request,e.logCode||code,e.timeoutSource)
-   const response=json({error:e.message,code,usage:await usageLimits(env,owner).catch(()=>undefined)},e.status)
+   const response=json({error:e.message,code,chatLimit:e.chatLimit||undefined,usage:await usageLimits(env,owner).catch(()=>undefined)},e.status)
    const retryAfter=e.resetAt?Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)):e.retryAfter
    if(retryAfter)response.headers.set('Retry-After',String(retryAfter))
    return response

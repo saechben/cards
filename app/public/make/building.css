@@ -13,7 +13,8 @@
 .cardBuilding .buildingLetter{transform:rotate(3deg)}
 .cardBuilding .buildingInk{stroke-dasharray:1}
 .cardBuilding h1{font-size:clamp(38px,10vw,76px)}
-.cardBuilding p{font-size:clamp(16px,1.4vw,19px);max-width:26em;margin:16px auto 0}
+.cardBuilding p{font-size:clamp(16px,1.4vw,19px);max-width:26em;margin:16px auto 0;text-wrap:balance}
+.cardBuilding dm-build-estimate{display:block;color:var(--inkblue);font-weight:700;margin-bottom:4px}
 @media(max-height:500px) and (min-width:500px){
  .cardBuilding{flex-direction:row;gap:4vw;padding:10px 0 18px}
  .cardBuilding .buildingPost{width:min(36%,52svh)}

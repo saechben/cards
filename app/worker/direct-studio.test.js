@@ -17,6 +17,7 @@ function reply(count=0){
   html:'<main><h1>Platform two</h1>'+images+'<details><summary>My ticket</summary><p>'+letter+'</p><p>Jo</p></details></main>',
   css:'main{background:#ffefd0;color:#452722}h1{font:italic 3rem Instrument}details[open] p{transform:rotate(-2deg)}'}
 }
+const patch=(field,before,after)=>({changes:[{field,before,after}],framing:[]})
 function harness(t,...replies){
  const requests=[],charges=[]
  t.mock.method(engine,'complete',async(env,rules,input,schema,limit,options)=>{
@@ -66,7 +67,7 @@ test('full HTML builds use high effort, edits use medium and keep the repair ins
   payloads.push(JSON.parse(body))
   const first=payloads.length===1
   now+=first?365000:50000
-  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(first?{}:reply())}]}]})
+  return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(first?{}:payloads.length===2?reply():patch('css','#ffefd0','#ffbb33'))}]}]})
  })
  const write=body=>designStudio(writer,prepareStudio(body),async()=>{})
  const card=await write(brief)
@@ -112,7 +113,7 @@ test('freehand layout order is independent from the fallback photo manifest',asy
 
 test('a direct edit carries over validated source, never the sender’s private surprise or stock page settings',async t=>{
  const revised={...reply(),css:'main{background:#ffffcc;color:#121212}'}
- const {write,requests}=harness(t,reply(),revised)
+ const {write,requests}=harness(t,reply(),patch('css',reply().css,revised.css))
  const current=await write()
  current.pages[1].egg='under the stamp'
  current.pages[1].surprise='private present'
@@ -157,7 +158,7 @@ test('one direct generation and three edits survive the API and demo checkout wi
  const photos=['data:image/jpeg;base64,QQ==','data:image/jpeg;base64,Qg==']
  const writeBody={...brief,draft,ratios:[1,1]}
  const record=reply(2)
- const {requests}=harness(t,record,record,record,record)
+ const {requests}=harness(t,record,patch('css','#ffefd0','#ffdeba'),patch('css','#ffdeba','#ffceaa'),patch('css','#ffceaa','#ffcc77'))
  const post=async(path,data)=>{
   const req=new Request('https://local.test/api/'+path,{method:'POST',
    headers:{'content-type':'application/json'},body:JSON.stringify(data)})
@@ -176,6 +177,108 @@ test('one direct generation and three edits survive the API and demo checkout wi
  assert.equal((await post('checkout',{id,expected:'demo',card})).status,200)
  const {token}=await post('order',{id})
  const saved=await post('open',{token})
- assert.deepEqual(saved.direct,{html:record.html,css:record.css})
+ assert.deepEqual(saved.direct,{html:record.html,css:record.css.replace('#ffefd0','#ffcc77')})
  assert.deepEqual(saved.photos,photos)
+})
+
+test('approved details accompany HTML creation and revisions without entering saved card metadata',async t=>{
+ const {write,requests}=harness(t,reply(),patch('css','#ffefd0','#ffff33'))
+ const approved={story:'Thank Nia for her patience.',design:'Start with a cherry-red ticket.'}
+ const current=await write({...brief,confirmedPlan:{...approved,privateNote:'omit this field'}})
+ const change='Use yellow for the ticket instead.'
+ const edited=await write({messages:[change],ratios:[],context:interview,current,confirmedPlan:approved})
+ for(const {input,rules} of requests){
+  assert.deepEqual(input.confirmedPlan,approved)
+  assert.match(rules,/later revisionRequest takes precedence/)
+ }
+ assert.equal(requests[1].input.revisionRequest,change)
+ assert.doesNotMatch(JSON.stringify([current,edited]),/confirmedPlan|patience|cherry-red|privateNote/)
+ for(const invalid of [{...approved,story:''},{...approved,design:'<p>Red</p>'}]){
+  assert.throws(()=>prepareStudio({...brief,confirmedPlan:invalid}),{status:422})
+ }
+})
+
+test('a precise title edit uses a short patch, keeps the artwork and changes the reading copy',async t=>{
+ const record=reply(1)
+ const art=Array.from({length:600},(_,i)=>'<path d="M'+i+' 0v30" stroke="#ffe0cc"/>').join('')
+ record.html=record.html.replace('<main>','<main><svg viewBox="0 0 600 30">'+art+'</svg>')
+ const delta={changes:['html','title'].map(field=>({field,before:record.title,after:'Cherry Express'})),framing:[]}
+ const {write,requests,charges}=harness(t,record,delta)
+ const current=await write({...brief,ratios:[1]})
+ const card=await write({messages:['Change the title to Cherry Express.'],current,ratios:[1],effort:'xhigh'})
+ assert.equal(requests[1].options.effort,'low')
+ assert.equal(requests[1].options.editMode,'patch')
+ assert.deepEqual(requests[1].schema.required,['changes','framing'])
+ assert.equal(card.pages[0].title,'Cherry Express')
+ assert.equal(card.direct.html,record.html.replace(record.title,'Cherry Express'))
+ assert.equal(card.direct.css,current.direct.css)
+ assert.equal(card.pages.at(-1).text,current.pages.at(-1).text)
+ assert.ok(JSON.stringify(delta).length<JSON.stringify(record).length/100)
+ assert.deepEqual(charges,['composition','composition'])
+})
+
+test('small creative edits and complex transitions can both keep the original document',async t=>{
+ const {write,requests}=harness(t,reply(),patch('html','My ticket','One way?'),patch('css','-2deg','-10deg'))
+ const current=await write()
+ const first=await write({messages:['Make the button funnier.'],current,ratios:[]})
+ const next=await write({messages:['Ändere den Übergang beim Öffnen.'],current:first,ratios:[]})
+ assert.deepEqual(requests.slice(1).map(r=>[r.options.effort,r.options.editMode]),[['medium','patch'],['high','patch']])
+ assert.equal(next.direct.html,first.direct.html)
+ assert.match(next.direct.css,/-10deg/)
+})
+
+test('a full redesign goes straight to the complete high-effort writer',async t=>{
+ const rebuilt={...reply(),css:'main{background:gold}details{color:navy}'}
+ const {write,requests}=harness(t,reply(),rebuilt)
+ const current=await write()
+ const edited=await write({current,ratios:[],messages:['Redesign the card as a concert programme.'],effort:'low'})
+ assert.equal(requests[1].options.editMode,'full')
+ assert.equal(requests[1].options.effort,'high')
+ assert.ok(requests[1].schema.required.includes('html'))
+ assert.equal(edited.usage.attempts,1)
+ assert.equal(edited.direct.css,rebuilt.css)
+})
+
+test('invalid edits repair from the original once and always validate the final card',async t=>{
+ const first=reply()
+ const replacement={...first,title:'Pear',html:first.html.replace('Platform two','Pear')}
+ const invalid=[
+  patch('html','not here','new'),
+  patch('html','My ticket','<script>no</script>'),
+  patch('html','My ticket',interview[1]),
+  patch('html','My ticket','<img src="photo:1" alt="extra">'),
+  patch('title',first.title,'Pear'),
+  patch('html',first.title,'Pear'),
+  patch('html',first.letter,'All aboard!'),
+  patch('html','<p>Jo</p>','<p>Ann</p>'),
+  patch('css',first.css,first.css+' '),
+  {changes:[],framing:[]}
+ ]
+ const {write,requests}=harness(t,first,...invalid.flatMap(p=>[p,replacement]))
+ const current=await write()
+ for(let i=0;i<invalid.length;i++){
+  const card=await write({messages:['Change the title to Pear.'],current,context:interview,ratios:[]})
+  const [attempt,repair]=requests.slice(-2)
+  assert.equal(card.usage.attempts,2)
+  assert.equal(attempt.options.effort,'low')
+  assert.equal(repair.options.effort,'high')
+  assert.equal(repair.options.editMode,'repair')
+  assert.deepEqual(repair.input.current.direct,current.direct)
+  assert.ok(!repair.input.correction.previous)
+  assert.equal(card.direct.html,replacement.html)
+ }
+ assert.equal(requests.length,1+2*invalid.length)
+})
+
+test('a crop-only edit needs image previews and a real change, with no third call',async t=>{
+ const crop={changes:[],framing:[{number:1,x:10,y:15,width:70,height:60}]}
+ const {write,requests}=harness(t,reply(1),crop,crop,reply(1))
+ const current=await write({...brief,ratios:[1]})
+ const request={current,messages:['Please crop the first photo.'],ratios:[1]}
+ const edited=await write({...request,previews:[photo]})
+ assert.equal(edited.frames[0].x,10)
+ assert.equal(edited.direct.html,current.direct.html)
+ await assert.rejects(write(request),{status:422})
+ assert.equal(requests.length,4)
+ assert.equal(current.frames[0],null)
 })

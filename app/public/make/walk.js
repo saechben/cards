@@ -1,11 +1,11 @@
-import {initAccount,accountControls,googleSignIn,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=24'
-import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=32'
-import {readReply,report,reportStartup} from './recovery.js?v=4'
+import {initAccount,accountControls,googleSignIn,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=25'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=33'
+import {readReply,report,reportStartup} from './recovery.js?v=5'
 import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=20'
-import {building} from './building.js?v=2'
+import {liveInterview} from './realtime.js?v=21'
+import {building} from './building.js?v=3'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=24'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
@@ -16,6 +16,7 @@ import {validateDirect} from './direct.js'
 import {validStampPhoto} from './shared.js?v=5'
 import {activeLink,sharePanel,share} from './sharing.js?v=6'
 import {feedbackPanel,sendFeedback} from './feedback.js?v=2'
+import {planFrom,planLength} from './plan.js'
 ;(()=>{
 const t=(english,german)=>de?german:english
 const language=de?'de':'en'
@@ -400,12 +401,12 @@ function interviewEntry(){
    btn('reconnect',t('Check connection','Verbindung prüfen')+arrow)+
    (data.photos.length||data.turns.length?btn('layout',t('Preview layout only','Nur das Layout ansehen'),'quiet'):'')+btn('step:photos',t('Back to photos','Zurück zu den Fotos'),'link')+'</section>'
  }
- const usage=accountUsage(),left=usage?.voice.remaining
+ const usage=accountUsage()
  if(usage?.cards.remaining===0)return '<section class="chatDesk welcome">'+
   intro(t('Your <em>next card.</em>','Deine <em>nächste Karte.</em>'))+limitNotice()+
   '<div class="limitActions">'+btn('step:photos',t('Back to photos and saved cards','Zu Fotos und gespeicherten Karten'))+
   btn('reconnect',t('Check availability','Verfügbarkeit prüfen'),'quiet')+'</div></section>'
- const talk=usage?(de?'Heute noch '+left+' Gespräch'+(left===1?'':'e'):left+' session'+(left===1?'':'s')+' left today'):t('Live conversation','Live-Gespräch')
+ const talk=t('Live conversation','Live-Gespräch')
  const mode=(key,icon,title,sub)=>'<button data-act="choose:'+key+'" class="method" '+(key==='talk'&&!voiceAvailable()?'disabled ':'')+'aria-pressed="'+(data.channel===key)+'"><span class="methodIcon">'+icon+'</span><span><b>'+title+'</b><small>'+sub+'</small></span><i></i></button>'
  return '<section class="chatDesk welcome">'+
  (data.photos.length?'<button class="miniRoll" data-act="step:photos" aria-label="'+t('Review photos','Fotos ansehen')+'">'+data.photos.slice(0,5).map(v=>'<img src="'+v+'" alt="">').join('')+(data.photos.length>5?'<span>+'+(data.photos.length-5)+'</span>':'')+'</button>':'')+
@@ -429,17 +430,37 @@ function showBuilding(){
  creating=true
  document.title=t('Making your card · Dear Memori','Deine Karte entsteht · Dear Memori')
  host.removeAttribute('aria-busy')
- host.innerHTML=header('chat',true)+'<main class="workshop">'+building(!!data.pendingJob,data.pendingJob?.edit)+'</main>'
+ host.innerHTML=header('chat',true)+'<main class="workshop">'+building(!!data.pendingJob,data.pendingJob?.edit,data.pendingJob?.startedAt)+'</main>'
  scrollTo(0,0)
+}
+function discardPlan(draft){
+ delete draft.plan;delete draft.editingPlan;delete draft.planNote;delete draft.localReview
+}
+function planCheck(spoken=false){
+ const editing=data.editingPlan
+ const field=(key,label)=>'<label><span>'+label+'</span>'+
+  (editing?'<textarea rows="3" maxlength="'+planLength+'" data-plan="'+key+'">'+h(data.plan[key])+'</textarea>':
+   '<span class="planLine">'+h(data.plan[key])+'</span>')+'</label>'
+ return '<section class="planCheck" aria-labelledby="planTitle">'+
+  '<h1 id="planTitle" tabindex="-1">'+(editing?t('What should I <em>change?</em>','Was soll ich <em>ändern?</em>'):t('Does this <em>feel right?</em>','Passt das <em>für dich?</em>'))+'</h1>'+
+  (data.localReview?'<details class="planAnswers" open><summary>'+t('Chat limit reached. Check your answers before creating.','Chatlimit erreicht. Prüfe deine Antworten vor dem Erstellen.')+'</summary>'+
+    data.turns.filter((_,i)=>i%2).concat(data.prompt.trim()).filter(Boolean).map(line=>'<p>'+h(line)+'</p>').join('')+'</details>':'')+
+  (data.planNote&&!spoken?'<p class="planNote">'+t('I heard “','Ich habe „')+h(data.planNote)+t('” before we stopped. Check the details below and edit them if needed.','“ gehört. Prüfe die Angaben unten und ändere sie bei Bedarf.')+'</p>':'')+
+  '<div class="planSheet">'+field('story',t('Story','Geschichte'))+field('design',t('Design','Gestaltung'))+'</div>'+
+  (spoken?'<p>'+t('After I finish, say yes or tell me what to change.','Wenn ich fertig bin, sag Ja oder erzähl mir, was ich ändern soll.')+'</p>':'')+
+  '<div class="planActions">'+btn('approvePlan',t('Create my card','Karte gestalten')+arrow,'pill',!planFrom(data.plan))+
+   (editing?btn('cancelPlanEdits',t('Cancel edits','Änderungen verwerfen'),'quiet'):btn('editPlan',t('Edit details','Details ändern'),'quiet'))+
+  '</div></section>'
 }
 function conversation(){
  if(!interviewActive)return interviewEntry()
+ if(data.plan)return planCheck()
  const examples=designTray(data.template,trayOpen??(data.showDesigns===true&&!data.waiting))
  if(data.channel==='talk')return '<section class="voiceRoom" data-phase="idle">'+
  '<button class="aura" aria-label="'+t('Speak','Sprechen')+'" data-act="orb"><span class="halo"><span class="planet"><i></i><i></i><i></i></span></span></button>'+
- '<div id="phase" role="status">'+t('Tap to speak','Zum Sprechen tippen')+'</div><h1>'+h(ask())+'</h1>'+
+ '<div id="phase" role="status">'+t('Tap to speak','Zum Sprechen tippen')+'</div><div id="voicePlan"></div><div class="voiceDialogue"><h1>'+h(data.question)+'</h1>'+
  '<p id="heard">'+h(data.prompt)+'</p>'+examples+
- '<div id="voiceHint">'+t('You can interrupt or say “that’s all” to finish.','Du kannst mich unterbrechen oder mit „Das war’s“ aufhören.')+'</div>'+interviewBar(true)+'</section>'
+ '<div id="voiceHint">'+t('You can interrupt or say “that’s all” to finish.','Du kannst mich unterbrechen oder mit „Das war’s“ aufhören.')+'</div>'+interviewBar(true)+'</div></section>'
  const bubble=(s,i)=>'<div class="bubble '+(i%2?'reply':'question')+'">'+(i%2?'':'<svg aria-hidden="true"><use href="#heart"/></svg>')+'<span>'+h(s)+'</span></div>'
  return '<section class="thread"><div class="dialogue" role="log" aria-label="'+t('Your interview','Dein Interview')+'">'+[...data.turns,...(data.waiting?[]:[ask()])].map((line,i,lines)=>i>0&&i%2===0&&line===lines[i-2]?'':bubble(line,i)).join('')+'</div>'+
  examples+'<div class="messageLine"><textarea rows="1" maxlength="2200" data-field="prompt" aria-label="'+t('Your reply','Deine Antwort')+'" placeholder="'+(data.waiting?t('Take your time…','Lass dir Zeit …'):t('Write a reply…','Schreib eine Antwort …'))+'">'+h(data.prompt)+'</textarea>'+
@@ -457,8 +478,8 @@ function layoutCard(){
 function layoutPreview(){
  if(!data.turns.length)return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+intro(t('Layout <em>only.</em>','Nur das <em>Layout.</em>'),t('Explore your photos and page turns. Connect the API to start the interview.','Blättere durch deine Fotos. Verbinde die API, um das Interview zu starten.'))+btn('backToChat',t('Back to interview','Zurück zum Interview'))+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
  return '<div class="proof previewDesk"><div class="desk"><div id="mock"></div></div><section class="review">'+
- intro(t('Your <em>layout.</em>','Dein <em>Layout.</em>'),config.ai?t('Your interview is saved. We’ll use your stories to write the card.','Dein Interview ist gespeichert. Wir schreiben die Karte mit deinen Geschichten.'):t('Your interview is saved. You can explore the photos and page turns while you’re offline.','Dein Interview ist gespeichert. Du kannst auch offline durch die Fotos blättern.'))+
- (config.ai?btn('compose',t('Write my card','Karte schreiben')+arrow)+'<small>'+t('All three edits stay available.','Du kannst die Karte danach noch dreimal ändern.')+'</small>':
+ intro(t('Your <em>layout.</em>','Dein <em>Layout.</em>'),config.ai?t('Your interview is saved. Check the story and design before we make your card.','Dein Interview ist gespeichert. Prüfe die Geschichte und die Gestaltung, bevor wir deine Karte erstellen.'):t('Your interview is saved. You can explore the photos and page turns while you’re offline.','Dein Interview ist gespeichert. Du kannst auch offline durch die Fotos blättern.'))+
+ (config.ai?btn('reviewLayout',t('Review my plan','Plan prüfen')+arrow)+'<small>'+t('All three edits stay available.','Du kannst die Karte danach noch dreimal ändern.')+'</small>':
  btn('reconnect',t('Check connection','Verbindung prüfen')+arrow)+'<small>'+t('Your answers stay on this device.','Deine Antworten bleiben auf diesem Gerät.')+'</small>')+
  btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
@@ -582,6 +603,7 @@ async function importBatch(files){
    reasons.add(t('Some photos were too large. Try smaller files.','Einige Fotos waren zu groß. Versuche es mit kleineren Dateien.'));continue
   }
   size+=image.src.length
+  discardPlan(draft)
   draft.ratios[draft.photos.length]=image.ratio
   draft.photos.push(image.src);changed()
  }
@@ -762,12 +784,12 @@ async function route(){
   if(!flow().includes(step))step='photos'
   if(data.pages.length&&valid())step='preview'
   else if(step==='preview')step='chat'
-  const resumeChat=data.step==='chat'&&(data.turns.length||data.prompt||data.question)
+  const resumeChat=data.step==='chat'&&(data.turns.length||data.prompt||data.question||data.plan)
   data.step=step
   if(step==='chat'&&(reviewDraft===data.id||resumeChat)){
    reviewDraft=undefined
    const usage=accountUsage()
-   if(!voiceAvailable()||data.prompt.trim())data.channel='write'
+   if(data.plan||!voiceAvailable()||data.prompt.trim())data.channel='write'
    interviewActive=config.ai&&usage?.cards.remaining!==0
   }
   draw()
@@ -836,7 +858,33 @@ function canSwitchToVoice(){
 function startLive(){
  if(!canSwitchToVoice())return
  note('')
+ // Never show a guessed opening or a previous question while connecting.
+ $('.voiceRoom h1').textContent=''
  live=liveInterview({draft:data.id,lang:language,styleHint:data.template,onStartup:ms=>{if(config.public&&config.account)reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
+  onReview:value=>{
+   const plan=planFrom(value)
+   if(plan){
+    data.plan=plan
+    data.waiting=false
+    delete data.planNote
+   }else{
+    // Hide the buttons during a correction, but keep the last complete
+    // summary for a disconnect, tab switch or interrupted transcription.
+    $('.voiceDialogue h1').textContent=''
+    $('#heard').textContent=''
+    if($('#designTray'))$('#designTray').hidden=true
+    $('#voiceHint').textContent=t('Tell me what to change, or switch to text.','Sag mir, was ich ändern soll, oder wechsle zum Schreiben.')
+   }
+   $('#voicePlan').innerHTML=plan?planCheck(true):''
+   $('.voiceDialogue').hidden=!!plan
+   save()
+  },
+  onReviewSpeech:text=>{
+   if(!data.plan)return
+   data.planNote=text.slice(0,2200)
+   $('#heard').textContent=data.planNote
+   save()
+  },
   onWait:()=>{data.waiting=true;save()},
   onQuestion:q=>{
    if(trayOpen===undefined&&data.turns.length&&$('#designTray'))$('#designTray').open=true
@@ -846,17 +894,22 @@ function startLive(){
    if(trayOpen===undefined&&data.question&&$('#designTray'))$('#designTray').open=true
    data.turns=turns;data.prompt='';$('#heard').textContent=turns.at(-1);save()
   },
-  onFinish:()=>{
+  onFinish:accepted=>{
    const next=afterVoice
    live=null;afterVoice=undefined
    if(next?.exit)return saveAndLeave(next.exit)
+   if(next==='photos')return move('photos')
+   if(next==='write'){data.channel='write';save();draw(false);startQuestion();return}
+   if(planFrom(accepted)&&!next){
+    data.plan=planFrom(accepted)
+    return locked(approvePlan)
+   }
+   if(data.plan){data.channel='write';save();draw(false);return}
    if(next==='pause'){
     if(voiceAvailable())return phase('idle',t('Paused · Tap to speak','Pausiert · Zum Sprechen tippen'))
     data.channel='write';save();draw(false)
     return note(t('No voice sessions left today. Continue in writing.','Für heute sind alle Sprachinterviews aufgebraucht. Schreib einfach weiter.'))
    }
-   if(next==='photos')return move('photos')
-   if(next==='write'){data.channel='write';save();draw(false);startQuestion();return}
    locked(endInterview)
   },
   onError:(message,error)=>{
@@ -873,10 +926,22 @@ function startQuestion(){
  if(!document.hidden&&config.realtime)return startLive()
 }
 function endInterview(){
- if(live){afterVoice='finish';live.finish();return}
+ if(live)return live.review()
  stopVoice()
- if(data.turns.length||data.prompt.trim())return send(true)
+ if(data.turns.length||data.prompt.trim()){
+  data.channel='write'
+  if(!$('.dialogue'))draw(false)
+  return send({reviewNow:true})
+ }
  interviewActive=false;draw()
+}
+function approvePlan(){
+ if(!planFrom(data.plan)||!interviewActive||data.step!=='chat')return
+ stopVoice()
+ data.channel='write'
+ data.plan=planFrom(data.plan)
+ delete data.editingPlan;delete data.planNote;delete data.localReview
+ return send({finish:true})
 }
 function addLine(text,cls){
  const row=document.createElement('div')
@@ -939,13 +1004,13 @@ function reconnectPage(error){
   t('Reconnect to check on your card without starting over.','Verbinde dich erneut, um nach deiner Karte zu sehen.'))+action+reference(error||{}))
 }
 async function jobFailed(error,job){
- error.retry=job.compose?'compose':job.edit?'send':'finish'
+ error.retry=job.compose?'reviewLayout':job.edit?'send':data.plan?'approvePlan':'finish'
  if(error.disconnected||error.status===401)return
  // An expired first result still occupies its server creation slot. Keep
  // this browser draft and its photos in place. Only a deliberate retry
  // may use the replacement ID. Edits always belong to the existing card.
  if(error.status===410&&error.code==='job_expired'){
-  if(!job.edit&&!data.pages.length)data.writerDraft=newId()
+  if(!job.edit&&(!data.pages.length||data.layoutOnly))data.writerDraft=newId()
   error.message=job.edit?
    t('The result expired. Trying again uses another edit.','Das Ergebnis ist abgelaufen. Ein erneuter Versuch verbraucht eine weitere Änderung.'):
    t('The result expired. Trying again uses another card from today’s allowance.','Das Ergebnis ist abgelaufen. Ein erneuter Versuch zählt als weitere Karte für heute.')
@@ -964,18 +1029,18 @@ async function resumeBuild(){
  catch(error){await jobFailed(error,job);throw error}
  await applyCard(result,turns,job.edit,draft)
 }
-async function send(finish=false,compose=false){
+async function send(options){
  if(data.pendingJob)return route()
  // A route change may hide the editor while the Worker is still writing.
  // Finish saving this draft before another editor can replace it.
- const task=sendDraft(finish,compose)
+ const task=sendDraft(options)
  writing=task
  try{return await task}finally{if(writing===task){writing=null;creating=false}}
 }
-async function sendDraft(finish,compose){
- const edit=data.step==='preview'&&!compose
- const message=compose?'':(edit?data.change:data.prompt).trim()
- if(recording||(!message&&(edit||!finish||!data.turns.length)))return
+async function sendDraft({finish=false,reviewNow=false}={}){
+ const edit=data.step==='preview'
+ const message=(edit?data.change:data.prompt).trim()
+ if(recording||(!message&&(edit||(!finish&&!reviewNow)||!data.turns.length)))return
  if(message.length>2200)return note(t('Please shorten your answer before sending.','Kürze deine Antwort vor dem Senden.'))
  const seq=epoch,draft=data.id
  const focus=Number($('#mock .keepsake')?.dataset.page||1)
@@ -984,6 +1049,7 @@ async function sendDraft(finish,compose){
   return note(edit?t('Try a shorter edit. Your card is saved.','Versuche eine kürzere Änderung. Deine Karte ist gespeichert.'):
    t('Your interview is full. Shorten this reply or clear it and finish.','Das Interview ist voll. Kürze die Antwort oder lösche sie und beende das Interview.'))
  const payload={draft:data.writerDraft||draft,format:!edit||data.direct?'html-v1':undefined,language,template:edit?undefined:data.template,messages:edit?[message]:turns,interview:!edit,finish,ratios:data.photos.map((_,i)=>data.ratios[i]||1)}
+ if((finish||edit)&&planFrom(data.plan))payload.confirmedPlan=planFrom(data.plan)
  if(edit){
   const c=pageCard()
   payload.current={direct:c.direct,design:c.design,artwork:c.artwork,scene:c.scene,choreography:c.choreography,letterArt:data.letterArt,name:c.name,sign:c.sign,language:c.language,theme:c.theme,lettering:c.lettering,motion:c.motion,
@@ -992,7 +1058,7 @@ async function sendDraft(finish,compose){
   payload.context=data.turns
  }
  const saving=save()
- const field=$(compose?'[data-act=compose]':'[data-act=send]')
+ const field=$('[data-act=send]')
  if(field)field.disabled=true
  if(finish&&!edit)showBuilding()
  else if(edit){
@@ -1001,11 +1067,11 @@ async function sendDraft(finish,compose){
   pending=true
   for(const button of document.querySelectorAll('#designTray button'))button.disabled=true
   if($('.switchMode'))$('.switchMode').disabled=true
-  $('.endInterview').disabled=finish
+  $('.endInterview').disabled=reviewNow
   if($('.dialogue')){
    const editor=$('.messageLine textarea');editor.value='';editor.readOnly=true
    if(message)addLine(message,'reply')
-   addLine(t('Thinking…','Ich überlege …'),'question working')
+   addLine(reviewNow?t('Putting your story and design together…','Ich fasse deine Idee zusammen …'):t('Thinking…','Ich überlege …'),'question working')
   }else{
    if(message)$('#heard').textContent=message
    phase('thinking',t('Thinking…','Ich überlege …'))
@@ -1022,19 +1088,27 @@ async function sendDraft(finish,compose){
   }
   const framePhotos=config.writer?.name==='OpenAI'&&data.photos.length>0
   if(!edit&&!finish){
-   // A separate decision lets the UI show real generation progress even
-   // when there are no photos. It does not add a model call.
-   result=await request('studio',{...payload,deferPhotos:true})
+   // The last interview reply contains a proposed plan, never authorization
+   // to start a writing job. Keep photos local until the sender agrees.
+   result=await request('studio',{...payload,deferPhotos:true,review:reviewNow?'now':'auto'})
    if(result.readyToWrite){
-    finish=true;payload.finish=true
-    if(seq===epoch)showBuilding()
+    const plan=planFrom(result.plan)
+    if(!plan)throw Object.assign(Error(t('I couldn’t summarize that. Please try again.','Ich konnte das nicht zusammenfassen. Versuch es noch einmal.')),{status:502})
+    if(data.id!==draft)return
+    data.plan=plan;data.waiting=false;data.channel='write'
+    await save()
+    if(seq===epoch){
+     draw()
+     $('#planTitle')?.focus({preventScroll:true})
+    }
+    return
    }
   }
-  if(!result||result.readyToWrite){
+  if(!result){
    if(framePhotos)payload.previews=await photoPreviews()
    if(data.id!==draft)return
    if(config.resumable){
-    const job={id:newId(),edit,compose,question:!edit&&message?turns.at(-2):''}
+    const job={id:newId(),startedAt:Date.now(),edit,question:!edit&&message?turns.at(-2):''}
     data.pendingJob=job
     // Persist the job ID and the final reply together before any paid call.
     // Never duplicate thumbnail data, the full card or the conversation.
@@ -1053,8 +1127,21 @@ async function sendDraft(finish,compose){
    }else result=await request('studio',payload)
   }
  }catch(error){
+  if(!edit&&!finish&&error.chatLimit&&data.id===draft){
+   // A per-draft conversation limit can never reset. Confirm the original
+   // answers locally instead of spending more calls trying to summarize them.
+   data.localReview=true
+   data.plan={
+    story:t('Use my answers above to tell the story.','Erzähle die Geschichte anhand meiner Antworten oben.'),
+    design:t('Follow my design wishes and choose the remaining details.','Beachte meine Gestaltungswünsche und wähle die restlichen Details.')
+   }
+   data.waiting=false;data.channel='write'
+   await save()
+   if(seq===epoch)draw()
+   return
+  }
   error.stage=edit?'edit':finish?'generate':'chat'
-  error.retry=compose?'compose':finish?'finish':'send'
+  error.retry=finish?'approvePlan':reviewNow?'finish':'send'
   if(data.pendingJob){
    await jobFailed(error,data.pendingJob)
    if(data.pendingJob){
@@ -1079,7 +1166,7 @@ async function sendDraft(finish,compose){
  if(result.waiting){
   data.turns=turns;data.waiting=true;data.prompt='';save()
   if(seq!==epoch)return
-  if(ending){ending=false;return sendDraft(true,false)}
+  if(ending){ending=false;return sendDraft({reviewNow:true})}
   draw(false)
   startQuestion()
   return
@@ -1089,7 +1176,7 @@ async function sendDraft(finish,compose){
   data.showDesigns=result.showDesigns===true
   data.turns=turns;data.question=result.question;data.prompt='';save()
   if(seq!==epoch)return
-  if(ending){ending=false;return sendDraft(true,false)}
+  if(ending){ending=false;return sendDraft({reviewNow:true})}
   draw(false);startQuestion();return
  }
  await applyCard(result,turns,edit,draft)
@@ -1160,6 +1247,7 @@ async function act(action){
   return
  }
  if(a==='template'&&data.step==='photos'){
+  discardPlan(data)
   data.template=templateAt(k)
   save()
   const picker=$('#templates')
@@ -1214,7 +1302,17 @@ async function act(action){
   data.crops[i]=null;data.frames[i]=null;data.order='';save()
   draw(false,data.pages.findIndex(p=>p.pics.includes(i)));return
  }
- if(a==='compose'&&data.layoutOnly&&config.ai)return send(true,true)
+ if(a==='reviewLayout'&&data.layoutOnly&&config.ai){
+  // The offline pages are placeholders. Restore the interview, including
+  // any unsent last answer, before asking for the sender's approval.
+  data.pages=[];data.name='';data.layoutOnly=false
+  data.step='chat';data.channel='write'
+  interviewActive=accountUsage()?.cards.remaining!==0
+  history.replaceState(null,'','#create/chat')
+  draw()
+  if(!interviewActive||data.plan)return save()
+  return endInterview()
+ }
  if(a==='talk')return talk()
  if(recording&&data.step==='preview')return
  if(a==='choose'&&(k==='write'||k==='talk'&&canSwitchToVoice())){
@@ -1231,6 +1329,20 @@ async function act(action){
   data.channel=data.channel==='talk'?'write':'talk';save();draw(false);startQuestion();return
  }
  if(a==='finish')return endInterview()
+ if(a==='approvePlan')return approvePlan()
+ if(a==='editPlan'&&data.plan){
+  stopVoice()
+  data.channel='write'
+  data.editingPlan={...data.plan}
+  save();draw(false)
+  $('[data-plan=story]')?.focus()
+  return
+ }
+ if(a==='cancelPlanEdits'&&data.editingPlan){
+  data.plan=data.editingPlan;delete data.editingPlan
+  save();draw(false)
+  return
+ }
  if(a==='orb'&&config.realtime)return live?live.interrupt():startLive()
  if(a==='send')return send()
 
@@ -1285,6 +1397,7 @@ async function act(action){
  }
  if(a==='files')return $('#mkFiles').click()
  if(a==='removePhoto'){
+  discardPlan(data)
   data.photos.splice(i,1);data.ratios.splice(i,1)
   data.order=''
   draw(false)
@@ -1340,7 +1453,9 @@ host.addEventListener('click',async e=>{
  }
  const b=e.target.closest('button[data-act]')
  if(b?.dataset.act==='finish'&&busy&&pending&&!b.disabled){
-  ending=true;showBuilding();return
+  ending=true;b.disabled=true
+  b.textContent=t('Summarizing…','Ich fasse zusammen …')
+  return
  }
  if(b&&!b.disabled)locked(()=>act(b.dataset.act))
 })
@@ -1367,6 +1482,13 @@ host.addEventListener('submit',async e=>{
 })
 host.addEventListener('input',e=>{
  if(e.target.form?.matches('.cardFeedback'))delete e.target.form.dataset.retryId
+ const key=e.target.dataset.plan
+ if(data.editingPlan&&['story','design'].includes(key)){
+  data.plan[key]=e.target.value
+  $('[data-act=approvePlan]').disabled=!planFrom(data.plan)
+  clearTimeout(saveTimer);saveTimer=setTimeout(save,250)
+  return
+ }
  const field=e.target.dataset.field
  if(!['change','prompt','secret','gift'].includes(field))return
  if($('#mkStatus [data-act]'))note('')
