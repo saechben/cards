@@ -90,6 +90,15 @@ test('an authenticated, bodyless, allowlisted browser report is logged once unde
  verify(limited,'/api/diagnostic','throttled')
 })
 
+test('voice failures accept only known categories without diagnostic text',async t=>{
+ const {post,signIn,verify}=await setup(t)
+ const {cookie}=await signIn()
+ for(const event of ['voice_transport','voice_review_timeout','voice_transcript','voice_provider']){
+  verify(await post('/api/diagnostic',{cookie,'X-Dearly-Issue':event}),'/api/diagnostic','browser_error',event)
+ }
+ verify(await post('/api/diagnostic',{cookie,'X-Dearly-Issue':'voice_private_details'}),'/api/diagnostic','request_rejected')
+})
+
 test('untrusted issue labels, request bodies and unauthenticated reports cannot insert browser events',async t=>{
  const {post,signIn,limits,verify}=await setup(t)
  const {cookie}=await signIn()

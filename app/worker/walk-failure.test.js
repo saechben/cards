@@ -91,7 +91,11 @@ async function workshop(t,initial={},other,store={},boot={}){
   if((path==='/api/config'||path==='/api/config?stripe=test')&&boot.config)return boot.config(path)
   if(path==='/api/config')return Response.json({public:true,service:'walkthrough',ai:true,writer:{name:'OpenAI'},
    account:{scope:'guest:test',name:'Guest',email:''},speech:'hosted',realtime:true,...store})
-  if(path==='/api/diagnostic')return new Response(null,{status:204})
+  if(path==='/api/diagnostic'){
+   state.diagnostics??=[]
+   state.diagnostics.push(options)
+   return new Response(null,{status:204})
+  }
   if(path==='/api/studio'&&JSON.parse(options.body).review==='now'){
    const body=JSON.parse(options.body)
    assert.ok(!body.job&&!body.finish&&!body.previews&&body.deferPhotos)
@@ -138,7 +142,8 @@ async function workshop(t,initial={},other,store={},boot={}){
   if(location.hash==='#story')return navigate('#story')
   await settle()
  }
- return {id,records,state,host,doc,select,click,type,navigate,exit,saved:()=>records.get('card:'+id)}
+ const online=()=>Promise.all((listeners.get('online')||[]).map(fn=>fn()))
+ return {id,records,state,host,doc,select,click,type,navigate,exit,online,saved:()=>records.get('card:'+id)}
 }
 
 test('startup shows progress and waits for an explicit retry after a single config timeout',async t=>{
@@ -387,6 +392,25 @@ function installVoice(t,state){
  return {emit,permissions:()=>permissions}
 }
 
+test('interrupted voice offers review of captured answers without approving a generation or logging speech',async t=>{
+ const {host,state,select,saved,click}=await workshop(t,{channel:'talk'})
+ const {emit}=installVoice(t,state)
+ await click('begin')
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'For Mia on the ferry.'})
+ emit('conversation.item.input_audio_transcription.failed',{item_id:'missing',error:{message:'private detail'}})
+ await settle()
+ assert.equal(saved().channel,'write')
+ assert.equal(saved().turns.at(-1),'For Mia on the ferry.')
+ assert.match(select('#mkStatus').innerHTML,/data-act="finish".*Review story and design/)
+ assert.deepEqual(state.diagnostics.map(o=>o.headers['X-Dearly-Issue']),['voice_transcript'])
+ assert.doesNotMatch(JSON.stringify(state.diagnostics),/private detail|Mia|ferry/)
+ assert.equal(state.reviews,undefined)
+ await click('finish')
+ assert.equal(state.reviews[0].messages.at(-1),'For Mia on the ferry.')
+ assert.match(host.innerHTML,/Does this <em>feel right/)
+ assert.deepEqual(state.requests,['/api/realtime'])
+})
+
 test('a photo detour waits for the last voice transcript, then requires a tap to reconnect',async t=>{
  const {host,click,navigate,state,select,saved}=await workshop(t,{channel:'talk',photos:[original],ratios:[1]})
  const {emit,permissions}=installVoice(t,state)
@@ -588,6 +612,7 @@ async function reloadDuringJob(t,edit,afterReload){
   const [{body,stored},poll]=calls
   assert.match(body.job,/^[0-9a-f-]{36}$/)
   assert.equal(stored.id,body.job)
+  assert.equal(body.pickupMinutes,30)
   assert.equal(stored.edit,edit)
   if(edit){
    assert.ok(select('#voiceInfo').innerHTML.includes('data-start="'+stored.startedAt+'" data-edit'))
@@ -1683,4 +1708,141 @@ test('the first voice caption waits for audio and a review correction survives a
  assert.match(written.confirmedPlan.story,/Ana/)
  assert.doesNotMatch(JSON.stringify(written),/Change the name/)
  assert.equal(saved().planNote,undefined)
+})
+
+// Resume directly from a saved job, before the tab has seen a single poll.
+async function savedPickup(t,respond,{edit=false,age=0}={}){
+ const job=crypto.randomUUID(),draft=crypto.randomUUID(),calls=[]
+ const initial={...(edit?{...card,step:'preview',change:'Use blue ink'}:{step:'chat',plan:proposedPlan}),
+  id:draft,turns:['Who?','Mia'],pendingJob:{id:job,edit,startedAt:Date.now()-age}}
+ const screen=await workshop(t,initial,undefined,{resumable:true},{respond(body,path){
+  calls.push({path,body})
+  if(body.ack)return Response.json({ack:true})
+  return respond(calls.length)
+ }})
+ return {...screen,calls,job,draft}
+}
+
+function assertPickup(calls,draft,job,ack=true){
+ const poll={path:'/api/studio-job',body:{draft,job}}
+ const expected=[poll,poll]
+ if(ack)expected.push({path:poll.path,body:{draft,job,ack:true}})
+ assert.deepEqual(calls,expected)
+}
+
+test('a truncated 200 after completion headers retries pickup and acknowledges the intact card',async t=>{
+ const headers={'X-Dearly-Job':'complete'}
+ const {calls,job,draft,saved}=await savedPickup(t,n=>n===1?
+  new Response('{"pages":[',{headers}):Response.json(card,{headers}))
+ assert.equal(saved().pendingJob.id,job)
+ t.mock.timers.tick(1000);await settle()
+ assertPickup(calls,draft,job)
+ assert.deepEqual(saved().pages,card.pages)
+ assert.ok(!saved().pendingJob)
+})
+
+test('a fresh edit can briefly look expired if reload raced the upload',async t=>{
+ const {calls,job,draft,saved}=await savedPickup(t,n=>n===1?
+  Response.json({code:'job_expired'},{status:410}):Response.json({...card,remaining:2}),{edit:true})
+ assert.equal(saved().pendingJob.id,job)
+ t.mock.timers.tick(2500);await settle()
+ assertPickup(calls,draft,job)
+ assert.equal(saved().remaining,2)
+ assert.equal(saved().change,'')
+})
+
+test('an older expired edit fails immediately and a fresh expired edit gets only one recheck',async t=>{
+ for(const age of [60000,0])await t.test('age '+age,async tab=>{
+  const {calls,saved}=await savedPickup(tab,()=>Response.json({code:'job_expired'},{status:410}),{edit:true,age})
+  if(!age){tab.mock.timers.tick(2500);await settle()}
+  assert.equal(calls.length,age?1:2)
+  assert.ok(!saved().pendingJob)
+  assert.equal(saved().change,'Use blue ink')
+ })
+})
+
+test('a disconnected edit submission checks for the same upload without sending it twice',async t=>{
+ const {id,state,saved,type,click}=await workshop(t,card,undefined,{resumable:true})
+ const calls=[]
+ state.respond=(body,path)=>{
+  if(path==='/api/studio')throw new TypeError('Failed to fetch')
+  calls.push({path,body})
+  if(body.ack)return Response.json({ack:true})
+  if(calls.length===1)return Response.json({code:'job_expired'},{status:410})
+  return Response.json({...card,remaining:2})
+ }
+ type('change','Use blue ink');await click('send')
+ const job=saved().pendingJob.id
+ t.mock.timers.tick(2500);await settle()
+ assert.equal(state.requests.filter(path=>path==='/api/studio').length,1)
+ assertPickup(calls,id,job)
+ assert.equal(saved().remaining,2)
+})
+
+for(const outcome of ['pending','disconnected','still pending'])test('a sleeping tab makes one final pickup after waking with '+outcome,async t=>{
+ let now=Date.now()
+ t.mock.method(Date,'now',()=>now)
+ const {calls,draft,job,saved}=await savedPickup(t,n=>{
+  if(n===1){
+   now+=520000
+   if(outcome==='disconnected')throw new TypeError('Failed to fetch')
+  }else if(outcome!=='still pending')return Response.json(card)
+  return Response.json({pending:true},{status:202})
+ })
+ assertPickup(calls,draft,job,outcome!=='still pending')
+ if(outcome==='still pending')assert.equal(saved().pendingJob.id,job)
+ else assert.deepEqual(saved().pages,card.pages)
+})
+
+test('a confirmed edit submission reports an expired result without another poll',async t=>{
+ const {state,saved,type,click,select}=await workshop(t,card,undefined,{resumable:true})
+ state.respond=(_body,path)=>path==='/api/studio'?
+  Response.json({pending:true},{status:202}):Response.json({code:'job_expired'},{status:410})
+ type('change','Use blue ink');await click('send')
+ assert.deepEqual(state.requests,['/api/studio','/api/studio-job'])
+ assert.ok(!saved().pendingJob)
+ assert.match(select('#mkStatus').innerHTML,/another edit/)
+})
+
+test('repeated incomplete 200 responses stop at the retry limit without losing the pickup ID',async t=>{
+ const {calls,job,draft,saved}=await savedPickup(t,()=>new Response('{"pages":[',{headers:{'X-Dearly-Job':'complete'}}))
+ for(const delay of [1000,2000,4000,10000]){
+  t.mock.timers.tick(delay)
+  await settle()
+ }
+ assert.deepEqual(calls,Array(4).fill({path:'/api/studio-job',body:{draft,job}}))
+ assert.equal(saved().pendingJob.id,job)
+})
+
+test('network recovery picks up the saved job once without sending another generation',async t=>{
+ let offline=true
+ const {host,calls,draft,job,doc,online,saved}=await savedPickup(t,()=>{
+  if(offline)throw new TypeError('Failed to fetch')
+  return Response.json(card)
+ })
+ for(const delay of [1000,2000,4000]){t.mock.timers.tick(delay);await settle()}
+ assert.match(host.innerHTML,/Reconnect/)
+ assert.equal(saved().pendingJob.id,job)
+ offline=false
+ doc.hidden=true
+ await online()
+ assert.equal(calls.length,4)
+ doc.hidden=false
+ doc.visibilitychange()
+ await online()
+ await settle()
+ assert.equal(calls.length,6)
+ assert.deepEqual(calls[4],{path:'/api/studio-job',body:{draft,job}})
+ assert.deepEqual(calls[5],{path:'/api/studio-job',body:{draft,job,ack:true}})
+ assert.deepEqual(saved().pages,card.pages)
+ assert.ok(!saved().pendingJob)
+})
+
+test('an online event after leaving the reconnect screen cannot reopen a draft',async t=>{
+ const {calls,online,navigate,saved,job}=await savedPickup(t,()=>{throw new TypeError('Failed to fetch')})
+ for(const delay of [1000,2000,4000]){t.mock.timers.tick(delay);await settle()}
+ await navigate('#story')
+ await online()
+ assert.equal(calls.length,4)
+ assert.equal(saved().pendingJob.id,job)
 })

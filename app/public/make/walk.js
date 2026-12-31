@@ -1,10 +1,10 @@
 import {initAccount,accountControls,googleSignIn,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=25'
-import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=33'
-import {readReply,report,reportStartup} from './recovery.js?v=5'
-import {collectJob,studioWaitMs} from './collect-job.js?v=2'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=34'
+import {readReply,report,reportStartup} from './recovery.js?v=6'
+import {collectJob,studioWaitMs} from './collect-job.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
-import {liveInterview} from './realtime.js?v=21'
+import {liveInterview} from './realtime.js?v=22'
 import {building,waitEstimate} from './building.js?v=4'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=24'
@@ -109,7 +109,10 @@ async function request(action,value,signal){
   }
   return info
  }catch(error){
-  if((action==='studio-job'||value?.job)&&res.headers.get('X-Dearly-Job')!=='complete'&&
+  // The result may be complete on the server while its response body was
+  // interrupted on the way here. Retry only the read, never the submission.
+  if(action==='studio-job'&&!value.ack&&res.ok&&error.status===502)error.disconnected=true
+  else if((action==='studio-job'||value?.job)&&res.headers.get('X-Dearly-Job')!=='complete'&&
      !error.code&&(error.status>=500||action==='studio-job'&&error.status===429))error.disconnected=true
   const usage=updateUsage(error.usage)
   const retry=res.headers?.get('Retry-After')
@@ -267,14 +270,16 @@ function note(message){
 }
 function reference(error){return error.ref?'<small>'+t('Support code ','Support-Code ')+h(error.ref)+'</small>':''}
 function showFailure(error,stage){
- if(stage&&(!error.ref||stage==='voice'))issue(stage)
+ if(stage&&(!error.ref||stage==='voice'))issue(stage==='voice'?error.voiceStage||'voice':stage)
  const n=$('#mkStatus')
  if(!n)return
  const expired=error.status===401&&config?.public
  const keep=meaningful(data)&&error.status>=400?(data.pages.length?t(' Your previous card is unchanged.',' Deine bisherige Karte bleibt unverändert.'):t(' Your draft is still here.',' Dein Entwurf ist noch da.')):''
  const retry=error.retry&&(error.status>=500||error.code==='job_missing'||error.code==='job_expired')&&error.code!=='provider_quota'
+ const review=stage==='voice'&&data.turns.length&&!data.plan&&error.code!=='provider_quota'
  n.innerHTML=h(error.message==='Failed to fetch'?t('Connection lost. Check your network and try again.','Die Verbindung wurde unterbrochen. Prüfe dein Netzwerk und versuche es erneut.'):error.message)+h(keep)+
-  (expired?' '+sessionSignIn(config):retry?' '+btn(error.retry,t('Try again','Erneut versuchen'),'link'):'')+reference(error)
+  (expired?' '+sessionSignIn(config):review?' '+btn('finish',t('Review story and design','Geschichte und Gestaltung prüfen'),'link'):
+   retry?' '+btn(error.retry,t('Try again','Erneut versuchen'),'link'):'')+reference(error)
  n.hidden=false
  n.scrollIntoView({block:'nearest'})
 }
@@ -996,14 +1001,27 @@ async function photoPreviews(){
  try{return await Promise.all(data.photos.map(thumbnail))}
  catch{issue('photo');return undefined}
 }
-let savedJob=false
+let savedJob=false,reconnectEpoch
 function reconnectPage(error){
  const expired=error?.status===401
+ reconnectEpoch=error?.disconnected&&!expired?epoch:undefined
  const action=expired?sessionSignIn(config):btn('refresh',t('Reconnect','Erneut verbinden'))
  asPage(intro(t('Your draft is saved.','Dein Entwurf ist gespeichert.'),
   expired?t('Sign in again to check your card.','Melde dich erneut an, um nach deiner Karte zu sehen.'):
+  reconnectEpoch!==undefined&&navigator.onLine===false?
+   t('We’ll check for your preview when you’re back online. You don’t need to send your request again.',
+    'Sobald du wieder online bist, rufen wir deine Vorschau ab. Du musst deine Anfrage nicht noch einmal senden.'):
   t('Reconnect to check on your card without starting over.','Verbinde dich erneut, um nach deiner Karte zu sehen.'))+action+reference(error||{}))
 }
+// After the short network retries run out, only resume an existing pickup
+// on its own reconnect screen. Never submit the interview or an edit here.
+function resumePickup(){
+ if(reconnectEpoch!==epoch||!data.pendingJob||writing||busy||navigator.onLine===false||document.hidden)return
+ if(!/^#create\/(chat|photos|preview)$/.test(location.hash))return
+ reconnectEpoch=undefined
+ return locked(route)
+}
+addEventListener('online',resumePickup)
 async function jobFailed(error,job){
  error.retry=job.compose?'reviewLayout':job.edit?'send':data.plan?'approvePlan':'finish'
  if(error.disconnected||error.status===401)return
@@ -1026,7 +1044,7 @@ async function resumeBuild(){
  savedJob=true
  const turns=job.question?[...data.turns,job.question,data.prompt.trim()]:data.turns
  let result
- try{result=await collectJob(request,data.writerDraft||draft,job.id)}
+ try{result=await collectJob(request,data.writerDraft||draft,job.id,job)}
  catch(error){await jobFailed(error,job);throw error}
  await applyCard(result,turns,job.edit,draft)
 }
@@ -1123,12 +1141,12 @@ async function sendDraft({finish=false,reviewNow=false}={}){
      if(seq===epoch&&!edit)draw(false)
      return
     }
-    try{result=await request('studio',{...payload,job:job.id})}
+    try{result=await request('studio',{...payload,job:job.id,pickupMinutes:30})}
     catch(error){
      if(!error.disconnected)throw error
-     result={pending:true}
+     result={pending:true,unconfirmed:true}
     }
-    if(result.pending)result=await collectJob(request,payload.draft,job.id)
+    if(result.pending)result=await collectJob(request,payload.draft,job.id,result.unconfirmed?job:undefined)
    }else result=await request('studio',payload)
   }
  }catch(error){
@@ -1528,6 +1546,7 @@ host.addEventListener('change',e=>{
 })
 addEventListener('pagehide',stopVoice)
 document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)resumePickup()
  if(document.hidden&&saveTimer)save()
  if(document.hidden&&$('.voiceRoom')&&live){
   // Mute the microphone immediately and let a pending transcript arrive.

@@ -1,4 +1,5 @@
 import {de} from './locale.js?v=1'
+import {clientIssues} from './client-issues.js'
 
 // Only fixed categories and bounded timing values. Never retry a report.
 export function reportStartup(ms){
@@ -8,9 +9,8 @@ export function reportStartup(ms){
  }catch{}
 }
 const reported=new Set()
-const events=['runtime','promise','storage','photo','voice','dictation','chat','generate','edit','reader','network']
 export function report(event){
- if(!events.includes(event)||reported.has(event)||reported.size>=6)return
+ if(!clientIssues.includes(event)||reported.has(event)||reported.size>=6)return
  reported.add(event)
  try{
   fetch('/api/diagnostic',{method:'POST',headers:{'X-Dearly-Issue':event},redirect:'error',keepalive:true}).catch(()=>{})

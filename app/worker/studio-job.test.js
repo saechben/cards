@@ -154,7 +154,9 @@ test('replaying an edit after refresh spends one change and no additional card s
  assert.equal(update.remaining,2)
  assert.equal(update.usageLimits.cards.remaining,4)
  assert.deepEqual(await (await poll(edit)).json(),update)
- assert.deepEqual(logs.map(e=>e.stage),['composition','edit'])
+ assert.deepEqual(logs.map(e=>e.stage),['composition','pickup','edit'])
+ assert.equal(logs[1].code,'preview_saved')
+ assert.equal(logs[1].ref,logs[0].ref)
  assert.equal(provider.mock.callCount(),2)
 })
 
@@ -201,7 +203,7 @@ test('a token limit has a distinct server log label and a safe public failure',a
  assert.equal(provider.mock.callCount(),1)
 })
 
-test('unclaimed results expire ten minutes after completion even when polled',async t=>{
+test('legacy previews keep their ten-minute deadline even when polled',async t=>{
  t.mock.timers.enable({apis:['setTimeout']})
  const {start,poll,tasks,provider}=await setup(t)
  const card=draft()
@@ -214,4 +216,65 @@ test('unclaimed results expire ten minutes after completion even when polled',as
  assert.equal(expired.status,410)
  assert.equal((await expired.json()).code,'job_expired')
  assert.equal(provider.mock.callCount(),1)
+})
+
+test('a client returning 10m13s after completion collects the original preview once and acknowledges it',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()})
+ const {start,poll,ack,tasks,provider,logs,objects}=await setup(t,()=>{
+  t.mock.timers.tick(189730)
+  return success()
+ })
+ const card={...draft(),pickupMinutes:30}
+ await start(card)
+ await Promise.all(tasks)
+ const object=[...objects.values()][0]
+ t.mock.timers.tick(10*60000+13000)
+ const response=await poll(card)
+ assert.equal(response.status,200)
+ assert.equal((await response.json()).pages[0].title,'Picnic')
+ await ack(card)
+ await ack(card)
+ assert.equal(object.reply,null)
+ t.mock.timers.tick(30*60000)
+ assert.equal(provider.mock.callCount(),1)
+ assert.deepEqual(logs.map(e=>e.code),['ok','preview_saved'])
+ assert.equal(logs[0].ms,189730)
+ assert.equal(logs[1].ref,logs[0].ref)
+ assert.equal(logs[1].ms,613000)
+ for(const sensitive of [card.job,card.draft,'Picnic','private interview'])assert.ok(!JSON.stringify(logs).includes(sensitive))
+})
+
+test('successful previews have a hard 30-minute cap distinct from the original generation time',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()})
+ const {start,poll,provider,logs,tasks}=await setup(t,()=>{
+  t.mock.timers.tick(120000)
+  return success()
+ })
+ const card={...draft(),pickupMinutes:30}
+ await start(card)
+ await Promise.all(tasks)
+ assert.equal((await poll(card)).status,200)
+ for(const ms of [600000,600000,599999]){
+  t.mock.timers.tick(ms)
+  assert.equal((await poll(card)).status,200)
+ }
+ t.mock.timers.tick(1)
+ assert.equal(logs.at(-1).code,'preview_unconfirmed')
+ assert.equal(logs.at(-1).ms,1800000)
+ assert.equal((await poll(card)).status,410)
+ assert.equal(provider.mock.callCount(),1)
+})
+
+test('a late timer never delivers expired contents and a missing pickup is logged without identifiers',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()})
+ const {start,poll,tasks,logs,objects}=await setup(t)
+ const card={...draft(),pickupMinutes:30}
+ await start(card)
+ await Promise.all(tasks)
+ t.mock.timers.setTime(Date.now()+1800001)
+ assert.equal((await poll(card)).status,410)
+ assert.equal([...objects.values()][0].reply,null)
+ assert.equal(logs[1].code,'preview_unclaimed')
+ assert.equal(logs[1].ref,logs[0].ref)
+ assert.deepEqual(Object.keys(logs[1]).sort(),['code','message','ms','ref','stage'])
 })

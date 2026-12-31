@@ -1,10 +1,11 @@
+import {clientIssues} from '../public/make/client-issues.js'
+
 // Only fixed labels and numeric measurements belong in application logs.
 // In particular, do not log a Request, URL, exception or provider response.
 const routes=new Set(['/', '/auth/preview','/auth/login','/auth/logout','/auth/callback',
  '/api/config','/api/templates','/api/feedback','/api/studio','/api/studio-job','/api/voice','/api/realtime','/api/diagnostic',
  '/card','/api/share','/api/shared','/api/revoke','/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
-const clientEvents=new Set(['runtime','promise','storage','photo','voice','dictation',
- 'chat','generate','edit','reader','network','voice_startup'])
+const clientEvents=new Set([...clientIssues,'voice_startup'])
 const stages=new Set(['interview','create','edit','conversation','composition','transcription','realtime'])
 const codes=new Set(['provider_timeout','provider_quota','provider_rate_limit','provider_unavailable','provider_incomplete','local_limit','job_missing','job_expired'])
 const details=new WeakMap()
@@ -37,7 +38,20 @@ export async function browserIssue(request,env,owner){
  return new Response(null,{status:204})
 }
 
-export function observe(request,response,started){
+export function supportRef(){
+ return crypto.randomUUID().replaceAll('-','').slice(0,12)
+}
+// Match the delivery outcome to the original generation without a sender,
+// draft or job identifier. A served response does not imply a browser save.
+export function observePickup(ref,readyAt,served,saved){
+ try{
+  const code=saved?'preview_saved':served?'preview_unconfirmed':'preview_unclaimed'
+  const event={message:'dearmemori',ref,stage:'pickup',code,ms:Math.max(0,Date.now()-readyAt)}
+  if(saved)console.log(event)
+  else console.warn(event)
+ }catch{}
+}
+export function observe(request,response,started,jobRef){
  try{
   const {pathname}=new URL(request.url)
   // The job already logged its single final outcome with this support code.
@@ -51,7 +65,7 @@ export function observe(request,response,started){
   if(!failed&&!issue&&!route.startsWith('/auth/'))return response
   // Skip routine anonymous asset requests and indiscriminate internet noise.
   if(status<500&&(route==='other'||status===401&&route==='gallery'))return response
-  const ref=crypto.randomUUID().replaceAll('-','').slice(0,12)
+  const ref=jobRef??supportRef()
   const code=issue?.code||(denied?'login_denied':status===429?'throttled':status===401?'signed_out':
    status>=500?'service_error':status>=400?'request_rejected':'ok')
   if(failed||route==='/api/realtime')response.headers.set('X-Dearly-Ref',ref)

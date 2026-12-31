@@ -71,11 +71,11 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  const signal=new AbortController()
  function say(event){
   if(closed)return
-  try{channel.send(JSON.stringify(event))}catch{fail(disconnected)}
+  try{channel.send(JSON.stringify(event))}catch{fail(disconnected,'voice_transport')}
  }
  function expectReply(){
   clearTimeout(reply)
-  reply=setTimeout(()=>fail(de?'Das Sprachgespräch reagiert nicht. Prüfe deine Antworten und schreib weiter.':'Voice isn’t responding. Check your answers and continue in writing.'),replyDeadline)
+  reply=setTimeout(()=>fail(de?'Das Sprachgespräch reagiert nicht. Prüfe deine Antworten und schreib weiter.':'Voice isn’t responding. Check your answers and continue in writing.',reviewing?'voice_review_timeout':'voice_reply_timeout'),replyDeadline)
  }
  function close(){
   if(closed)return
@@ -86,18 +86,19 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   if(audio){audio.pause();audio.srcObject=null}
   channel?.close();peer?.close()
  }
- function fail(reason){
+ function fail(reason,stage='voice'){
   if(closed)return
   close()
   // Keep later completed answers even if an earlier transcript never arrived.
   saveAnswers(true)
   const error=reason instanceof Error?reason:Error(reason)
+  error.voiceStage=stage
   onError(error.message,error)
  }
  function flush(){
   if(!ending||closed||micActive||grace||disconnect)return
   for(const item of items.values())if(item.text===undefined)return
-  if(lastInput&&!lastInput.text&&!lastInput.waited)return fail(missedAnswer)
+  if(lastInput&&!lastInput.text&&!lastInput.waited)return fail(missedAnswer,'voice_transcript')
   close();onFinish()
  }
  function finish(){
@@ -109,7 +110,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   phase('thinking',de?'Gleich fertig…':'Finishing…')
   // Let semantic VAD commit the last utterance, even when End was tapped mid-word.
   grace=setTimeout(()=>{grace=null;flush()},400)
-  drain=setTimeout(()=>fail(de?'Deine letzte Antwort ist nicht angekommen. Prüfe den Verlauf und schreib den Rest.':'The last answer didn’t come through. Check the conversation and finish in writing.'),10000)
+  drain=setTimeout(()=>fail(de?'Deine letzte Antwort ist nicht angekommen. Prüfe den Verlauf und schreib den Rest.':'The last answer didn’t come through. Check the conversation and finish in writing.','voice_transcript'),10000)
  }
  function waitForSpeaker(){
   clearTimeout(reply)
@@ -226,7 +227,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   if(lastInput.text===undefined){
    lastInput.pendingFinish={call}
    clearTimeout(reply)
-   reply=setTimeout(()=>fail(missedAnswer),10000)
+   reply=setTimeout(()=>fail(missedAnswer,'voice_transcript'),10000)
   }else if((onReview&&!lastInput.text)||/^[.\s…]+$/u.test(lastInput.text))waitForSpeaker()
   else if(onReview)beginReview(cardPlan(argumentsOf(call)))
   else finish()
@@ -364,7 +365,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    case 'response.done':
     if(!e.response?.id||e.response.id===responseId)responding=false
     if(interruptedReplies.has(e.response?.id))break
-    if(e.response?.status==='failed')return fail(sessionFailure(e.response.status_details?.error,ref))
+    if(e.response?.status==='failed')return fail(sessionFailure(e.response.status_details?.error,ref),'voice_provider')
     if(e.response?.status==='completed'&&!ending&&!micActive){
      const calls=e.response.output?.filter(o=>o.type==='function_call')||[]
      if(reviewing)return reviewResult(e.response,calls)
@@ -384,11 +385,11 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     }
     break
    case 'conversation.item.input_audio_transcription.failed':
-    fail(missedAnswer)
+    fail(missedAnswer,'voice_transcript')
     break
    case 'error':
     if(e.error?.code==='response_cancel_not_active')break
-    fail(sessionFailure(e.error,ref))
+    fail(sessionFailure(e.error,ref),'voice_provider')
   }
  }
  // Prepare the local SDP while the browser opens the microphone. No audio
@@ -407,7 +408,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   if(started||closed||ending)return
   started=true
   try{
-   if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return fail(de?'Dieser Browser unterstützt kein Sprachgespräch. Wechsel zum Schreiben oder nutze einen anderen Browser.':'This browser can’t start live voice. Try a browser with microphone support.')
+   if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return fail(de?'Dieser Browser unterstützt kein Sprachgespräch. Wechsel zum Schreiben oder nutze einen anderen Browser.':'This browser can’t start live voice. Try a browser with microphone support.','voice_connect')
    phase('waiting',de?'Mikrofon freigeben…':'Allow microphone access…')
    const preparing=RTCPeerConnection.prototype.addTransceiver?prepare().catch(()=>null):null
    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
@@ -415,9 +416,9 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    // Exclude the permission prompt and deliberate silence on a resumed wait.
    if(!waiting&&!atLimit)connectedAt=performance.now()
    phase('waiting',de?'Verbindung wird aufgebaut…':'Connecting…')
-   connecting=setTimeout(()=>fail(de?'Der Verbindungsaufbau dauert zu lange. Versuch es noch einmal oder schreib weiter.':'Voice took too long to connect. Try again or keep writing.'),replyDeadline)
+   connecting=setTimeout(()=>fail(de?'Der Verbindungsaufbau dauert zu lange. Versuch es noch einmal oder schreib weiter.':'Voice took too long to connect. Try again or keep writing.','voice_connect'),replyDeadline)
    const track=stream.getAudioTracks()[0]
-   track.onended=()=>fail(de?'Das Mikrofon ist aus. Prüfe deine Antworten und schreib weiter.':'The microphone stopped. Check your answers and continue in writing.')
+   track.onended=()=>fail(de?'Das Mikrofon ist aus. Prüfe deine Antworten und schreib weiter.':'The microphone stopped. Check your answers and continue in writing.','voice_microphone')
    let prepared=await preparing
    if(closed||ending)return
    if(prepared){
@@ -434,21 +435,21 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
    peer.ontrack=({streams,track})=>{
     if(closed)return
     audio.srcObject=streams[0]||new MediaStream([track])
-    audio.play().catch(()=>fail(de?'Erlaube die Audiowiedergabe auf dieser Seite und versuch es noch einmal.':'Allow audio playback for this page, then try voice again.'))
+    audio.play().catch(()=>fail(de?'Erlaube die Audiowiedergabe auf dieser Seite und versuch es noch einmal.':'Allow audio playback for this page, then try voice again.','voice_playback'))
    }
    peer.onconnectionstatechange=()=>{
     if(closed)return
     clearTimeout(disconnect);disconnect=null
-    if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail(disconnected)
-    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail(disconnected),4000)
+    if(peer.connectionState==='failed'||peer.connectionState==='closed')return fail(disconnected,'voice_transport')
+    if(peer.connectionState==='disconnected')disconnect=setTimeout(()=>fail(disconnected,'voice_transport'),4000)
     else {flush();advanceReview()}
    }
-   channel.onerror=channel.onclose=()=>fail(de?'Das Sprachgespräch ist beendet. Prüfe deine Antworten oder schreib weiter.':'The voice session ended. Review your answers or continue in writing.')
-   channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail(de?'Die Sprachantwort konnte nicht geladen werden. Du kannst weiterschreiben.':'Couldn’t read a voice reply. You can continue in writing.')}}
+   channel.onerror=channel.onclose=()=>fail(de?'Das Sprachgespräch ist beendet. Prüfe deine Antworten oder schreib weiter.':'The voice session ended. Review your answers or continue in writing.','voice_transport')
+   channel.onmessage=event=>{try{receive(JSON.parse(event.data))}catch{fail(de?'Die Sprachantwort konnte nicht geladen werden. Du kannst weiterschreiben.':'Couldn’t read a voice reply. You can continue in writing.','voice_event')}}
    channel.onopen=()=>{
     if(closed||ending)return
     clearTimeout(connecting)
-    deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.'),300000)
+    deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.','voice_limit'),300000)
     phase('waiting',de?'Gleich geht’s los…':'Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
      text:JSON.stringify({priorQuestionsAndAnswers:turns,remainingQuestions:initial.remaining,photoCount:photos,currentQuestion:question,styleHint})}]}})
@@ -469,7 +470,8 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   }catch(error){
    fail(error?.status?voiceFailure(error.status,error.code,error.ref):
     error?.name==='NotAllowedError'?(de?'Erlaube dieser Seite den Zugriff auf dein Mikrofon.':'Allow the microphone for this site to use voice.'):
-    de?'Das Sprachgespräch konnte nicht starten. Schreib weiter oder versuch es noch einmal.':'Couldn’t connect live voice. You can continue in writing or try again.')
+    de?'Das Sprachgespräch konnte nicht starten. Schreib weiter oder versuch es noch einmal.':'Couldn’t connect live voice. You can continue in writing or try again.',
+    error?.name==='NotAllowedError'?'voice_microphone':'voice_connect')
   }
  }
  function interrupt(includingSilent=false){

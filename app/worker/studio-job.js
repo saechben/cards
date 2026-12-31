@@ -1,8 +1,9 @@
 import {runStudioJob} from './index.js'
-import {observe} from './diagnostics.js'
+import {observe,observePickup,supportRef} from './diagnostics.js'
 
 const pending=()=>Response.json({pending:true},{status:202})
 const missing=()=>Response.json({code:'job_missing',error:'The card is no longer available for pickup.'},{status:410})
+const tenMinutes=10*60000
 
 // One private object per account, draft and generation ID. No object storage,
 // queues or Workflow history receive interview text, previews or card contents.
@@ -27,7 +28,7 @@ export class StudioJob{
    return pending()
   }
   if(path==='/api/ack'){
-   if(this.reply)this.discard()
+   if(this.reply&&this.served)this.discard(Date.now()<this.expiresAt)
    return Response.json({ack:true})
   }
   if(path!=='/api/poll'||!this.running)return missing()
@@ -40,8 +41,11 @@ export class StudioJob{
    }finally{clearTimeout(timer)}
    if(!this.finished)return pending()
   }
+  // Enforce the deadline on reads as well, even if a timer is delayed.
+  if(this.reply&&Date.now()>=this.expiresAt)this.discard()
   if(!this.reply)return missing()
   const {text,status,headers}=this.reply
+  this.served=true
   return new Response(text,{status,headers})
  }
  async alarm(){
@@ -55,19 +59,30 @@ export class StudioJob{
   }catch{
    response=Response.json({error:'Please try again.'},{status:503})
   }
-  observe(request,response,start)
+  const ref=supportRef()
+  observe(request,response,start,ref)
   response.headers.set('X-Dearly-Job','complete')
   this.reply={text:await response.text(),status:response.status,headers:[...response.headers]}
   this.finished=true
+  this.readyAt=Date.now()
+  if(response.ok)this.ref=ref
+  // Only clients with the updated privacy notice request the longer window.
+  // Generation time and subsequent polls never use up or extend that window.
+  this.expiresAt=this.readyAt+(response.ok&&body.pickupMinutes===30?3:1)*tenMinutes
   this.expireLater()
  }
  expireLater(){
-  // Only retain the result in memory until the browser commits it locally.
-  this.expiry=setTimeout(()=>this.discard(),600000)
+  // A single pending I/O operation only protects an idle Durable Object for
+  // 15 minutes. Keep timer intervals shorter and use one absolute deadline.
+  const left=this.expiresAt-Date.now()
+  if(left<=0)return this.discard()
+  this.expiry=left<=tenMinutes?setTimeout(()=>this.discard(),left):setTimeout(()=>this.expireLater(),tenMinutes)
   this.expiry.unref?.()
  }
- discard(){
+ discard(saved=false){
   clearTimeout(this.expiry)
   this.reply=null
+  if(this.ref)observePickup(this.ref,this.readyAt,this.served,saved)
+  this.ref=null
  }
 }
