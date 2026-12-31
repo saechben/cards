@@ -54,7 +54,7 @@ test('a direct card goes through the usual chat decision, photo handoff and crop
  assert.doesNotMatch(JSON.stringify(card),/cousin|base64/)
 })
 
-test('full HTML builds and edits use high effort and keep the repair inside the job deadline',async t=>{
+test('full HTML builds use high effort, edits use medium and keep the repair inside the job deadline',async t=>{
  let now=Date.now()
  const timeouts=[],payloads=[]
  t.mock.method(Date,'now',()=>now)
@@ -76,8 +76,8 @@ test('full HTML builds and edits use high effort and keep the repair inside the 
  assert.deepEqual(timeouts,[420000,115000,420000])
  assert.equal(timeouts[1]+365000,studioWaitMs-30000)
  assert.ok(studioWaitMs<600000)
+ assert.deepEqual(payloads.map(p=>p.reasoning.effort),['high','high','medium'])
  for(const p of payloads){
-  assert.equal(p.reasoning.effort,'high')
   assert.equal(p.max_output_tokens,18000)
  }
 })

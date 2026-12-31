@@ -48,7 +48,7 @@ function studioClock(t){
  return {timeouts,advance:ms=>{now+=ms}}
 }
 
-test('slow card creation and edits use xhigh effort and share the remaining time with repairs',async t=>{
+test('slow card creation uses xhigh effort, edits use high and share the remaining time with repairs',async t=>{
  const {timeouts,advance}=studioClock(t)
  const payloads=[]
  const {post}=await setup(t,async(_url,{body})=>{
@@ -66,9 +66,9 @@ test('slow card creation and edits use xhigh effort and share the remaining time
  assert.equal(edited.status,200)
  assert.deepEqual(timeouts,[300000,85000,300000])
  assert.ok(payloads[1].input.includes('"correction"'))
+ assert.deepEqual(payloads.map(p=>p.reasoning.effort),['xhigh','xhigh','high'])
  for(const p of payloads){
   assert.equal(p.model,'gpt-6.3-astra')
-  assert.equal(p.reasoning.effort,'xhigh')
   assert.equal(p.max_output_tokens,18000)
  }
 })
