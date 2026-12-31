@@ -1,7 +1,7 @@
 import {accountFor,authRoute,authConfigured,clearExpiredSessions,previewPasswordEnabled} from './auth.js'
 import {reader,cleanupShares} from './shares.js'
 import {observe} from './diagnostics.js'
-import {cleanup,sandboxBilling} from './payments.js'
+import {activeBilling,cleanup,sandboxBilling} from './payments.js'
 import {storefront} from './storefront.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import app from './index.js'
@@ -64,6 +64,7 @@ async function route(request,env,ctx){
 export default {
  async fetch(request,env,ctx){
   const started=Date.now()
+  env=activeBilling(env)
   const preview=env.DEARLY_MODE==='walkthrough'
   let response
   try{
@@ -79,6 +80,6 @@ export default {
   return observe(request,response,started)
  },
  async scheduled(event,env,ctx){
-  ctx.waitUntil(Promise.all([cleanup(sandboxBilling(env)??env),clearExpiredSessions(env),cleanupShares(env)]))
+  ctx.waitUntil(Promise.all([cleanup(sandboxBilling(env)??activeBilling(env)),clearExpiredSessions(env),cleanupShares(env)]))
  }
 }

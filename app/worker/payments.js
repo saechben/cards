@@ -36,6 +36,28 @@ export function sandboxBilling(env){
  if(service(billing)==='test')return billing
 }
 
+// Keep credentials paired during deployment. A partial live configuration
+// must never borrow a sandbox secret or fall back to an older key.
+export function activeBilling(env){
+ if(env.DEARLY_MODE!=='public'||env.STRIPE_MODE!=='live')return env
+ if(env.STRIPE_LIVE_SECRET_KEY===undefined&&env.STRIPE_LIVE_WEBHOOK_SECRET===undefined)return env
+ const signing=env.STRIPE_LIVE_WEBHOOK_SECRET
+ return {...env,STRIPE_SECRET_KEY:env.STRIPE_LIVE_SECRET_KEY,
+  STRIPE_WEBHOOK_SECRET:signing!==env.STRIPE_WEBHOOK_SECRET?signing:undefined}
+}
+
+export function notificationSources(env){
+ if(env.DEARLY_MODE!=='walkthrough')return env.STRIPE_WEBHOOK_SECRET&&['test','live'].includes(service(env))?[env]:[]
+ const sources=[sandboxBilling(env)]
+ // Only the signature verifier receives this temporary view. Preview
+ // accounts can never use it to create or open a live order.
+ if(env.STRIPE_LIVE_SECRET_KEY&&env.STRIPE_LIVE_WEBHOOK_SECRET){
+  const live=activeBilling({...env,DEARLY_MODE:'public',STRIPE_MODE:'live',ENABLE_SALES:'no'})
+  if(service(live)==='live')sources.push(live)
+ }
+ return sources.filter(Boolean)
+}
+
 async function stripe(env,order,origin,verifiedEmail){
  const headers={Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Stripe-Version':'2026-12-16.endive'}
  let body
@@ -192,30 +214,36 @@ export async function checkout(env,owner,{id,card,expected,expectedAmount,langua
  return json({url:checkoutLink(session)})
 }
 
-async function verifiedEvent(request,secret){
+async function verifiedEvent(request,sources){
  check(Number(request.headers.get('content-length')||0)<=350000,413)
  const body=await request.text()
  check(body.length<=350000,413)
  const parts=(request.headers.get('Stripe-Signature')||'').split(',').map(p=>p.trim())
  const stamp=parts.find(p=>p.startsWith('t='))?.slice(2)
  check(/^\d+$/.test(stamp)&&Math.abs(Date.now()/1000-Number(stamp))<=300,403,'Invalid signature.')
- const key=await crypto.subtle.importKey('raw',encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify'])
- for(const part of parts){
-  if(!/^v1=[a-f0-9]{64}$/.test(part))continue
-  const sig=Uint8Array.from(part.slice(3).match(/../g),v=>parseInt(v,16))
-  if(await crypto.subtle.verify('HMAC',key,sig,encode(stamp+'.'+body))){
-   try{return JSON.parse(body)}catch{check(false)}
+ const signed=encode(stamp+'.'+body)
+ const signatures=parts.filter(p=>/^v1=[a-f0-9]{64}$/.test(p))
+ check(signatures.length>0&&signatures.length<=8,403,'Invalid signature.')
+ // The signing secret determines the mode before we parse any event data.
+ for(const source of sources){
+  const key=await crypto.subtle.importKey('raw',encode(source.STRIPE_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify'])
+  for(const part of signatures){
+   const sig=Uint8Array.from(part.slice(3).match(/../g),v=>parseInt(v,16))
+   if(await crypto.subtle.verify('HMAC',key,sig,signed)){
+    try{return {event:JSON.parse(body),mode:service(source)}}catch{check(false)}
+   }
   }
  }
  check(false,403,'Invalid signature.')
 }
 
 export async function webhook(request,env){
- const mode=service(env)
- check(env.STRIPE_WEBHOOK_SECRET&&['test','live'].includes(mode),404,'Unavailable')
- const event=await verifiedEvent(request,env.STRIPE_WEBHOOK_SECRET)
+ const sources=notificationSources(env)
+ check(sources.length,404,'Unavailable')
+ const {event,mode}=await verifiedEvent(request,sources)
+ check(event&&typeof event==='object')
  const obj=event.data?.object
- if(env.DEARLY_MODE==='public')check(event.livemode===(mode==='live'),403,'Wrong event mode.')
+ if(['public','walkthrough'].includes(env.DEARLY_MODE))check(event.livemode===(mode==='live'),403,'Wrong event mode.')
  if(event.type==='charge.refunded'&&obj?.refunded===true&&obj.payment_intent){
   check(obj.livemode===(mode==='live'),403,'Wrong payment mode.')
   const hash=await digest(obj.payment_intent.id||obj.payment_intent)

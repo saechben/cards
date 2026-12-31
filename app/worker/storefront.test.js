@@ -476,6 +476,68 @@ test('the private sandbox is opt-in and a signed test webhook delivers the order
  assert.equal((await config(sender.cookie)).service,'walkthrough')
 })
 
+test('staged live notifications and sandbox notifications require separate signatures and cannot enable live sales',async t=>{
+ const {env,post,signIn,config}=await setup()
+ Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_TESTER_EMAIL:'lou@example.test',
+  STRIPE_LIVE_SECRET_KEY:'rk_live_fixture',STRIPE_LIVE_WEBHOOK_SECRET:'whsec_live_fixture',
+  SELLER_NAME:'Example',SELLER_ADDRESS:'Test',SUPPORT_EMAIL:'support@example.test',ENABLE_SALES:'yes'})
+ const user=await signIn('lou')
+ const external=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ const sandbox=await config(user.cookie,'?stripe=test')
+ assert.equal(sandbox.service,'test')
+ assert.equal(sandbox.address,undefined)
+ assert.equal((await config(user.cookie)).service,'walkthrough')
+ assert.equal((await post('checkout',{id:uuid(),expected:'live',expectedAmount:199,acceptTerms:true,card},user)).status,409)
+ const notify=(secret,live)=>{
+  const value={type:'charge.refunded',livemode:live,data:{object:{livemode:live,refunded:true,payment_intent:'pi_shared'}}}
+  const stamp=Math.floor(Date.now()/1000)
+  const mac=createHmac('sha256',secret).update(stamp+'.'+JSON.stringify(value)).digest('hex')
+  return post('stripe-hook',value,{},{Origin:null,'Stripe-Signature':'t='+stamp+',v1='+mac})
+ }
+ const refunds=async()=>(await sql(env,'SELECT service FROM creator_refunds ORDER BY service').all()).results.map(r=>r.service)
+ const live=env.STRIPE_LIVE_WEBHOOK_SECRET,sandboxKey=env.STRIPE_WEBHOOK_SECRET
+ assert.equal((await notify(sandboxKey,true)).status,403)
+ assert.equal((await notify(live,false)).status,403)
+ assert.deepEqual(await refunds(),[])
+ assert.equal((await notify(sandboxKey,false)).status,200)
+ assert.deepEqual(await refunds(),['test'])
+ assert.equal((await notify(live,true)).status,200)
+ assert.deepEqual(await refunds(),['live','test'])
+ delete env.STRIPE_TESTER_EMAIL
+ assert.equal((await notify(sandboxKey,false)).status,403)
+ assert.equal((await notify(live,true)).status,200)
+ Object.assign(env,{DEARLY_MODE:'public',STRIPE_MODE:'live',ENABLE_SALES:'no'})
+ assert.equal((await notify(sandboxKey,false)).status,403)
+ assert.equal((await notify(live,true)).status,200)
+ assert.equal((await config()).service,'disabled')
+ assert.equal(external.mock.callCount(),0)
+})
+
+test('cutover uses a complete restricted live pair and never substitutes test or legacy secrets',async t=>{
+ const {env,post,signIn,config}=await setup()
+ Object.assign(env,{STRIPE_MODE:'live',ENABLE_SALES:'yes',FIRST_CARD_FREE:'no',SELLER_NAME:'Test',
+  SELLER_ADDRESS:'Test',SUPPORT_EMAIL:'support@example.test',STRIPE_SECRET_KEY:'sk_live_legacy'})
+ const user=await signIn('lou'),id=uuid()
+ const external=t.mock.method(globalThis,'fetch',async()=>Response.json({
+  id:'cs_live_session',livemode:true,client_reference_id:id,mode:'payment',status:'open',payment_status:'unpaid',
+  currency:'chf',amount_total:199,url:'https://checkout.stripe.com/c/pay/session'}))
+ const checkout=()=>post('checkout',{id,expected:'live',expectedAmount:199,card,acceptTerms:true},user)
+ for(const [key,secret] of [['rk_live_new',undefined],[undefined,'whsec_new'],['rk_test_new','whsec_new'],['rk_live_new',env.STRIPE_WEBHOOK_SECRET]]){
+  Object.assign(env,{STRIPE_LIVE_SECRET_KEY:key,STRIPE_LIVE_WEBHOOK_SECRET:secret})
+  const settings=await config()
+  assert.equal(settings.service,'disabled')
+  assert.equal(settings.address,undefined)
+  assert.equal((await checkout()).status,503)
+ }
+ assert.equal(external.mock.callCount(),0)
+ Object.assign(env,{STRIPE_LIVE_SECRET_KEY:'rk_live_new',STRIPE_LIVE_WEBHOOK_SECRET:'whsec_new'})
+ const settings=await config()
+ assert.equal(settings.service,'live')
+ assert.doesNotMatch(JSON.stringify(settings),/rk_live|whsec_|sk_live/)
+ assert.equal((await checkout()).status,200)
+ assert.equal(external.mock.calls[0].arguments[1].headers.Authorization,'Bearer rk_live_new')
+})
+
 test('the private sandbox excludes guests, other invitees and revoked Google sessions even with the test URL',async t=>{
  const {env,post,dispatch,config,signIn,seed}=await setup()
  Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_TESTER_EMAIL:'lou@example.test',

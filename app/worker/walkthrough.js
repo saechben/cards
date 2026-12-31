@@ -4,7 +4,7 @@ import {requestLanguage} from '../public/make/locale.js'
 import {googleButton} from '../public/make/google-button.js'
 import {memes} from '../public/make/memes.js'
 import {providerFetch} from './provider-fetch.js'
-import {sandboxBilling,price,currency} from './payments.js'
+import {notificationSources,sandboxBilling,price,currency} from './payments.js'
 import {checkoutMode} from './storefront.js'
 import {supportEmail} from './contact.js'
 import {sampleType} from './samples.js'
@@ -128,10 +128,7 @@ export async function walkthrough(request,env,ctx){
  if(origin!==env.APP_ORIGIN||protocol!=='https:')return reject(404)
  // Stripe sends no browser session or Origin. Verify its signature and
  // event mode in the same handler that serves the public storefront.
- if(pathname==='/api/stripe-hook'&&request.method==='POST'){
-  const billing=sandboxBilling(env)
-  if(billing)return app.fetch(request,billing,ctx)
- }
+ if(pathname==='/api/stripe-hook'&&request.method==='POST'&&notificationSources(env).length)return app.fetch(request,env,ctx)
  if(!authConfigured(env))return reject(503)
  if(pathname.startsWith('/auth/'))return authRoute(request,env)
  if(request.method!=='GET'&&request.headers.get('Origin')!==origin)return reject(403)

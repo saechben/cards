@@ -124,6 +124,7 @@ Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put
 | `TESTER_EMAILS` | Comma-separated verified Google email addresses, including the owner. Use a Worker secret. Until `STRIPE_MODE=live`, an empty list denies all public creator sign-ins. Invitations never restrict signed Stripe notifications or opening a card with its share token. |
 | `STRIPE_MODE` | Start with `test` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
+| `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | A restricted live key for reading and creating Checkout Sessions and the distinct signing secret from the live endpoint. Store both as Worker secrets. |
 | `SUPPORT_EMAIL` | Dedicated public inbox for the footer, account help, privacy and terms pages, and Stripe Checkout. It can be configured before opening sales. |
 | `SELLER_NAME`, `SELLER_ADDRESS` | Only enter approved public details. Live checkout requires both and a valid support inbox. Test and paused storefronts omit the seller name and address. |
 | `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
@@ -192,7 +193,11 @@ Set the Worker secret `PAUSE_AI=yes` to stop new creator calls without disabling
 
 ### Activate or pause sales
 
-After operator approval, set Stripe live credentials and the matching live webhook while sales remain disabled. Set `STRIPE_MODE=live`, verify the final terms, support and payment configuration, and enable `ENABLE_SALES=yes` last. Test orders are separate from live orders. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests and suppresses resume links while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately. For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.
+1. With operator approval, add the four snapshot events listed above to the live account at the same HTTPS endpoint. Store the dedicated live pair while the walkthrough is active. Keep `STRIPE_MODE=test` and `ENABLE_SALES=no`. The walkthrough verifies each notification with the corresponding signing secret. Staging credentials alone leaves the invitation gate and sandbox checkout in place.
+2. Before launch, finish pending sandbox tests and confirm the public seller details, terms, territories and payment configuration. Set `STRIPE_MODE=live` while still in the walkthrough. Replace the preview hostname with `DEARLY_HOSTNAME` and deploy. Public live mode opens Google sign-in to verified users even while sales are paused. Only live notifications and live orders are accepted here. Deployments with either dedicated live setting require the full pair.
+3. Set `ENABLE_SALES=yes` last. Verify the public seller details, currency, price and first-card offer. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests and suppresses resume links while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately.
+
+For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.
 
 ## Creator feedback
 
