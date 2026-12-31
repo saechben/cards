@@ -1,12 +1,10 @@
-import {firstFree,googleSignIn,isWalkthrough,isPublicPreview} from './account.js?v=23'
+import {firstFree,googleSignIn,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=24'
 import {de} from './locale.js?v=1'
 const t=(english,german)=>de?german:english
 
 const escapeText=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 export const amount=(config,compact=false)=>'CHF '+(config.price/100).toFixed(compact&&config.price%100===0?0:2)
 const help=config=>config.supportEmail?'<a href="mailto:'+escapeText(config.supportEmail)+'">'+escapeText(config.supportEmail)+'</a>':''
-const showSeller=config=>config?.seller&&config.address&&(!isWalkthrough(config)||isPublicPreview(config))
-const sellerLink=config=>showSeller(config)?'<a href="#terms/contact">'+t('Seller &amp; contact','Impressum')+'</a>':''
 export function orderHelp(id,config){
  const order=/^[a-f0-9-]{36}$/i.test(id)?t('Order ','Bestellung ')+escapeText(id):''
  const contact=config?.supportEmail?t('Need help? ','Brauchst du Hilfe? ')+help(config):''
@@ -40,10 +38,10 @@ export function shopHome(config){
  }
  price.textContent=privatePreview?'':pricing(config)
  price.hidden=!config.public||privatePreview
- contact.innerHTML=sellerLink(config)+help(config)
+ contact.innerHTML=imprintLink(config)+help(config)
 }
 
-const shopLinks=config=>'<div class="shopLinks"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+sellerLink(config)+'</div>'
+const shopLinks=config=>'<div class="shopLinks"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+imprintLink(config)+'</div>'
 export function gate(config){
  if(isPublicPreview(config))return '<section class="shopGate"><h1>'+t('Have an <em>invitation?</em>','Hast du eine <em>Einladung?</em>')+'</h1><p>'+
   t('Until checkout opens, only invited testers can create cards. Sign in with your preview password or invited Google account.',
@@ -51,7 +49,7 @@ export function gate(config){
   '<a class="pill" href="/?signin=1">'+t('Sign in to the preview','Zur Vorschau anmelden')+'</a>'+
   '<p class="shopDetails"><a class="link" href="#gallery">'+t('Explore sample cards','Beispielkarten ansehen')+'</a></p>'+shopLinks(config)+'</section>'
  if(isWalkthrough(config))return t('<section class="shopGate"><h1>Private <em>preview.</em></h1><p>Sign in with the Google account on your invitation.</p>','<section class="shopGate"><h1>Private <em>Vorschau.</em></h1><p>Melde dich mit dem Google-Konto aus deiner Einladung an.</p>')+googleSignIn()+'</section>'
- if(config.service==='disabled')return t('<section class="shopGate"><h1>New cards are <em>paused.</em></h1><p>You can still open existing cards or browse examples.</p><a class="pill" href="#gallery">Explore cards</a></section>','<section class="shopGate"><h1>Wir machen kurz <em>Pause.</em></h1><p>Du kannst weiterhin deine Karten öffnen und dir Beispiele ansehen.</p><a class="pill" href="#gallery">Karten entdecken</a></section>')
+ if(config.service==='disabled')return t('<section class="shopGate"><h1>New cards are <em>paused.</em></h1><p>You can still open existing cards or browse examples.</p><a class="pill" href="#gallery">Explore cards</a>','<section class="shopGate"><h1>Wir machen kurz <em>Pause.</em></h1><p>Du kannst weiterhin deine Karten öffnen und dir Beispiele ansehen.</p><a class="pill" href="#gallery">Karten entdecken</a>')+shopLinks(config)+'</section>'
  return t('<section class="shopGate"><h1>Make a card <em>together.</em></h1>','<section class="shopGate"><h1>Gestalten wir <em>deine Karte.</em></h1>')+
  t('<p>Sign in to add photos and tell your story by voice or text. Only you need an account. Whoever gets the link can open it with a tap.</p>','<p>Melde dich an, füge Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Nur du brauchst ein Konto. Wer den Link bekommt, kann die Karte direkt öffnen.</p>')+
  googleSignIn()+
@@ -65,26 +63,27 @@ export function agreement(config){
   t('Upload this test card and its photos for 30 days. Only my signed-in test account can open the link. No real charge.',
     'Diese Testkarte mit Fotos für 30 Tage hochladen. Nur mein angemeldetes Testkonto kann den Link öffnen. Es wird nichts abgebucht.')+'</span></label>'
  const free=firstFree(config)
+ const imprint=imprintLink(config,true)
  const confirmPayment=free?'':t('Confirm the purchase on Stripe’s next screen. ','Bestätige den Kauf im nächsten Schritt bei Stripe. ')
  return '<label class="shopAgree"><input type="checkbox" id="acceptTerms"><span>'+t('I agree to the <a target="_blank" rel="noopener" href="#terms">terms</a> and want '+
  (free?'my free card now.':'my card delivered immediately after payment.'),
  'Ich stimme den <a target="_blank" rel="noopener" href="#terms">Verkaufsbedingungen</a> zu und möchte '+
  (free?'meine kostenlose Karte jetzt erhalten.':'meine Karte sofort nach der Zahlung erhalten.'))+'</span></label>'+
  '<small class="terms">'+confirmPayment+t('Continuing uploads your card, photos and hidden surprises. Anyone with the link can open and copy it for 30 days. Download the HTML to keep it.',
- 'Beim Fortfahren laden wir deine Karte mit Fotos und versteckten Überraschungen hoch. Alle mit dem Link können sie 30 Tage lang öffnen und kopieren. Lade die HTML-Datei zum Behalten herunter.')+' <a target="_blank" rel="noopener" href="#privacy">'+t('Privacy','Datenschutz')+'</a></small>'
+ 'Beim Fortfahren laden wir deine Karte mit Fotos und versteckten Überraschungen hoch. Alle mit dem Link können sie 30 Tage lang öffnen und kopieren. Lade die HTML-Datei zum Behalten herunter.')+' <a target="_blank" rel="noopener" href="#privacy">'+t('Privacy','Datenschutz')+'</a>'+(imprint?' · '+imprint:'')+'</small>'
 }
 export function policy(page,config){
  const privatePreview=isWalkthrough(config)
- const seller=showSeller(config)?'<address>'+escapeText(config.seller)+'<br>'+escapeText(config.address)+'<br>'+help(config)+'</address>':
-  privatePreview?help(config):t('<p>Live sales are closed.</p>','<p>Der Verkauf ist noch nicht freigeschaltet.</p>')+help(config)
- const privacy=page==='privacy',contact=page==='terms'&&globalThis.location?.hash==='#terms/contact'&&!!sellerLink(config)
+ const imprint=imprintLink(config)
+ const seller=[imprint,help(config)].filter(Boolean).join(' · ')
+ const privacy=page==='privacy',contact=page==='terms'&&globalThis.location?.hash==='#terms/contact'&&!!imprint
  const title=contact?t('Seller &amp; <em>contact.</em>','<em>Impressum.</em>'):privacy?t('Your <em>privacy.</em>','Dein <em>Datenschutz.</em>'):privatePreview?t('Preview <em>terms.</em>','Bedingungen für die <em>Vorschau.</em>'):t('Terms of <em>sale.</em>','<em>Verkaufsbedingungen.</em>')
  const links='<div class="shopLinks">'+(privacy?'':'<a href="#privacy">'+t('Privacy','Datenschutz')+'</a>')+
   (privacy||contact?'<a href="#terms">'+(privatePreview?t('Preview terms','Nutzungsbedingungen'):t('Terms of sale','Verkaufsbedingungen'))+'</a>':'')+'</div>'
  const visitor=isPublicPreview(config)
  const previewNotice=visitor?'<p>'+t('Everyone can browse the sample cards. Only invited testers can create their own. ','Die Beispielkarten sind für alle zugänglich. Eigene Karten können derzeit nur eingeladene Personen gestalten. ')+pricing(config)+'.</p>':''
  const details=contact?seller+(visitor?previewNotice:'<p>'+t('For help with an order, include the order number from My cards. Keep your card link and payment details private.','Bei Fragen zu einer Bestellung gib bitte die Bestellnummer aus „Meine Karten“ an. Behalte deinen Kartenlink und deine Zahlungsdaten für dich.')+'</p>'):
-  (seller?'<h2>'+(privatePreview?t('Contact','Kontakt'):t('Seller and contact','Verkäufer und Kontakt'))+'</h2>'+seller:'')+
+  (seller?'<h2>'+t('Contact','Kontakt')+'</h2><p>'+seller+'</p>':'')+
   (visitor&&!privacy?previewNotice:'')+(de?germanPolicy:englishPolicy)(privacy,privatePreview,config)
  return '<article class="shopPolicy"><a href="#story">← '+t('Home','Startseite')+'</a><h1>'+title+'</h1>'+details+(privacy?providers(privatePreview):'')+links+'</article>'
 }

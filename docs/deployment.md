@@ -134,7 +134,7 @@ Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
 | `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | A restricted live key for reading and creating Checkout Sessions and the distinct signing secret from the live endpoint. Store both as Worker secrets. |
 | `SUPPORT_EMAIL` | Dedicated public inbox for the footer, account help, privacy and terms pages, and Stripe Checkout. It can be configured before opening sales. |
-| `SELLER_NAME`, `SELLER_ADDRESS` | Only enter approved public details. Live checkout requires both and a valid support inbox. Test and paused storefronts omit the seller name and address. |
+| `SELLER_NAME`, `SELLER_ADDRESS` | Set as Worker secrets. Live checkout requires both and a valid support inbox. Only the public live `/impressum` page renders these details. It requests no indexing or caching. Anyone can still read or copy it. Test and paused storefronts omit them. |
 | `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
 | `FIRST_CARD_FREE` | Public test and live storefronts offer one free card per verified Google account by default. Set to `no` to stop new claims. The private walkthrough stays free and separate. |
 

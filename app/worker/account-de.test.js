@@ -19,7 +19,7 @@ test('German account, privacy and checkout text preserve names, prices and links
   globalThis[key]=value
   t.after(()=>delete globalThis[key])
  }
- const account=await import('../public/make/account.js?v=23')
+ const account=await import('../public/make/account.js?v=24')
  const {shopHome,policy,agreement,gate,orderConfirmation}=await import('../public/make/shop.js')
  const counter={remaining:1,limit:2}
  const config={public:true,service:'walkthrough',account:{scope:'guest:test',name:'Guest'},supportEmail:'hello@example.test',
@@ -44,12 +44,15 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.doesNotMatch(privacy,/Stripe|Signing in|<address>/)
  assert.match(policy('terms',config),/deiner Einladung/)
  assert.equal(agreement(config),'')
- const live={...config,service:'live',price:199,seller:'Pictures & Words',address:'Lindenweg 2'}
+ const live={...config,service:'live',price:199}
  assert.match(gate(live),/Mit Google anmelden/)
  assert.match(gate(live),/auth\/login\?returnTo=%2F%23create%2Fchat/)
  assert.match(agreement(live),/Verkaufsbedingungen/)
  assert.match(policy('terms',live),/CHF 1\.99/)
- assert.match(policy('privacy',live),/Pictures &amp; Words<br>Lindenweg 2/)
+ for(const html of [gate(live),policy('terms',live),policy('privacy',live),agreement(live)]){
+  assert.match(html,/href="\/impressum\?lang=de">Impressum/)
+  assert.doesNotMatch(html,/<address>|noch nicht freigeschaltet|Einladung|Private Vorschau/)
+ }
  const offer={...live,firstFree:true}
  shopHome(offer)
  assert.match(element('shopPrice').textContent,/erste Karte ist gratis.*CHF 1\.99 pro Karte/)
@@ -61,14 +64,14 @@ test('German account, privacy and checkout text preserve names, prices and links
  const pilot={...live,offerEnabled:false,firstFree:false}
  shopHome(pilot)
  assert.match(element('shopPrice').textContent,/CHF 1\.99 pro Karte.*Erst ansehen/)
- assert.match(element('shopSupport').innerHTML,/href="#terms\/contact">Impressum/)
+ assert.match(element('shopSupport').innerHTML,/href="\/impressum\?lang=de">Impressum/)
  assert.match(agreement(pilot),/im nächsten Schritt bei Stripe.*Fotos.*Überraschungen/)
  assert.doesNotMatch(policy('terms',pilot)+policy('privacy',pilot),/gratis|kostenlos|Angebot/i)
  assert.match(policy('terms',pilot),/CHF 1\.99.*Zahlung bei Stripe bestätigst.*30 Tage/)
  assert.match(orderConfirmation({state:'paid',service:'live',amount:199}),/Zahlung über CHF 1\.99 erhalten/)
  assert.match(orderConfirmation({state:'paid',service:'test',amount:199}),/CHF 1\.99 bestätigt.*nichts abgebucht/)
  location.hash='#terms/contact'
- assert.match(policy('terms',pilot),/Impressum.*Pictures &amp; Words.*Lindenweg 2.*Bestellnummer.*Datenschutz/)
+ assert.match(policy('terms',pilot),/Impressum.*href="\/impressum\?lang=de".*Bestellnummer.*Datenschutz/)
  const visitor={...pilot,service:'walkthrough',account:null,publicPreview:true}
  account.initAccount(visitor)
  shopHome(visitor)
@@ -76,8 +79,8 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.match(element('account').innerHTML,/href="\/\?signin=1".*Anmelden/)
  assert.match(gate(visitor),/nur eingeladene Personen.*Vorschaupasswort.*href="\/\?signin=1".*Beispielkarten/)
  assert.doesNotMatch(gate(visitor),/Google anmelden|Stripe|gratis/)
- assert.match(policy('terms',visitor),/Impressum.*Lindenweg 2.*CHF 1\.99/)
- assert.match(policy('privacy',visitor),/Pictures &amp; Words.*OpenAI/)
+ assert.doesNotMatch(policy('terms',visitor)+policy('privacy',visitor),/impressum|<address>/)
+ assert.match(policy('privacy',visitor),/hello@example.test.*OpenAI/)
  location.hash='#terms'
  assert.match(policy('terms',visitor),/Beispielkarten.*eingeladene Personen.*CHF 1\.99/)
 })

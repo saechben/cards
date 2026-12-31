@@ -13,6 +13,8 @@ export const isWalkthrough=config=>config?.public===true&&config.service==='walk
 export const isPublicPreview=config=>isWalkthrough(config)&&config.publicPreview===true&&!config.account
 export const isPreviewGuest=config=>isWalkthrough(config)&&typeof config.account?.scope==='string'&&config.account.scope.startsWith('guest:')
 export const firstFree=config=>config.public===true&&config.firstFree===true&&['live','test'].includes(config.service)
+export const imprintLink=(config,newTab=false)=>config.service==='live'||config.imprint===true?
+ '<a '+(newTab?'target="_blank" rel="noopener" ':'')+'href="/impressum?lang='+(de?'de':'en')+'">'+t('Seller &amp; contact','Impressum')+'</a>':''
 
 // Counts are advisory. A stale tab must never block a new draft or an edit.
 function validUsage(value){
@@ -109,7 +111,7 @@ function showAccount(failed=false){
     t('Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.','Gestalte deine Karte, sieh dir deine Bestellungen an und lade eine Kopie herunter. Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.'))+'</p>'+
    googleSignIn())+
   '<p class="accountAlert" role="alert" hidden></p>'+
-  '<div class="accountFoot"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+
+  '<div class="accountFoot"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+imprintLink(config,true)+
   (owner?'<button type="button">'+(guest?t('Leave preview','Vorschau verlassen'):t('Sign out','Abmelden'))+'</button>':'')+'</div>'
  const foot=dialog.querySelector('.accountFoot')
  if(/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(config.supportEmail)){

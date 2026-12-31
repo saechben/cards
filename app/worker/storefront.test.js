@@ -86,8 +86,41 @@ test('support links work without a seller address and cannot enable live payment
  assert.equal(bookmark.service,'disabled')
  assert.equal(bookmark.firstFree,false)
  assert.equal(live.service,'live')
- assert.equal(live.address,env.SELLER_ADDRESS)
+ assert.equal(live.imprint,true)
+ assert.equal(live.address,undefined)
+ assert.equal(live.seller,undefined)
  assert.ok(policy('privacy',live).includes('href="mailto:hello@example.test"'))
+})
+
+test('only the dedicated live imprint discloses seller details, in either language',async()=>{
+ const {env,dispatch,config,signIn}=await setup()
+ Object.assign(env,{SELLER_NAME:'Example & Co',SELLER_ADDRESS:'Test Street 1\n<City>',SUPPORT_EMAIL:'hello@example.test'})
+ const {cookie}=await signIn('sam')
+ const page='/impressum'
+ assert.equal((await dispatch(page)).status,404)
+ Object.assign(env,{STRIPE_MODE:'live',STRIPE_SECRET_KEY:'rk_live_fixture'})
+ assert.equal((await dispatch(page)).status,404)
+ env.ENABLE_SALES='yes'
+ for(const client of [await config(),await config(cookie),await config('','?stripe=test')]){
+  assert.equal(client.imprint,true)
+  assert.doesNotMatch(JSON.stringify(client),/Test Street|Example & Co/)
+ }
+ for(const [lang,title] of [['de','Impressum'],['en','Seller &amp; contact']]){
+  const res=await dispatch(page+'?lang='+lang)
+  assert.equal(res.status,200)
+  assert.match(res.headers.get('Cache-Control'),/no-store/)
+  assert.match(res.headers.get('X-Robots-Tag'),/noindex/)
+  const body=await res.text()
+  assert.ok(body.includes('<h1>'+title+'</h1>'))
+  assert.match(body,/Example &amp; Co/)
+  assert.match(body,/Test Street 1\n&lt;City&gt;/)
+  assert.match(body,/mailto:hello@example.test/)
+  assert.doesNotMatch(body,/<City>|<script|fixture/)
+ }
+ assert.equal(await (await dispatch(page,{method:'HEAD'})).text(),'')
+ assert.equal((await dispatch(page,{method:'POST'})).status,405)
+ env.DEARLY_MODE='walkthrough'
+ assert.doesNotMatch(await (await dispatch(page,{headers:{cookie}})).text(),/Test Street/)
 })
 
 test('the public Worker serves the storefront, but sales require a configured API and matching Stripe environment',async()=>{

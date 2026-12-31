@@ -7,7 +7,8 @@ import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
 import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable,offerEnabled} from './payments.js'
-import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
+import {checkoutMode,storefront,listOrders,snapshot} from './storefront.js'
+import {imprintPage} from './imprint.js'
 import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
 import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
@@ -167,7 +168,7 @@ async function api(request,env,ctx,url,owner,account){
   // A bookmarked test link must never turn into a live checkout after launch.
   const privateSandbox=account?.privateSandbox
   const displayMode=mode==='live'&&url.searchParams.get('stripe')==='test'?'disabled':mode
-  const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
+  const info={supportEmail:supportEmail(env),imprint:env.DEARLY_MODE==='public'&&mode==='live'}
   const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,displayMode)])
   return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,offerEnabled:offerEnabled(env,displayMode),account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:privateSandbox?'test':displayMode,privateSandbox,price,currency})
@@ -293,6 +294,7 @@ export default {async fetch(request,env,ctx,owner,account){
  const url=new URL(request.url)
  try{
   if(url.pathname.startsWith('/api/'))return await api(request,env,ctx,url,owner,account)
+  if(url.pathname==='/impressum')return imprintPage(request,env)
   const path=url.pathname.slice(1)
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})

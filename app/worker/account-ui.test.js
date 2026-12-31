@@ -95,27 +95,31 @@ test('the first-card offer follows the account and keeps test checkout and invit
  assert.doesNotMatch(gate(preview)+policy('terms',preview)+policy('privacy',preview),/first card|offer|Stripe/)
 })
 
-test('the paid pilot discloses the seller, total and upload before purchase',t=>{
+test('the paid pilot links to seller details and discloses the total and upload before purchase',t=>{
  const nodes={shopPrice:{},shopSupport:{}}
  install(t,'document',{getElementById:id=>nodes[id]})
  install(t,'location',{hash:'#create/photos'})
- const live={...owner,service:'live',firstFree:false,offerEnabled:false,price:199,
-  seller:'Photos & Stories',address:'Example <2>',supportEmail:'support@example.test'}
+ const live={...owner,service:'live',firstFree:false,offerEnabled:false,price:199,supportEmail:'support@example.test'}
  shopHome(live)
  assert.match(nodes.shopPrice.textContent,/CHF 1\.99 per card.*Preview/)
- assert.match(nodes.shopSupport.innerHTML,/href="#terms\/contact".*mailto:support@example.test/)
+ assert.match(nodes.shopSupport.innerHTML,/href="\/impressum\?lang=en">Seller &amp; contact.*mailto:support@example.test/)
  assert.match(gate(live),/CHF 1\.99.*30-day/)
  assert.match(agreement(live),/Stripe.*uploads your card.*hidden surprises/)
+ assert.match(agreement(live),/target="_blank" rel="noopener" href="\/impressum\?lang=en"/)
  assert.doesNotMatch(agreement({...live,offerEnabled:true,firstFree:true}),/Stripe/)
  const terms=policy('terms',live),privacy=policy('privacy',live)
+ for(const html of [gate(live),terms,privacy,agreement({...live,firstFree:true}),gate({...live,service:'disabled',imprint:true})]){
+  assert.match(html,/href="\/impressum\?lang=en"/)
+  assert.doesNotMatch(html,/<address>|Live sales are closed|invitation|Private preview/)
+ }
  assert.doesNotMatch(terms+privacy,/\bfree\b|first card|offer/i)
  assert.match(terms,/CHF 1\.99.*corrections.*confirm payment on Stripe.*30 days/)
  assert.match(privacy,/support code.*OpenAI.*320 pixels.*Cloudflare.*United States/)
  location.hash='#terms/contact'
- const imprint=policy('terms',live)
- assert.match(imprint,/Photos &amp; Stories<br>Example &lt;2&gt;.*mailto:support@example.test/)
+ const imprint=policy('terms',{...live,seller:'Photos & Stories',address:'Example <2>'})
+ assert.match(imprint,/href="\/impressum\?lang=en".*mailto:support@example.test/)
  assert.match(imprint,/href="#privacy".*href="#terms"/)
- assert.doesNotMatch(imprint,/CHF|<2>/)
+ assert.doesNotMatch(imprint,/CHF|<address>|Photos &amp; Stories|Example/)
 })
 
 test('receipts show the actual historical amount and support sees no card token',()=>{
@@ -175,8 +179,7 @@ test('visitors can browse terms, proposed pricing and contact before accessing t
  const location={hash:'#create',replace(path){this.redirect=path}}
  install(t,'location',location)
  const account=await import('../public/make/account.js?test='+crypto.randomUUID())
- const visitor={public:true,service:'walkthrough',publicPreview:true,account:null,price:199,
-  supportEmail:'support@example.test',seller:'Example & Co',address:'Example <2>'}
+ const visitor={public:true,service:'walkthrough',publicPreview:true,account:null,price:199,supportEmail:'support@example.test'}
  account.initAccount(visitor)
  shopHome(visitor)
  assert.equal(nodes.shopPrice.hidden,false)
@@ -184,14 +187,14 @@ test('visitors can browse terms, proposed pricing and contact before accessing t
  assert.match(nodes.account.innerHTML,/href="\/\?signin=1".*Sign in/)
  assert.doesNotMatch(nodes.account.innerHTML,/aria-haspopup|auth\/login/)
  events.click({target:{closest:()=>true}})
- assert.match(nodes.shopSupport.innerHTML,/href="#terms\/contact"/)
+ assert.match(nodes.shopSupport.innerHTML,/mailto:support@example.test/)
+ assert.doesNotMatch(nodes.shopSupport.innerHTML+gate(visitor),/impressum/)
  assert.match(gate(visitor),/invited testers.*password.*href="\/\?signin=1".*href="#gallery"/)
  assert.doesNotMatch(gate(visitor),/auth\/login|Stripe|first card|free/i)
  assert.equal(agreement(visitor),'')
- assert.match(policy('terms',visitor),/Example &amp; Co.*Example &lt;2&gt;.*CHF 1\.99/)
- assert.match(policy('privacy',visitor),/Example &amp; Co.*OpenAI/)
- location.hash='#terms/contact'
- assert.match(policy('terms',visitor),/Example &amp; Co.*support@example.test.*#privacy/)
+ assert.match(policy('terms',visitor),/support@example.test.*CHF 1\.99/)
+ assert.match(policy('privacy',visitor),/support@example.test.*OpenAI/)
+ assert.doesNotMatch(policy('terms',visitor)+policy('privacy',visitor),/impressum|<address>/)
  for(const hash of ['#password-error','#login-error']){
   location.hash=hash
   events.hashchange()
@@ -203,5 +206,5 @@ test('visitors can browse terms, proposed pricing and contact before accessing t
  shopHome(signedIn)
  assert.equal(nodes.shopPrice.hidden,true)
  assert.match(nodes.account.innerHTML,/aria-haspopup="dialog".*Guest/)
- assert.doesNotMatch(policy('terms',signedIn),/Example &amp; Co|CHF|Sales haven’t opened/)
+ assert.doesNotMatch(policy('terms',signedIn),/impressum|CHF|Sales haven’t opened/)
 })

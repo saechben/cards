@@ -1,5 +1,5 @@
-import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=23'
-import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=31'
+import {initAccount,accountControls,googleSignIn,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=24'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=32'
 import {readReply,report,reportStartup} from './recovery.js?v=4'
 import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
@@ -718,7 +718,7 @@ async function route(){
   if(seq!==epoch)return
   if(root==='order'&&isWalkthrough(config)){location.replace('#story');return}
   if(root==='terms'||root==='privacy'){
-   const terms=arg==='contact'&&config.seller?t('Seller & contact','Impressum'):
+   const terms=arg==='contact'&&imprintLink(config)?t('Seller & contact','Impressum'):
     isWalkthrough(config)?t('Preview terms','Vorschaubedingungen'):t('Terms of sale','Verkaufsbedingungen')
    document.title='Dear Memori · '+(root==='terms'?terms:t('Privacy','Datenschutz'))
    return asPage(policy(root,config))
