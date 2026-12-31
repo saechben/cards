@@ -20,7 +20,7 @@ export function failure(request,code,timeoutSource){
 export async function browserIssue(request,env,owner){
  // No browser-provided text, bodies, stack traces or arbitrary log fields.
  const event=request.headers.get('X-Dearly-Issue')
- if(env.DEARLY_MODE!=='walkthrough'||!owner||request.method!=='POST'||
+ if(!['walkthrough','public'].includes(env.DEARLY_MODE)||!owner||request.method!=='POST'||
     request.headers.get('Origin')!==env.APP_ORIGIN||!clientEvents.has(event)||
     Number(request.headers.get('Content-Length'))>0)
   return new Response(null,{status:400})

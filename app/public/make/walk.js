@@ -1,5 +1,5 @@
-import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=22'
-import {agreement,gate,shopHome,policy} from './shop.js?v=29'
+import {initAccount,accountControls,googleSignIn,sessionSignIn,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=23'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=31'
 import {readReply,report,reportStartup} from './recovery.js?v=4'
 import {collectJob,studioWaitMs} from './collect-job.js?v=2'
 import {de} from './locale.js?v=1'
@@ -25,7 +25,7 @@ const newId=()=>crypto.randomUUID()
 const empty=()=>({id:newId(),studio:true,photos:[],ratios:[],motion:'auto',language:'',style:'pine',pages:[],name:'',sign:'',channel:'write',turns:[],question:'',lettering:'hand',prompt:'',change:'',gift:'',secret:'',remaining:3,step:'photos'})
 let data=empty(),db,config,busy=false,epoch=0
 let sharing,writing,creating=false,trayOpen,importing,feedbackRequest,storageFailed=false,storageConflict=false
-function issue(stage){if(isWalkthrough(config))report(stage)}
+function issue(stage){if(config?.public&&config.account)report(stage)}
 addEventListener('error',()=>issue('runtime'))
 addEventListener('unhandledrejection',()=>issue('promise'))
 const btn=(a,t,cls='pill',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+t+'</button>'
@@ -320,7 +320,8 @@ function photos(){
  (has?'<small class="photoCount">'+has+t(' / 12 photos',' / 12 Fotos')+'</small>':'')+
  templatePicker(data.template)+
  '<div class="startActions">'+btn('story',(returning?t('Back to interview ','Zurück zum Interview '):has?t('Tell me your story ','Erzähl mir davon '):t('Continue without photos ','Ohne Fotos weiter '))+arrow,has||returning?'pill':'link')+'</div>'+
- limitNotice()+'<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+'</section>'
+ limitNotice()+'<div class="draftTools">'+(old?btn('resume',t('Return to preview','Zurück zur Vorschau'),'link'):'')+(old||has||data.prompt||data.turns.length?btn('reset',t('Start over','Neu anfangen'),'quiet'):'')+(lastOrder()?'<a class="quiet" href="#order/'+lastOrder()+'">'+t('Last order','Letzte Bestellung')+'</a>':'')+'</div>'+savedList()+
+ (config.public?'<a class="quiet dataUse" href="#privacy" target="_blank" rel="noopener">'+t('How we use your photos and interview','So verwenden wir Fotos und Interview')+'</a>':'')+'</section>'
 }
 const pen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>'
 const wave='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>'
@@ -471,8 +472,9 @@ function preview(){
  '<div class="changes"><b>'+(de?'Noch '+data.remaining+' '+(data.remaining===1?'Änderung':'Änderungen'):data.remaining+' '+(data.remaining===1?'change':'changes')+' left')+'</b>'+
  (data.remaining?(config.ai?composer():'<div class="demoEdits">'+t('Connect the writer to request changes.','Stell die Verbindung wieder her, um etwas zu ändern.')+'</div>'):'<p>'+t('All three changes have been used.','Alle drei Änderungen sind aufgebraucht.')+'</p>')+'</div>'+
  '<details id="stampExtras" class="extras stampEditor"><summary>'+t('Stamp surprise','Überraschung unter der Briefmarke')+'</summary>'+stampFields()+'</details>'+
- checkoutPanel()+feedbackPanel(data.feedbackSent,data)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
+ (previousLink()?sharePanel(data.shared):'')+checkoutPanel()+feedbackPanel(data.feedbackSent,data)+btn('reset',t('Start a new card','Neue Karte gestalten'),'quiet')+'</section></div>'
 }
+const previousLink=()=>config.public&&!isWalkthrough(config)&&!config.privateSandbox&&activeLink(data.shared)
 function checkoutPanel(){
  if(isWalkthrough(config))return sharePanel(data.shared)
  const test=config.service==='demo',available=config.service==='test'||config.service==='live'
@@ -480,13 +482,14 @@ function checkoutPanel(){
   return btn('openFree',t('View my free card','Meine Gratiskarte ansehen'))
  if(firstFree(config))return '<div class="bill"><b>'+t('Your first card','Deine erste Karte')+'</b><b>'+t('Free','Gratis')+'</b></div>'+
   agreement(config)+btn('checkout',t('Get my free card','Gratiskarte erhalten'),'pill',true)+
-  '<small>'+t('No payment details needed. Additional cards cost CHF '+config.price/100+' each.','Keine Zahlungsdaten nötig. Jede weitere Karte kostet CHF '+config.price/100+'.')+'</small>'
+  '<small>'+t('No payment details needed. Additional cards cost '+amount(config)+' each.','Keine Zahlungsdaten nötig. Jede weitere Karte kostet '+amount(config)+'.')+'</small>'
  const original=config.public&&available&&data.freeDelivery?
   '<small class="terms">'+t('Your free card is unchanged. This version is a separate purchase.','Deine Gratiskarte bleibt unverändert. Diese Version kostet extra.')+
   ' <a href="#order/'+h(data.freeDelivery)+'">'+t('View original','Original ansehen')+'</a></small>':''
- return original+'<div class="bill"><b>'+t('Digital card','Digitale Karte')+'</b><b>CHF '+config.price/100+'</b></div>'+
+ const bill=original+'<div class="bill"><b>'+t('One digital card · Total','Eine digitale Karte · Gesamt')+'</b><b>'+amount(config)+'</b></div>'
+ return bill+
  (config.public&&available?agreement(config):'')+
- btn('checkout',test?t('Try demo checkout','Bezahlung ausprobieren'):!available?t('Checkout unavailable','Bezahlung nicht verfügbar'):config.service==='test'?t('Test Stripe checkout','Stripe-Zahlung testen'):t('Pay CHF ','CHF ')+config.price/100+t(' with Stripe',' mit Stripe bezahlen'),'pill',config.service==='disabled'||config.public)+
+ btn('checkout',test?t('Try demo checkout','Bezahlung ausprobieren'):!available?t('Checkout unavailable','Bezahlung nicht verfügbar'):config.service==='test'?t('Test Stripe checkout','Stripe-Zahlung testen'):t('Pay ','')+amount(config,true)+t(' with Stripe',' mit Stripe bezahlen'),'pill',config.service==='disabled'||config.public)+
  (config.public?(config.service==='test'?'<small>'+t('Test payment only. No real charge.','Testzahlung. Es wird nichts abgebucht.')+'</small>':''):
  '<small class="terms">'+(test?t('Demo only. No charge. ','Demo ohne Zahlung. '):t('Stripe test mode. ','Stripe-Testmodus. '))+t('Your 30-day link is private to this preview. You can share the HTML download.','Dein 30-Tage-Link gilt nur für diese Vorschau. Die HTML-Datei kannst du teilen.')+'</small>')
 }
@@ -608,17 +611,17 @@ async function checkout(){
  if(!data.order)data.order=newId()
  if(!await save())throw Error(t('Please enable browser storage to continue.','Aktiviere den Browserspeicher, um fortzufahren.'))
  let result
- try{result=await request('checkout',{id:data.order,expected:config.service,firstFree:free,acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
+ try{result=await request('checkout',{id:data.order,language,expected:config.service,expectedAmount:free?0:config.price,firstFree:free,
+  acceptTerms:!!$('#acceptTerms')?.checked,card:approvedCard()})}
  catch(e){
   if([409,410].includes(e.status)){
    data.order='';await save()
-   if(free){
-    // Another tab may already have redeemed it. Refresh the offer and
-    // require fresh confirmation before ever going to a paid checkout.
-    await configure()
-    if(location.hash==='#create/preview')draw(false)
-    if(!firstFree(config))e.message=t('Your free card is no longer available. Check My cards. You haven’t been charged.','Deine Gratiskarte ist nicht mehr verfügbar. Schau unter „Meine Karten“ nach. Es wurde nichts abgebucht.')
-   }
+   // A previous tab may have claimed the offer or seen a different price.
+   // Always show a fresh, unchecked quote. Never retry checkout automatically.
+   await configure()
+   if(location.hash==='#create/preview')draw(false)
+   if(free&&!firstFree(config))e.message=t('Your free card is no longer available. Check My cards. You haven’t been charged.','Deine Gratiskarte ist nicht mehr verfügbar. Schau unter „Meine Karten“ nach. Es wurde nichts abgebucht.')
+   else e.message=t('Checkout changed. Check My cards for an existing order and review the price before trying again.','Der Kaufvorgang hat sich geändert. Prüfe „Meine Karten“ und den aktuellen Preis, bevor du es erneut versuchst.')
   }
   throw e
  }
@@ -638,17 +641,20 @@ function asPage(content){
  scrollTo(0,0)
 }
 let delivery,link
-async function order(id){
+async function order(id,checks=0){
  const status=await request('order',{id})
  if(location.hash!=='#order/'+id)return
  if(status.state==='pending'){
   document.title=t('Dear Memori · Payment pending','Dear Memori · Zahlung ausstehend')
   const resume=status.url?'<a class="pill" href="'+h(status.url)+'">'+t('Resume checkout','Weiter zur Zahlung')+'</a>':''
-  asPage(intro(t('Payment <em>pending.</em>','Zahlung <em>ausstehend.</em>'),status.url?t('This checkout is still open. If you already paid, check the status before trying again.','Die Zahlung ist noch offen. Falls du schon bezahlt hast, prüfe zuerst den Status.'):t('Waiting for Stripe to confirm your payment. You can safely check again.','Wir warten auf die Zahlungsbestätigung von Stripe. Du kannst den Status erneut prüfen.'))+
-   resume+' '+btn('refresh',t('Check status','Status prüfen'),'link')+(data.order===id?' '+btn('resume',t('Back to preview','Zurück zur Vorschau'),'link'):''))
-  if(!status.url){
+  const outdated=Number.isSafeInteger(status.amount)&&status.amount!==config.price
+  const reason=outdated?t('This checkout has an earlier price. If you already paid, check the status or contact us before paying again.','Für diese Bestellung galt ein früherer Preis. Wenn du bereits bezahlt hast, prüfe den Status oder kontaktiere uns, bevor du erneut bezahlst.'):
+   config.service==='disabled'?t('New payments are paused. You can still check an existing payment.','Neue Zahlungen sind pausiert. Den Status deiner Zahlung kannst du weiterhin prüfen.'):''
+  asPage(intro(t('Payment <em>pending.</em>','Zahlung <em>ausstehend.</em>'),reason||(status.url?t('This checkout is still open. If you already paid, check the status before trying again.','Die Zahlung ist noch offen. Falls du schon bezahlt hast, prüfe zuerst den Status.'):t('Waiting for Stripe to confirm your payment. You can safely check again.','Wir warten auf die Zahlungsbestätigung von Stripe. Du kannst den Status erneut prüfen.')))+
+   resume+' '+btn('refresh',t('Check status','Status prüfen'),'link')+(data.order===id?' '+btn('resume',t('Back to preview','Zurück zur Vorschau'),'link'):'')+orderHelp(id,config))
+  if(!status.url&&!reason&&checks<6){
    const seq=epoch
-   setTimeout(()=>{if(seq===epoch&&location.hash==='#order/'+id)locked(()=>order(id))},5000)
+   setTimeout(()=>{if(seq===epoch&&location.hash==='#order/'+id)locked(()=>order(id,checks+1))},5000)
   }
   return
  }
@@ -658,9 +664,9 @@ async function order(id){
  link=location.origin+(config.privateSandbox?'/?stripe=test':'/')+'#card/'+status.token
  document.title=t('Dear Memori · Your card','Dear Memori · Deine Karte')
  asPage('<div class="proof"><div>'+intro(config.privateSandbox?t('Your test <em>card.</em>','Deine <em>Testkarte.</em>'):t('Yours to <em>share.</em>','Bereit zum <em>Teilen.</em>'))+
- '<p>'+(status.state==='free'?t('Your first card is free. Enjoy sharing it!','Deine erste Karte ist gratis. Viel Freude beim Verschenken!'):status.state==='demo'?t('Demo complete. No payment was taken.','Demo abgeschlossen. Es wurde nichts abgebucht.'):status.service==='live'?t('Payment received. Your card is ready.','Zahlung erhalten. Deine Karte ist bereit.'):t('Stripe test payment confirmed. No real charge.','Stripe-Testzahlung bestätigt. Es wurde nichts abgebucht.'))+'</p>'+
- '<div class="demoNotice">'+(config.public&&!config.privateSandbox?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleDateString(de?'de-CH':'en-GB',{day:'numeric',month:'long',year:'numeric'})+t('. Download a copy to keep it.','. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
- '<small class="orderInfo">'+t('Order ','Bestellung ')+h(id)+'</small>'+
+ '<p>'+orderConfirmation(status)+'</p>'+
+ '<div class="demoNotice">'+(config.public&&!config.privateSandbox?t('Anyone with this link can open the card without signing in until ','Alle mit diesem Link können die Karte ohne Anmeldung öffnen. Gültig bis '):t('This preview link works for the owner until ','Dieser Vorschau-Link gilt für dich bis '))+new Date(status.expires).toLocaleString(de?'de-CH':'en-GB',{dateStyle:'long',timeStyle:'short'})+t(' local time. Download a copy to keep it.',' Uhr Ortszeit. Lade eine Kopie zum Aufbewahren herunter.')+'</div>'+
+ orderHelp(id,config)+
  '<label class="mkField">'+t('Card link','Kartenlink')+'<input readonly id="cardLink" value="'+h(link)+'"></label>'+
  '<div class="proofActions">'+btn('copy',t('Copy link','Link kopieren'))+'<a class="link" href="'+h(link)+'" target="_blank" rel="noopener">'+t('Open card','Karte öffnen')+'</a></div>'+
  btn('download',t('Download interactive card','Interaktive Karte herunterladen'),'minor download')+'<small>'+t('One HTML file with the pictures included. Open it in a browser, even offline.','Eine HTML-Datei mit allen Bildern. Du kannst sie im Browser öffnen, auch offline.')+'</small>'+
@@ -712,13 +718,17 @@ async function route(){
   if(seq!==epoch)return
   if(root==='order'&&isWalkthrough(config)){location.replace('#story');return}
   if(root==='terms'||root==='privacy'){
-   document.title='Dear Memori · '+(root==='terms'?(isWalkthrough(config)?t('Preview terms','Vorschaubedingungen'):t('Terms of sale','Verkaufsbedingungen')):t('Privacy','Datenschutz'))
+   const terms=arg==='contact'&&config.seller?t('Seller & contact','Impressum'):
+    isWalkthrough(config)?t('Preview terms','Vorschaubedingungen'):t('Terms of sale','Verkaufsbedingungen')
+   document.title='Dear Memori · '+(root==='terms'?terms:t('Privacy','Datenschutz'))
    return asPage(policy(root,config))
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
    document.title=t('Dear Memori · Sign in','Dear Memori · Anmelden')
    return asPage(root==='order'?intro(t('Your <em>order.</em>','Deine <em>Bestellung.</em>'),t('Sign in with the account you used at checkout.','Melde dich mit dem Konto an, das du beim Bezahlen benutzt hast.'))+googleSignIn():gate(config))
   }
+  // Stripe returns and account purchases work even if local drafts are blocked.
+  if(root==='order')return await order(arg)
   opened??=storage().catch(error=>{opened=undefined;throw error})
   await opened
   if(seq!==epoch)return
@@ -732,7 +742,6 @@ async function route(){
    }
   }
   if(seq!==epoch)return
-  if(root==='order')return await order(arg)
   if(!arg||arg==='new'){
    await switchCard()
    if(seq!==epoch)return
@@ -774,6 +783,13 @@ async function route(){
    return draw()
   }
   const expired=e.status===401
+  if((root==='order'||root==='card')&&[404,410].includes(e.status)){
+   const buyer=root==='order'
+   return asPage(intro(buyer?t('Order unavailable','Bestellung nicht verfügbar'):t('This link is no longer available','Dieser Link ist nicht mehr verfügbar'),
+    buyer?t('Check My cards using the account you paid with. If you have a receipt, contact us before paying again.','Öffne „Meine Karten“ mit dem Konto, mit dem du bezahlt hast. Falls du einen Beleg hast, kontaktiere uns, bevor du erneut bezahlst.'):
+    t('The link may have expired or been removed. Ask the sender for a new copy.','Der Link ist eventuell abgelaufen oder wurde gelöscht. Bitte die Person, die dir die Karte geschickt hat, um eine neue Kopie.'))+
+    (buyer?'<a class="pill" href="#account">'+t('My cards','Meine Karten')+'</a>'+orderHelp(arg,config):'')+reference(e))
+  }
   if(!e.status)issue('reader')
   const action=expired?(config?.account?sessionSignIn(config):'<a class="pill" href="/">'+t('Return to sign in','Zur Anmeldung')+'</a>'):btn('refresh',t('Try again','Erneut versuchen'))
   asPage(intro(expired?t('Sign in <em>again.</em>','Erneut <em>anmelden.</em>'):t('A little <em>delay.</em>','Einen <em>Moment.</em>'),h(e.status?e.message:t('We couldn’t open this page. Please try again.','Diese Seite konnte nicht geöffnet werden. Versuch es erneut.')))+action+reference(e))
@@ -820,7 +836,7 @@ function canSwitchToVoice(){
 function startLive(){
  if(!canSwitchToVoice())return
  note('')
- live=liveInterview({draft:data.id,lang:language,styleHint:data.template,onStartup:ms=>{if(isWalkthrough(config))reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
+ live=liveInterview({draft:data.id,lang:language,styleHint:data.template,onStartup:ms=>{if(config.public&&config.account)reportStartup(ms)},waiting:data.waiting,question:ask(),turns:data.turns,photos:data.photos.length,request,phase,
   onWait:()=>{data.waiting=true;save()},
   onQuestion:q=>{
    if(trayOpen===undefined&&data.turns.length&&$('#designTray'))$('#designTray').open=true
@@ -1174,7 +1190,7 @@ async function act(action){
    t('Card writing is still offline. Please try again later.','Wir können deine Karte gerade nicht schreiben. Versuche es später erneut.'))
   return
  }
- if(a==='share'&&isWalkthrough(config)&&data.step==='preview'&&!data.layoutOnly){
+ if(a==='share'&&(isWalkthrough(config)||previousLink()&&k!=='create')&&data.step==='preview'&&!data.layoutOnly){
   if(recording||writing||sharing)return
   if(k==='create'&&!valid())throw Error(t('Finish the card before creating a link.','Vervollständige die Karte, bevor du den Link erstellst.'))
   const panel=$('.shareCard')
@@ -1187,7 +1203,7 @@ async function act(action){
    if(storageFailed)$('#mkStorage')?.scrollIntoView({block:'nearest'})
    if(panel?.isConnected){
     const status=panel.querySelector('[role=status]')
-    if(k==='create'||k==='disable')panel.outerHTML=sharePanel(data.shared)
+    if(k==='create'||k==='disable')panel.outerHTML=isWalkthrough(config)||previousLink()?sharePanel(data.shared):''
     else if(status)status.scrollIntoView({block:'nearest'})
    }
   }

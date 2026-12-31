@@ -10,6 +10,7 @@ const envelope='<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9
 const icon=path=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
 
 export const isWalkthrough=config=>config?.public===true&&config.service==='walkthrough'
+export const isPublicPreview=config=>isWalkthrough(config)&&config.publicPreview===true&&!config.account
 export const isPreviewGuest=config=>isWalkthrough(config)&&typeof config.account?.scope==='string'&&config.account.scope.startsWith('guest:')
 export const firstFree=config=>config.public===true&&config.firstFree===true&&['live','test'].includes(config.service)
 
@@ -57,6 +58,7 @@ export function accountControls(){
  if(!config?.public)return ''
  const orders=config.account&&!isWalkthrough(config)
  const label=orders?t('My cards','Meine Karten'):isPreviewGuest(config)?t('Guest','Gast'):config.account?t('Account','Konto'):t('Sign in','Anmelden')
+ if(isPublicPreview(config))return '<a class="accountButton" href="/?signin=1" aria-label="'+label+'" title="'+label+'">'+icon(person)+'<span>'+label+'</span></a>'
  return '<button type="button" class="accountButton" aria-haspopup="dialog" aria-label="'+label+'" title="'+label+'">'+
   icon(orders?envelope:person)+'<span>'+label+'</span></button>'
 }
@@ -67,7 +69,7 @@ export function initAccount(next){
  if(!bound){
   bound=true
   document.addEventListener('click',e=>{
-   if(config?.public&&e.target.closest('.accountButton'))showAccount()
+   if(config?.public&&!isPublicPreview(config)&&e.target.closest('.accountButton'))showAccount()
   })
   window.addEventListener('hashchange',()=>{
    activeDialog?.close()
@@ -77,6 +79,10 @@ export function initAccount(next){
  handleReturn()
 }
 function handleReturn(){
+ if(isPublicPreview(config)){
+  if(['#password-error','#login-error','#account'].includes(location.hash))location.replace('/?signin=1'+(location.hash==='#account'?'':location.hash))
+  return
+ }
  if(!config?.public||!['#login-error','#account'].includes(location.hash))return
  const failed=location.hash==='#login-error'
  history.replaceState(null,'','/#story')

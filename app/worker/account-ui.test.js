@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setImmediate as settle} from 'node:timers/promises'
 import {isPreviewGuest,sessionSignIn} from '../public/make/account.js'
-import {agreement,gate,policy,shopHome} from '../public/make/shop.js'
+import {agreement,gate,orderConfirmation,orderHelp,policy,shopHome} from '../public/make/shop.js'
 
 const guest={public:true,service:'walkthrough',account:{scope:'guest:sample',email:'',name:'Guest'}}
 const owner={...guest,account:{scope:'owner',email:'guest@example.org',name:'Guest'}}
@@ -72,9 +72,9 @@ test('the first-card offer follows the account and keeps test checkout and invit
  const price={}
  install(t,'document',{getElementById:id=>id==='shopPrice'?price:{},querySelector:()=>({}),querySelectorAll:()=>[]})
  install(t,'location',{hash:'#create/chat'})
- const live={...owner,service:'live',firstFree:true,price:1000}
+ const live={...owner,service:'live',firstFree:true,price:199}
  shopHome({...live,account:null})
- assert.match(price.textContent,/new accounts.*CHF 10\.00 per card/)
+ assert.match(price.textContent,/new accounts.*CHF 1\.99 per card/)
  shopHome(live)
  assert.match(price.textContent,/Your first card is free/)
  assert.match(gate(live),/first card is free.*Three edits.*30-day.*download/)
@@ -84,7 +84,7 @@ test('the first-card offer follows the account and keeps test checkout and invit
  shopHome(redeemed)
  assert.doesNotMatch(price.textContent,/free/i)
  assert.match(agreement(redeemed),/after payment/)
- assert.match(policy('terms',redeemed),/once per account.*saving fails.*CHF 10\.00/)
+ assert.match(policy('terms',redeemed),/once per account.*saving fails.*CHF 1\.99/)
  assert.match(policy('privacy',live),/don’t go through Stripe.*free or paid.*record remains after the card expires or you delete it/)
  assert.match(gate({...live,service:'test'}),/first card is free.*No real payments/)
  assert.doesNotMatch(gate({...live,service:'disabled'}),/free/i)
@@ -93,6 +93,41 @@ test('the first-card offer follows the account and keeps test checkout and invit
  assert.equal(price.hidden,true)
  assert.equal(agreement(preview),'')
  assert.doesNotMatch(gate(preview)+policy('terms',preview)+policy('privacy',preview),/first card|offer|Stripe/)
+})
+
+test('the paid pilot discloses the seller, total and upload before purchase',t=>{
+ const nodes={shopPrice:{},shopSupport:{}}
+ install(t,'document',{getElementById:id=>nodes[id]})
+ install(t,'location',{hash:'#create/photos'})
+ const live={...owner,service:'live',firstFree:false,offerEnabled:false,price:199,
+  seller:'Photos & Stories',address:'Example <2>',supportEmail:'support@example.test'}
+ shopHome(live)
+ assert.match(nodes.shopPrice.textContent,/CHF 1\.99 per card.*Preview/)
+ assert.match(nodes.shopSupport.innerHTML,/href="#terms\/contact".*mailto:support@example.test/)
+ assert.match(gate(live),/CHF 1\.99.*30-day/)
+ assert.match(agreement(live),/Stripe.*uploads your card.*hidden surprises/)
+ assert.doesNotMatch(agreement({...live,offerEnabled:true,firstFree:true}),/Stripe/)
+ const terms=policy('terms',live),privacy=policy('privacy',live)
+ assert.doesNotMatch(terms+privacy,/\bfree\b|first card|offer/i)
+ assert.match(terms,/CHF 1\.99.*corrections.*confirm payment on Stripe.*30 days/)
+ assert.match(privacy,/support code.*OpenAI.*320 pixels.*Cloudflare.*United States/)
+ location.hash='#terms/contact'
+ const imprint=policy('terms',live)
+ assert.match(imprint,/Photos &amp; Stories<br>Example &lt;2&gt;.*mailto:support@example.test/)
+ assert.match(imprint,/href="#privacy".*href="#terms"/)
+ assert.doesNotMatch(imprint,/CHF|<2>/)
+})
+
+test('receipts show the actual historical amount and support sees no card token',()=>{
+ assert.match(orderConfirmation({state:'paid',service:'live',amount:650}),/CHF 6\.50 received/)
+ assert.doesNotMatch(orderConfirmation({state:'paid',service:'live'}),/CHF|NaN/)
+ assert.match(orderConfirmation({state:'paid',service:'test',amount:199}),/CHF 1\.99 confirmed.*No real charge/)
+ assert.doesNotMatch(orderConfirmation({state:'free',service:'live',amount:0}),/CHF/)
+ const id=crypto.randomUUID(),supportEmail='support@example.test',token=crypto.randomUUID()
+ const support=orderHelp(id,{supportEmail,token})
+ assert.ok(support.includes(id)&&!support.includes(token))
+ assert.match(support,/href="mailto:support@example.test"/)
+ assert.doesNotMatch(orderHelp('invalid<script>',{supportEmail}),/invalid/)
 })
 
 test('guest menu shows preview controls and ends the session without requesting orders',async t=>{
@@ -130,4 +165,43 @@ test('the preview owner retains their account menu and Google sign-in',async t=>
  await element('button').onclick()
  assert.equal(state.path,'/#story')
  assert.equal(state.reloaded,true)
+})
+
+test('visitors can browse terms, proposed pricing and contact before accessing the invitation gate',async t=>{
+ const nodes={shopPrice:{},shopSupport:{},account:{}},events={}
+ install(t,'document',{getElementById:id=>nodes[id],querySelector:()=>({}),querySelectorAll:()=>[],
+  addEventListener(name,fn){events[name]=fn}})
+ install(t,'window',{addEventListener(name,fn){events[name]=fn}})
+ const location={hash:'#create',replace(path){this.redirect=path}}
+ install(t,'location',location)
+ const account=await import('../public/make/account.js?test='+crypto.randomUUID())
+ const visitor={public:true,service:'walkthrough',publicPreview:true,account:null,price:199,
+  supportEmail:'support@example.test',seller:'Example & Co',address:'Example <2>'}
+ account.initAccount(visitor)
+ shopHome(visitor)
+ assert.equal(nodes.shopPrice.hidden,false)
+ assert.match(nodes.shopPrice.textContent,/Planned price CHF 1\.99 per card.*Sales haven’t opened/)
+ assert.match(nodes.account.innerHTML,/href="\/\?signin=1".*Sign in/)
+ assert.doesNotMatch(nodes.account.innerHTML,/aria-haspopup|auth\/login/)
+ events.click({target:{closest:()=>true}})
+ assert.match(nodes.shopSupport.innerHTML,/href="#terms\/contact"/)
+ assert.match(gate(visitor),/invited testers.*password.*href="\/\?signin=1".*href="#gallery"/)
+ assert.doesNotMatch(gate(visitor),/auth\/login|Stripe|first card|free/i)
+ assert.equal(agreement(visitor),'')
+ assert.match(policy('terms',visitor),/Example &amp; Co.*Example &lt;2&gt;.*CHF 1\.99/)
+ assert.match(policy('privacy',visitor),/Example &amp; Co.*OpenAI/)
+ location.hash='#terms/contact'
+ assert.match(policy('terms',visitor),/Example &amp; Co.*support@example.test.*#privacy/)
+ for(const hash of ['#password-error','#login-error']){
+  location.hash=hash
+  events.hashchange()
+  assert.equal(location.redirect,'/?signin=1'+hash)
+ }
+ location.hash='#story'
+ const signedIn={...visitor,account:guest.account}
+ account.initAccount(signedIn)
+ shopHome(signedIn)
+ assert.equal(nodes.shopPrice.hidden,true)
+ assert.match(nodes.account.innerHTML,/aria-haspopup="dialog".*Guest/)
+ assert.doesNotMatch(policy('terms',signedIn),/Example &amp; Co|CHF|Sales haven’t opened/)
 })

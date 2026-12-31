@@ -4,12 +4,21 @@ import {requestLanguage} from '../public/make/locale.js'
 import {googleButton} from '../public/make/google-button.js'
 import {memes} from '../public/make/memes.js'
 import {providerFetch} from './provider-fetch.js'
-import {sandboxBilling} from './payments.js'
+import {sandboxBilling,price,currency} from './payments.js'
 import {checkoutMode} from './storefront.js'
+import {supportEmail} from './contact.js'
+import {sampleType} from './samples.js'
 
 // The separate recipient reader is handled before this invitation gate.
 const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal.woff2',
  '/media/dm-sans-400-normal.woff2','/media/instrument-serif-400-italic.woff2'])
+// Visitor mode opens the product tour, never the invitation-only studio or account API.
+const landingFiles=new Set(['/','/index.html','/language.js','/app.js','/style.css','/paper.js'])
+function landingFile(path){
+ return landingFiles.has(path)||sampleType(path.slice(1))||
+  /^\/(?:gallery|make)\/[a-z0-9-]+\.(?:js|css)$/.test(path)||
+  /^\/media\/[a-z0-9-]+\.woff2$/.test(path)
+}
 const allowedAPIs=new Set(['/api/config','/api/templates','/api/studio','/api/studio-job','/api/realtime','/api/voice','/api/diagnostic','/api/feedback','/api/share','/api/revoke'])
 const billingAPIs=new Set(['/api/checkout','/api/order','/api/orders','/api/open','/api/delete'])
 const translate=lang=>(english,german)=>lang==='de'?german:english
@@ -40,7 +49,7 @@ function invitation(request,status,headers,signInContent){
   t('We couldn’t open the preview just now. Give it a moment, then try again.','Wir konnten die Vorschau gerade nicht öffnen. Versuch es bitte gleich noch einmal.')
  const content=signInContent??`<em>${status===429?t('Just a moment','Einen Moment bitte'):status<500?t('Let’s start here','Zurück zum Anfang'):t('A little delay','Es dauert etwas länger')}</em>
 <p>${message}</p><a class="retry" href="/">${status>=500?t('Try again from home','Auf der Startseite erneut versuchen'):t('Back to home','Zur Startseite')}</a>`
- const languageLink=(id,label)=>`<a href="/?lang=${id}" lang="${id}" hreflang="${id}" aria-label="${label}"${lang===id?' aria-current="true"':''}>${id.toUpperCase()}</a>`
+ const languageLink=(id,label)=>`<a href="/?${searchParams.get('signin')==='1'?'signin=1&amp;':''}lang=${id}" lang="${id}" hreflang="${id}" aria-label="${label}"${lang===id?' aria-current="true"':''}>${id.toUpperCase()}</a>`
  return new Response(`<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -129,6 +138,13 @@ export async function walkthrough(request,env,ctx){
  if(gateAssets.has(pathname)&&request.method==='GET')return env.ASSETS.fetch(request)
  const account=await accountFor(request,env)
  if(!account){
+  if(env.PUBLIC_PREVIEW==='yes'&&request.method==='GET'&&searchParams.get('signin')!=='1'){
+   if(pathname==='/api/config')return Response.json({
+    public:true,publicPreview:true,account:null,ai:false,service:'walkthrough',
+    firstFree:false,offerEnabled:false,price,currency,supportEmail:supportEmail(env)
+   })
+   if(landingFile(pathname))return app.fetch(request,env,ctx)
+  }
   if(pathname.startsWith('/api/'))return Response.json({error:'Sign in to continue.'},{status:401})
   return pathname==='/'&&request.method==='GET'?signIn(env,request):reject(401)
  }

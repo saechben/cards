@@ -68,18 +68,21 @@
 }
 
 #shopPrice{margin:18px 0 0;font:15px/1.5 DM,sans-serif;color:#655752}
-.siteFooter,.shopLinks{display:flex;justify-content:center;align-items:center;gap:12px 24px;flex-wrap:wrap;font:14px/1.5 DM,sans-serif;color:#665551}
+.siteFooter,.siteFooter #shopSupport:not(:empty),.shopLinks{display:flex;justify-content:center;align-items:center;gap:12px 24px;flex-wrap:wrap;font:14px/1.5 DM,sans-serif;color:#665551}
 .siteFooter{border-top:1px solid var(--line);padding:24px 0 36px}
 .siteFooter :empty{display:none}
-:is(.siteFooter,.shopLinks,.shopPolicy,.shopAgree,.terms) a{text-decoration:underline;text-underline-offset:3px}
+:is(.siteFooter,.shopLinks,.shopPolicy,.shopAgree,.terms,.orderInfo) a{text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.dataUse{display:inline-block}
+.bill b:last-child{white-space:nowrap}
+.review>.terms{margin-bottom:14px}
 .shopGate{max-width:640px;margin:9vh auto 0;text-align:center}
 .shopGate p{max-width:44ch;margin:20px auto 28px}
 .shopGate .shopDetails{font-size:15px;color:var(--gray);line-height:1.55}
 .shopPolicy{max-width:660px;margin:0 auto 70px;text-align:left}
-.shopPolicy h1{margin-top:24px}
+.shopPolicy h1{margin-top:24px;overflow-wrap:anywhere;hyphens:auto}
 .shopPolicy h2{font-size:36px;margin:32px 0 12px}
 .shopPolicy :is(p,address){font:17px/1.55 DM,sans-serif;margin:12px 0;text-wrap:pretty}
-.shopPolicy address{white-space:pre-line}
+.shopPolicy address{white-space:pre-line;overflow-wrap:anywhere}
 .shopPolicy .shopLinks{margin-top:30px;justify-content:flex-start}
 .shopAgree{display:flex;font-size:14px;align-items:flex-start;text-align:left;gap:9px;line-height:1.45;margin:10px 0 15px}
 .shopAgree input{accent-color:var(--red);width:18px;height:18px;flex-shrink:0;margin:1px 0 0}

@@ -2,7 +2,7 @@ import {providerFetch} from './provider-fetch.js'
 import {supportEmail} from './contact.js'
 
 // The first-card offer never changes the price of a Stripe session.
-export const day=86400000,price=1000,currency='chf'
+export const day=86400000,price=199,currency='chf'
 const json=value=>Response.json(value,{headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 const sql=(env,query,...values)=>env.DB.prepare(query).bind(...values)
 const byId=(env,id)=>sql(env,'SELECT * FROM creator_orders WHERE id=?',id).first()
@@ -45,23 +45,26 @@ async function stripe(env,order,origin,verifiedEmail){
   // Keep the original operational prefix so a retry uses the same key across rebrands.
   headers['Idempotency-Key']='dearly-'+await digest(JSON.stringify([order.owner,order.id,order.digest,order.created]))
   headers['Content-Type']='application/x-www-form-urlencoded'
+  const de=order.checkout_language==='de'
   const home=origin+(env.privateSandbox?'/?stripe=test':'/')
   body=new URLSearchParams({
-   mode:'payment',client_reference_id:order.id,'allowed_payment_method_types[0]':'card',
+   mode:'payment',locale:de?'de':'en',client_reference_id:order.id,'allowed_payment_method_types[0]':'card',
    'adaptive_pricing[enabled]':'false',
-   'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(price),
-   'line_items[0][price_data][product_data][name]':'Dear Memori · One digital card','line_items[0][quantity]':'1',
+   'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(order.amount),
+   'line_items[0][price_data][product_data][name]':de?'Dear Memori · Eine digitale Karte':'Dear Memori · One digital card','line_items[0][quantity]':'1',
    success_url:home+'#order/'+order.id,cancel_url:home+'#create/preview'
   })
   if(env.DEARLY_MODE==='public'){
    const inbox=supportEmail(env)
-   const support=inbox?' Help at '+inbox+'.':''
+   const support=inbox?(de?' Hilfe unter ':' Help at ')+inbox+'.':''
    const url=body.get('success_url')
    const message=env.privateSandbox?
-    'No real charge. Return to [your test order]('+url+') to download the card. Only your signed-in test account can open its link.':
-    'After payment, return to [your order]('+url+') to download the card and share its 30-day link.'
+    (de?'Testzahlung ohne Abbuchung. Nur dein angemeldetes Testkonto kann [die Bestellung]('+url+') öffnen und die Karte herunterladen.':
+     'No real charge. Return to [your test order]('+url+') to download the card. Only your signed-in test account can open its link.'):
+    (de?'Nach der Zahlung kannst du unter [deiner Bestellung]('+url+') die Karte herunterladen und den 30 Tage gültigen Link teilen.':
+     'After payment, return to [your order]('+url+') to download the card and share its 30-day link.')
    body.set('custom_text[submit][message]',message+support)
-   body.set('payment_intent_data[description]','Dear Memori digital card with download and 30-day link. '+url+support)
+   body.set('payment_intent_data[description]',(de?'Dear Memori · Digitale Karte mit Download und Link für 30 Tage. ':'Dear Memori digital card with download and 30-day link. ')+url+support)
    // Only the verified account, never an address from the checkout request.
    if(verifiedEmail){
     body.set('customer_email',verifiedEmail)
@@ -80,7 +83,7 @@ async function stripe(env,order,origin,verifiedEmail){
 function verifySession(order,s){
  check(/^cs_[a-zA-Z0-9_]+$/.test(s?.id)&&(!order.checkout||order.checkout===s.id)&&
   order.id===s.client_reference_id&&s.livemode===(order.service==='live')&&
-  s.amount_total===price&&s.currency===currency&&s.mode==='payment',403,'Session does not match.')
+  Number.isSafeInteger(order.amount)&&order.amount>0&&s.amount_total===order.amount&&s.currency===currency&&s.mode==='payment',403,'Session does not match.')
 }
 
 async function reconcile(env,order,session){
@@ -117,7 +120,7 @@ function checkoutLink(session){
  return link.href
 }
 
-function offerEnabled(env,mode){
+export function offerEnabled(env,mode){
  return env.DEARLY_MODE==='public'&&env.FIRST_CARD_FREE!=='no'&&['test','live'].includes(mode)
 }
 export async function firstCardAvailable(env,owner,mode){
@@ -147,16 +150,19 @@ async function deliverFree(env,order){
  return json({id:order.id})
 }
 
-export async function checkout(env,owner,{id,card,expected,firstFree=false},origin,verifiedEmail){
+export async function checkout(env,owner,{id,card,expected,expectedAmount,language,firstFree=false},origin,verifiedEmail){
  const mode=service(env)
  check(owner&&isId(id)&&expected===mode&&mode!=='disabled',409,'Checkout settings changed. Refresh first.')
  if(env.DEARLY_MODE==='public')check(origin===env.APP_ORIGIN,403,'Wrong checkout origin.')
  check(typeof firstFree==='boolean')
  if(firstFree)check(offerEnabled(env,mode)&&owner.startsWith('google:'),409,'The free card offer is unavailable. Please refresh.')
+ const amount=firstFree||mode==='demo'?0:price
+ // The client confirms the displayed quote. Only the server sets the price.
+ if(env.DEARLY_MODE==='public'&&!firstFree)check(expectedAmount===amount,409,'The price changed. Review the current price before checkout.')
  const data=JSON.stringify(card),hash=await digest(data),now=Date.now()
- await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title)
-   SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?)`,
-   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,Number(firstFree),mode,owner).run()
+ await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title,amount,checkout_language)
+   SELECT ?,?,?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?)`,
+   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,amount,language==='de'?'de':'en',Number(firstFree),mode,owner).run()
  let order=await byId(env,id)
  check(order?.owner===owner&&order.digest===hash&&order.service===mode&&order.expires>now,409,'This checkout no longer matches the card.')
  check(firstFree===['free_pending','free'].includes(order.state),409,'Checkout changed. Please refresh.')
@@ -165,6 +171,7 @@ export async function checkout(env,owner,{id,card,expected,firstFree=false},orig
   return deliverFree(env,order)
  }
  if(order.state!=='pending')return json({id})
+ check(order.amount===amount,409,'The price changed. Review the current price before checkout.')
  if(!order.checkout)await env.BUCKET.put('cards/'+id,data)
  if(mode==='demo'){
   await sql(env,"UPDATE creator_orders SET state='demo',token=?,expires=? WHERE id=? AND state='pending'",crypto.randomUUID(),Date.now()+30*day,id).run()
@@ -229,16 +236,16 @@ async function ownedOrder(env,owner,id){
  check(order?.owner===owner&&order.expires>Date.now()&&order.state!=='free_pending',404,'This order is unavailable.')
  return order
 }
-export async function getOrder(env,owner,id){
+export async function getOrder(env,owner,id,allowResume=true){
  let order=await ownedOrder(env,owner,id)
  let url
  if(order.state==='pending'&&order.checkout&&order.service===service(env)){
   const session=await stripe(env,order)
   order=await reconcile(env,order,session)
   check(order&&order.expires>Date.now(),410,'This checkout is no longer available.')
-  if(session.status==='open'&&session.url)url=checkoutLink(session)
+  if(allowResume&&session.status==='open'&&session.url&&order.amount===price)url=checkoutLink(session)
  }
- return json({state:order.state,token:order.token,expires:order.expires,service:order.service,url})
+ return json({state:order.state,amount:order.amount,token:order.token,expires:order.expires,service:order.service,url})
 }
 
 // Revoke before erasing. A short lease prevents overlapping cleanups from
@@ -295,7 +302,7 @@ export async function cleanup(env){
   const {results}=await sql(env,`UPDATE creator_orders SET purge_after=?
    WHERE id IN (SELECT id FROM creator_orders WHERE expires<=? AND purge_after<=?
      ORDER BY purge_after,expires LIMIT 12)
-   RETURNING id,state,service,checkout,created`,until,now,now).all()
+   RETURNING id,state,service,checkout,created,amount`,until,now,now).all()
   await Promise.allSettled(results.map(row=>purge(env,row,now,until)))
  }
  await sql(env,'DELETE FROM creator_refunds WHERE received<?',now-30*day).run()

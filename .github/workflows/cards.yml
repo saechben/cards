@@ -74,6 +74,7 @@ jobs:
           CLOUDFLARE_D1_ID: ${{ vars.CLOUDFLARE_D1_ID }}
           DEARLY_HOSTNAME: ${{ vars.DEARLY_HOSTNAME }}
           DEARLY_PREVIEW_HOSTNAME: ${{ vars.DEARLY_PREVIEW_HOSTNAME }}
+          DEARLY_PUBLIC_PREVIEW: ${{ vars.DEARLY_PUBLIC_PREVIEW }}
         run: npm run deploy
       - name: Verify the deployed OpenAI model inventory
         timeout-minutes: 2

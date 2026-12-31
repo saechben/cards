@@ -6,7 +6,7 @@ import {creative} from './creative.js'
 import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
-import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable} from './payments.js'
+import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable,offerEnabled} from './payments.js'
 import {checkoutMode,merchant,storefront,listOrders,snapshot} from './storefront.js'
 import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
@@ -169,7 +169,7 @@ async function api(request,env,ctx,url,owner,account){
   const displayMode=mode==='live'&&url.searchParams.get('stripe')==='test'?'disabled':mode
   const info=publicSite&&mode==='live'?merchant(env):{supportEmail:supportEmail(env)}
   const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,displayMode)])
-  return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
+  return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,offerEnabled:offerEnabled(env,displayMode),account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:privateSandbox?'test':displayMode,privateSandbox,price,currency})
  }
  check(request.method==='POST','Use POST',405)
@@ -177,7 +177,7 @@ async function api(request,env,ctx,url,owner,account){
  if(action==='stripe-hook')return webhook(request,env)
  check(!request.headers.has('origin')||request.headers.get('origin')===url.origin,'Invalid origin',403)
  if(publicSite){
-  if(action==='diagnostic'&&env.DEARLY_MODE==='walkthrough')return browserIssue(request,env,owner)
+  if(action==='diagnostic'&&owner)return browserIssue(request,env,owner)
   if(action!=='open'){
    check(owner&&account?.id===owner,'Sign in to continue.',401)
    check(request.headers.get('X-Dearly-Account')===owner,'Your signed-in account changed. Please reload.',401)
@@ -272,7 +272,7 @@ async function api(request,env,ctx,url,owner,account){
  }
  if(action==='delete')return removeOrder(env,owner,body.id)
  check(action==='order','Unknown endpoint',404)
- return getOrder(env,owner,body.id)
+ return getOrder(env,owner,body.id,mode!=='disabled')
 }
 async function errorResponse(e,request,env,owner){
   if(e instanceof ProviderError||e.status===429){

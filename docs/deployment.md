@@ -58,7 +58,7 @@ To check actual generation on a private deployment, manually run `npm run check:
 
 Use this before setting up Stripe. Provision the Google web client with the exact callback `https://<host>/auth/callback` and configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TESTER_EMAILS` and `OPENAI_API_KEY` as Worker secrets. Use a comma-separated list of invited Google email addresses. Set only the Actions variable `DEARLY_PREVIEW_HOSTNAME` to the approved bare hostname. Keep `DEARLY_HOSTNAME` unset. Deploy main after checking the zone and existing DNS records. The generated configuration chooses `DEARLY_MODE=walkthrough` and rejects simultaneous preview and public hosts.
 
-Anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks live sales and the local studio binding. The optional sandbox below is the only checkout path in this mode. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
+By default, anonymous visitors can see the sign-in page and its branding assets. Google invitations are checked against verified accounts on every session lookup. Both invited accounts and password guests may spend real API credits on text, voice, generation and edits. The preview blocks live sales and the local studio binding. The optional sandbox below is the only checkout path in this mode. Drafts are stored locally in the signed-in browser. Avoid using this mode after selling cards because it disables delivery and payment notifications.
 
 The optional stamp surprise uses a separate picture and a short note. The browser converts that picture to a still JPEG up to 720 pixels on the longest side and 400,000 characters in its data URL. Keep both fields out of interview and editing requests, album images, diagnostics and design templates. Check the stamp in the sender preview, encrypted link and downloaded card. Changing the surprise in Preview costs no AI edit. Anyone with the finished card can discover the surprise.
 
@@ -66,7 +66,7 @@ The invited preview also offers classic still memes from [Imgflip](https://imgfl
 
 The optional **Create a share link** action uses `0005_shares.sql`. The client sends an AES-GCM encrypted snapshot of only the finished card and used images to `POST /api/share`. The sender must have composed the card under the same account. Each account can create ten links per UTC day. D1 stores the UUID, sender scope and expiry. The link fragment carries the UUID and the per-copy key. Avoid sharing links in diagnostics or support tickets.
 
-Anyone with the full link can open the isolated `/card` reader. It posts only the UUID to `/api/shared`. The reader, its static dependencies and this read endpoint are available without signing in. Check that the editor, gallery, config and generation routes remain gated. After edits, the old link still shows the earlier snapshot. The sender can disable it from the preview with `POST /api/revoke` and create another. Revoke before losing access to a guest session or local storage. Reads stop on revocation or after 30 days, and the scheduled Worker retries expired object removal. Links keep working in public mode until expiry, while creation of new free links is limited to the walkthrough.
+Anyone with the full link can open the isolated `/card` reader. It posts only the UUID to `/api/shared`. The reader, its static dependencies and this read endpoint are available without signing in. Check that the editor, gallery, config and generation routes remain gated. After edits, the old link still shows the earlier snapshot. The sender can disable it from the preview with `POST /api/revoke` and create another. Revoke before losing access to a guest session or local storage. Before switching modes, remind guest senders to revoke sensitive copies, as guest access ends at cutover. Signed-in Google senders with the original browser draft can still revoke their own previous links in the public studio. Reads stop on revocation or after 30 days, and the scheduled Worker retries expired object removal. Links keep working in public mode until expiry, while creation of new free links is limited to the walkthrough.
 
 The additive migration `0003_templates.sql` enables a shared collection of design choices. Verify `GET /api/templates` requires a session and returns only theme, lettering, motion and the four design settings. Create two synthetic cards with the same design and check they share a single entry. Opening a template must always start with the current sender’s own photos and interview. No older browser drafts are imported.
 
@@ -102,7 +102,7 @@ Check anonymous access to the root, gallery, config and studio, then try an invi
 
 ### Choose the site and identity
 
-1. Confirm the name, seller, publishable business address, support inbox, total CHF price, refund process, sales territories and customer terms. Review the privacy and terms drafts, processor arrangements, tax treatment and rights to the gallery content before publishing. The displayed CHF 10 is the full one-time price. Hosted access lasts 30 days. A downloaded copy is independent of the hosted link.
+1. Confirm the name, seller, publishable business address, support inbox, total CHF price, refund process, sales territories and customer terms. Review the privacy and terms drafts, processor arrangements, tax treatment and rights to the gallery content before publishing. The pilot quote is CHF 1.99 per paid card, charged once. Verify the total and the free offer before enabling sales. Hosted access lasts 30 days. A downloaded copy is independent of the hosted link.
 2. Use a dedicated hostname in an active Cloudflare zone that you control. Check for conflicts with existing DNS records. Keep the private R2 buckets off public domains. An owner-only Cloudflare Access application must not cover the public site, Google callback, recipient or Stripe routes.
 3. Create a Google OAuth web client. Authorize the exact URI `https://<host>/auth/callback`. Configure the consent screen, support contact, privacy and terms pages, and initially restrict access to your testers. These basic identity scopes are exempt from the [Google test user restriction](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview). The Worker checks the invitation list after Google verifies the email and on each session lookup. Sign-in uses verified Google identity. Customers never need a model API key. Server sessions expire after seven days. The browser keeps account-scoped drafts until deleted. Completed orders are accessible on other devices through My cards.
 4. Configure Stripe in a sandbox first. Add the signed snapshot webhook `https://<host>/api/stripe-hook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` and `charge.refunded`. Complete the Stripe business profile, customer support and receipt branding. Verify the business address Stripe displays. Keep test and live endpoint secrets separate.
@@ -130,6 +130,32 @@ Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put
 | `FIRST_CARD_FREE` | Public test and live storefronts offer one free card per verified Google account by default. Set to `no` to stop new claims. The private walkthrough stays free and separate. |
 
 Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Verify that an unlisted Google account cannot sign in and a removed tester loses creator access. Keep Stripe in test mode throughout this trial.
+
+### Public tour during the private trial
+
+With the preview hostname configured, set the Actions variable DEARLY_PUBLIC_PREVIEW to yes and deploy to allow anonymous visitors to view the homepage, sample cards, planned price and terms. Review samples for publication first. Creation and billing stay gated. The invitation page is /?signin=1 and search indexing remains disabled. No seller name or address is returned to anonymous visitors in this mode. Remove the variable and redeploy to restore the private front page.
+
+### Pilot checks
+
+Apply migration `0008_order_amount.sql` before releasing the updated Worker. The amount is in rappen and the checkout language is fixed per order. A pre-existing Stripe session retains its original CHF 10.00 total. Test a new CHF 1.99 session in each language, reload a previous receipt and check that a stale quote requires fresh consent. Order recovery does not require the sender’s draft database.
+
+The introductory price is CHF 1.99 across countries. Check the same amount in both languages and verify that the browser requests fresh consent if a quoted price changes. Stripe Adaptive Pricing is disabled. A private Stripe sandbox always skips the free offer. Public accounts can claim one free card by default. Set `FIRST_CARD_FREE=no` to stop new claims. Check customer tax and reporting requirements separately. Pausing sales hides checkout links but does not expire sessions already open at Stripe.
+
+The Worker logs one ai_usage event for each hosted OpenAI Responses call that reports usage, including unsuccessful validation and retries. The only dimensions are mode, stage and model from fixed lists. The event includes inputTokens and outputTokens. The cachedInputTokens and reasoningTokens counts are already included in those totals. Do not double count them. Use the provider's final bill for audio, cache charges, missing usage and requests that timed out.
+
+For a quick pilot comparison, use existing D1 counters and Stripe’s paid order report over the same UTC days. The counts include retries, so compare variable costs against all previews, including abandoned ones. Run after cutover and omit any days shared with the walkthrough. Retention is about 30 days. No card content or customer IDs are needed.
+
+```sql
+SELECT draft AS day_utc,
+       SUM(CASE WHEN kind='cards' THEN calls ELSE 0 END) AS drafts,
+       SUM(CASE WHEN kind='composition' THEN calls ELSE 0 END) AS writer_calls,
+       SUM(CASE WHEN kind='conversation' THEN calls ELSE 0 END) AS interview_turns,
+       SUM(CASE WHEN kind='transcription' THEN calls ELSE 0 END) AS voice_notes,
+       SUM(CASE WHEN kind='realtime' THEN calls ELSE 0 END) AS voice_attempts
+FROM creator_budget
+WHERE owner='public-total' AND kind IN ('cards','composition','conversation','transcription','realtime')
+GROUP BY draft ORDER BY draft DESC LIMIT 30;
+```
 
 ### Verify with test users
 
@@ -166,7 +192,7 @@ Set the Worker secret `PAUSE_AI=yes` to stop new creator calls without disabling
 
 ### Activate or pause sales
 
-After operator approval, set Stripe live credentials and the matching live webhook while sales remain disabled. Set `STRIPE_MODE=live`, verify the final terms, support and payment configuration, and enable `ENABLE_SALES=yes` last. Test orders are separate from live orders. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately. For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.
+After operator approval, set Stripe live credentials and the matching live webhook while sales remain disabled. Set `STRIPE_MODE=live`, verify the final terms, support and payment configuration, and enable `ENABLE_SALES=yes` last. Test orders are separate from live orders. To pause, set `ENABLE_SALES=no` without changing the domain, Stripe mode or secrets. This blocks new checkout requests and suppresses resume links while preserving payment notifications, existing orders and recipient access. Expire any already-open unpaid sessions in Stripe separately. For a full rollback, explicitly remove the custom domain and public mode settings in Cloudflare as well as the Actions variable, then redeploy. Retain the database and buckets.
 
 ## Creator feedback
 

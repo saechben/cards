@@ -134,6 +134,21 @@ function writingBudget(format){
   timeoutMs:()=>Math.min(html?420000:300000,remaining(1))
  }
 }
+// Count each Responses call before validating the card, including a failed
+// first attempt followed by a repair. Cached and reasoning counts are subsets.
+function logUsage(mode,model,creative,usage){
+ try{
+  if(!['public','walkthrough'].includes(mode)||!usage)return
+  const count=n=>Number.isSafeInteger(n)&&n>=0?n:0
+  const inputTokens=count(usage.input_tokens),outputTokens=count(usage.output_tokens)
+  console.log({message:'dearmemori',code:'ai_usage',mode,stage:creative?'composition':'conversation',
+   model:['gpt-6.3-astra','gpt-6-luna'].includes(model)?model:'other',
+   inputTokens,cachedInputTokens:Math.min(inputTokens,count(usage.input_tokens_details?.cached_tokens)),
+   outputTokens,reasoningTokens:Math.min(outputTokens,count(usage.output_tokens_details?.reasoning_tokens))})
+ }catch{
+  // A logging failure must never interrupt delivery or trigger another call.
+ }
+}
 async function complete(env,instructions,input,schema,maxTokens,{
  creative=false,previews=[],effort='xhigh',timeoutMs=creative?100000:45000
 }={}){
@@ -158,6 +173,7 @@ async function complete(env,instructions,input,schema,maxTokens,{
  const headers=claude?{'x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+env.OPENAI_API_KEY}
  const result=await aiRequest(claude?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
   method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeoutMs)})
+ if(!claude)logUsage(env.DEARLY_MODE,payload.model,creative,result.usage)
  // A reasoning-only response may have no text. Only an explicit provider
  // stop reason justifies logging a token cap. Keep the public error generic.
  if(result.status==='incomplete'||result.stop_reason==='max_tokens'){

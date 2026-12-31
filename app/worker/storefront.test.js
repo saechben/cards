@@ -216,10 +216,10 @@ test('one approved card per Google account gets a 30-day link without Stripe, ev
  // Subsequent paid orders still use the server price.
  const second=uuid()
  stripe.mock.mockImplementation(async()=>Response.json({id:'cs_test_second',url:'https://checkout.stripe.com/c/pay/second',
-  status:'open',payment_status:'unpaid',amount_total:1000,mode:'payment',currency:'chf',client_reference_id:second,livemode:false}))
- const paid=await post('checkout',{...request,id:second,firstFree:false},returning)
+  status:'open',payment_status:'unpaid',amount_total:199,mode:'payment',currency:'chf',client_reference_id:second,livemode:false}))
+ const paid=await post('checkout',{...request,id:second,firstFree:false,expectedAmount:199},returning)
  assert.equal((await paid.json()).url,'https://checkout.stripe.com/c/pay/second')
- assert.equal(stripe.mock.calls[0].arguments[1].body.get('line_items[0][price_data][unit_amount]'),'1000')
+ assert.equal(stripe.mock.calls[0].arguments[1].body.get('line_items[0][price_data][unit_amount]'),'199')
 })
 
 test('two drafts racing for the same benefit release only one link and cleanup never reissues it',async()=>{
@@ -288,12 +288,12 @@ test('test checkout, Stripe return and delivery stay scoped to the sender until 
  const {env,signIn,post,config}=await setup()
  const sender=await signIn('lou'),other=await signIn('sam'),id=uuid()
  const session={id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',status:'open',payment_status:'unpaid',
-  amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
+  amount_total:199,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
  const stripe=t.mock.method(globalThis,'fetch',async()=>Response.json(session))
  // A single red pixel, independent of the visible photo set.
  const stampPhoto='data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCfAEKK/9k='
  const delivery={...card,stationery:'postcard-v1',stampPhoto}
- const checkout={id,expected:'test',email:'ignored@example.test',card:{...delivery,interview:'private',pages:card.pages.map(p=>({...p,transcript:'private'}))}}
+ const checkout={id,expected:'test',expectedAmount:199,email:'ignored@example.test',card:{...delivery,interview:'private',pages:card.pages.map(p=>({...p,transcript:'private'}))}}
  assert.equal((await post('checkout',checkout,sender)).status,422)
  assert.equal(stripe.mock.callCount(),0)
  assert.equal(await env.BUCKET.get('cards/'+id),null)
@@ -341,7 +341,7 @@ test('Stripe can notify the Worker without a browser session but never converts 
  assert.equal((await post('checkout',request,sender)).status,200)
  const original=await (await post('order',{id},sender)).json()
  const event={type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_other',client_reference_id:id,livemode:false,
-  status:'complete',payment_status:'paid',payment_intent:'pi_test_other',mode:'payment',currency:'chf',amount_total:1000}}}
+  status:'complete',payment_status:'paid',payment_intent:'pi_test_other',mode:'payment',currency:'chf',amount_total:199}}}
  const stamp=Math.floor(Date.now()/1000)
  const mac=createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(stamp+'.'+JSON.stringify(event)).digest('hex')
  assert.equal((await post('stripe-hook',event,{},{Origin:null})).status,403)
@@ -424,7 +424,7 @@ test('the private sandbox is opt-in and a signed test webhook delivers the order
  Object.assign(env,{DEARLY_MODE:'walkthrough',STRIPE_TESTER_EMAIL:'lou@example.test'})
  const sender=await signIn('lou'),id=uuid()
  const session={id:'cs_test_private',url:'https://checkout.stripe.com/c/pay/private',status:'open',payment_status:'unpaid',
-  amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
+  amount_total:199,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
  const stripe=t.mock.method(globalThis,'fetch',async()=>Response.json(session))
  for(const query of ['','?stripe=live'])assert.equal((await config(sender.cookie,query)).service,'walkthrough')
  const sandbox=await config(sender.cookie,'?stripe=test')
@@ -433,7 +433,7 @@ test('the private sandbox is opt-in and a signed test webhook delivers the order
  assert.equal(sandbox.firstFree,false)
  assert.deepEqual(sandbox.usage.cards,{limit:5,remaining:5})
  assert.doesNotMatch(JSON.stringify(sandbox),/sk_test|whsec_|STRIPE_TESTER_EMAIL/)
- const checkout={id,expected:'test',card,acceptTerms:true}
+ const checkout={id,expected:'test',expectedAmount:199,card,acceptTerms:true}
  assert.equal((await post('checkout',{...checkout,firstFree:true},sender)).status,409)
  assert.equal((await post('checkout',{...checkout,acceptTerms:false},sender)).status,422)
  assert.equal((await post('checkout',checkout,sender,{Origin:null})).status,403)
@@ -446,7 +446,7 @@ test('the private sandbox is opt-in and a signed test webhook delivers the order
  assert.equal(body.get('cancel_url'),origin+'/?stripe=test#create/preview')
  assert.equal(body.get('allowed_payment_method_types[0]'),'card')
  assert.match(body.get('custom_text[submit][message]'),/No real charge.*signed-in test account/)
- assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
+ assert.equal(body.get('line_items[0][price_data][unit_amount]'),'199')
  assert.equal(body.get('line_items[0][price_data][currency]'),'chf')
  const event={type:'checkout.session.completed',livemode:false,data:{object:{...session,
   status:'complete',payment_status:'paid',payment_intent:'pi_test_private'}}}
@@ -698,5 +698,86 @@ test('the creator throttle, AI pause and text cap act before provider calls with
  env.PAUSE_AI='yes'
  assert.equal((await post('studio',requestDraft(),user)).status,503)
  assert.equal((await config(user.cookie)).usage.cards.remaining,2)
+ assert.equal(external.mock.callCount(),0)
+})
+
+test('international checkout keeps one price across countries and recovers paid orders while sales are paused',async t=>{
+ const {env,signIn,post}=await setup()
+ Object.assign(env,{STRIPE_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture',SELLER_NAME:'Example',SELLER_ADDRESS:'Test',
+   SUPPORT_EMAIL:'support@example.test',ENABLE_SALES:'yes',FIRST_CARD_FREE:'no'})
+ const sender=await signIn('author'),id=uuid()
+ const session={id:'cs_live_ch',url:'https://checkout.stripe.com/c/pay/ch',status:'open',payment_status:'unpaid',
+  amount_total:199,mode:'payment',currency:'chf',client_reference_id:id,livemode:true}
+ const provider=t.mock.method(globalThis,'fetch',async()=>Response.json(session))
+ const request=(country,action,body)=>{
+  const req=new Request(origin+'/api/'+action,{method:body?'POST':'GET',headers:{...sender,Origin:origin,
+   'CF-IPCountry':country||'XX','Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(country)Object.defineProperty(req,'cf',{value:{country}})
+  return worker.fetch(req,env,{})
+ }
+ const purchase={id,card,expected:'live',expectedAmount:199,acceptTerms:true}
+ for(const country of ['DE','XX',undefined]){
+  const config=await (await request(country,'config')).json()
+  assert.equal(config.price,199)
+  assert.equal(config.offerEnabled,false)
+  assert.equal(config.currency,'chf')
+  assert.equal((await request(country,'checkout',{...purchase,expectedAmount:1000})).status,409)
+ }
+ assert.equal(await env.BUCKET.get('cards/'+id),null)
+ assert.equal(provider.mock.callCount(),0)
+ assert.equal((await (await request('DE','checkout',purchase)).json()).url,session.url)
+ assert.equal(provider.mock.calls[0].arguments[1].body.get('line_items[0][price_data][unit_amount]'),'199')
+ for(const country of ['CH','DE','FR',undefined]){
+  assert.equal((await (await request(country,'order',{id})).json()).url,session.url)
+ }
+ env.ENABLE_SALES='no'
+ assert.equal((await request('DE','checkout',{...purchase,id:uuid()})).status,503)
+ assert.equal((await (await request('CH','order',{id})).json()).url,undefined)
+ Object.assign(session,{payment_status:'paid',status:'complete',payment_intent:'pi_ch'})
+ const receipt=await (await request('DE','order',{id})).json()
+ assert.equal(receipt.amount,199)
+ assert.equal(receipt.state,'paid')
+ assert.deepEqual(await (await post('open',{token:receipt.token})).json(),card)
+})
+
+test('signed-in public diagnostic events accept only empty, bounded reports',async()=>{
+ const {env,dispatch,signIn}=await setup()
+ const {cookie}=await signIn('tester')
+ const call=(value,body)=>dispatch('/api/diagnostic',{method:'POST',headers:{Origin:origin,cookie,'X-Dearly-Issue':value},body})
+ env.CREATOR_LIMITER={limit:async()=>({success:true})}
+ assert.equal((await call('reader')).status,204)
+ assert.equal((await call('reader','private data')).status,400)
+ assert.equal((await call('anything else')).status,400)
+ env.CREATOR_LIMITER={limit:async()=>({success:false})}
+ assert.equal((await call('reader')).status,429)
+})
+
+test('public tour allows only the gallery and landing files while studio and checkout require an invitation',async t=>{
+ const {env,dispatch,post,signIn,config}=await setup()
+ Object.assign(env,{DEARLY_MODE:'walkthrough',PUBLIC_PREVIEW:'yes',SUPPORT_EMAIL:'support@example.test',
+  SELLER_NAME:'Example',SELLER_ADDRESS:'Test Street 1',STRIPE_TESTER_EMAIL:'alice@example.test'})
+ const external=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected request')})
+ const page=await dispatch('/')
+ assert.match(page.headers.get('x-robots-tag'),/noindex/)
+ assert.equal(await page.text(),'Home')
+ for(const path of ['/language.js','/make/walk.js?v=41','/make/account.css','/gallery/reader.js','/media/caveat-600-normal.woff2']){
+  assert.equal((await dispatch(path)).status,200,path)
+ }
+ const login=await (await dispatch('/?signin=1&lang=de')).text()
+ assert.match(login,/signin=1&amp;lang=en/)
+ assert.match(login,/Google/)
+ const guest=await config('','?stripe=test')
+ assert.deepEqual(guest,{public:true,publicPreview:true,account:null,ai:false,service:'walkthrough',firstFree:false,
+  offerEnabled:false,price:199,currency:'chf',supportEmail:'support@example.test'})
+ assert.equal((await dispatch('/api/templates')).status,401)
+ for(const path of ['/private.json','/gallery/custom.json','/media/body.webp','/make/secrets.txt','/reactions/foo']){
+  assert.equal((await dispatch(path)).status,401,path)
+ }
+ for(const path of ['config','studio','studio-job','realtime','voice','share','checkout','orders','open','diagnostic']){
+  assert.equal((await post(path,{})).status,401,path)
+ }
+ const alice=await signIn('alice')
+ assert.equal((await config(alice.cookie)).publicPreview,undefined)
+ assert.equal((await config(alice.cookie,'?stripe=test')).service,'test')
  assert.equal(external.mock.callCount(),0)
 })

@@ -74,8 +74,9 @@ async function workshop(t,initial={},other,store={},boot={}){
  location.replace=path=>{state.redirect=path}
  location.assign=path=>{state.redirect=path}
  if(boot.search)location.search=boot.search
+ if(boot.hash)location.hash=boot.hash
  install(t,'location',location)
- if(boot.records)install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
+ if(boot.records||boot.hash)install(t,'history',{replaceState(_state,_title,hash){location.hash=hash}})
  class Recorder{
   static isTypeSupported(){return true}
   start(){this.state='recording';state.recording=true}
@@ -93,7 +94,7 @@ async function workshop(t,initial={},other,store={},boot={}){
   state.requests.push(path)
   if(path==='/api/realtime')return Response.json({answer:'test',usageLimits:state.afterVoice})
   if(path==='/api/share')return state.respond(options.body,path,options)
-  if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout'].includes(path))return state.respond(JSON.parse(options.body),path,options)
+  if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout','/api/order','/api/open'].includes(path))return state.respond(JSON.parse(options.body),path,options)
   throw Error('Unexpected request')
  })
  // Reloading the same draft must still instantiate a new editor.
@@ -1170,14 +1171,14 @@ test('new card after preview opens an empty picker without confirming or overwri
 })
 
 const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
-const newShopper=()=>({service:'live',account:{scope:'google:fixture'},price:1000,firstFree:true})
+const newShopper=()=>({service:'live',account:{scope:'google:fixture'},price:199,firstFree:true})
 test('a private checkout opens only the test session after agreeing to upload the finished card',async t=>{
  let configURL,posted
  const {host,select,click,state}=await workshop(t,card,undefined,{},{
   search:'?stripe=test&lang=en',
   config(path){
    configURL=path
-   return Response.json({public:true,ai:true,account:{scope:'google:tester'},service:'test',privateSandbox:true,price:1000,firstFree:false})
+   return Response.json({public:true,ai:true,account:{scope:'google:tester'},service:'test',privateSandbox:true,price:199,firstFree:false})
   },
   respond(body){posted=body;return Response.json({url:'https://checkout.stripe.com/c/pay/test'})}
  })
@@ -1190,6 +1191,7 @@ test('a private checkout opens only the test session after agreeing to upload th
  select('#acceptTerms').checked=true
  await click('checkout')
  assert.equal(posted.expected,'test')
+ assert.equal(posted.expectedAmount,199)
  assert.equal(posted.acceptTerms,true)
  assert.equal(posted.firstFree,false)
  assert.equal(state.redirect,'https://checkout.stripe.com/c/pay/test')
@@ -1222,7 +1224,7 @@ test('changing the stamp after free delivery links the original and requires new
  const button=select('[data-act=openFree]')
  type('secret','For your eyes only')
  assert.ok(button.outerHTML.includes('href="#order/'+freeDelivery+'"'))
- assert.match(button.outerHTML,/data-act="checkout" disabled>Pay CHF 10 with Stripe/)
+ assert.match(button.outerHTML,/data-act="checkout" disabled>Pay CHF 1\.99 with Stripe/)
  assert.doesNotMatch(button.outerHTML,/data-act="openFree"/)
  t.mock.timers.tick(250);await settle()
  assert.equal(saved().order,'')
@@ -1243,7 +1245,7 @@ test('a stale free offer needs fresh consent and never retries as a paid checkou
  assert.equal(location.hash,'#create/preview')
  assert.equal(saved().order,'')
  assert.deepEqual(state.requests,['/api/checkout'])
- assert.match(host.innerHTML,/data-act="checkout" disabled>Pay CHF 10 with Stripe/)
+ assert.match(host.innerHTML,/data-act="checkout" disabled>Pay CHF 1\.99 with Stripe/)
  assert.match(select('#mkStatus').innerHTML,/haven’t been charged/)
 })
 
@@ -1436,4 +1438,60 @@ test('a stale HTML reader drops an incompatible document and keeps the readable 
   assert.equal(saved().pendingJob,undefined)
   assert.deepEqual(saved().pages,card.pages)
  })
+})
+
+test('a stale paid quote requires reviewing the new total even when the previous tab had consent',async t=>{
+ const shop={...newShopper(),firstFree:false,price:1000}
+ const {host,select,click,state,saved}=await workshop(t,card,undefined,shop)
+ let sent
+ state.respond=payload=>{sent=payload;shop.price=199;return Response.json({error:'Price changed'},{status:409})}
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.equal(sent.expectedAmount,1000)
+ assert.deepEqual(state.requests,['/api/checkout'])
+ assert.equal(saved().order,'')
+ assert.match(host.innerHTML,/data-act="checkout" disabled>Pay CHF 1\.99 with Stripe/)
+ assert.match(select('#mkStatus').innerHTML,/review the price/)
+ assert.equal(state.redirect,undefined)
+})
+test('recovering a paid order on another device does not require the draft database',async t=>{
+ const id=crypto.randomUUID(),token=crypto.randomUUID()
+ let opens=0
+ const {host,state,click,navigate}=await workshop(t,card,undefined,newShopper(),{
+  hash:'#order/'+id,open(req){opens++;req.onsuccess()},
+  respond(body,path){
+   if(path==='/api/order')return Response.json({state:'paid',amount:1000,service:'live',expires:Date.now()+86400000,token})
+   return Response.json({...card,stationery:'postcard-v1',photos:[]})
+  }
+ })
+ assert.equal(opens,0)
+ assert.deepEqual(state.requests,['/api/order','/api/open'])
+ assert.match(host.innerHTML,/Payment of CHF 10\.00 received/)
+ assert.match(host.innerHTML,/Download interactive card/)
+ await click('another')
+ await navigate('#create/new')
+ assert.equal(opens,1)
+})
+for(const kind of ['card','order'])test('expired '+kind+' links do not lead to an endless retry',async t=>{
+ const {host}=await workshop(t,card,undefined,newShopper(),{hash:'#'+kind+'/'+crypto.randomUUID(),
+  respond:()=>Response.json({error:'Unavailable'},{status:404})})
+ assert.doesNotMatch(host.innerHTML,/data-act="refresh"/)
+ assert.match(host.innerHTML,kind==='card'?/Ask the sender/:/before paying again/)
+})
+
+test('a pending order explains the earlier price without redirecting or endless polling',async t=>{
+ const {host,state}=await workshop(t,card,undefined,{...newShopper(),firstFree:false},{
+  hash:'#order/'+crypto.randomUUID(),respond:()=>Response.json({state:'pending',amount:1000,service:'live'})})
+ assert.match(host.innerHTML,/earlier price/)
+ assert.doesNotMatch(host.innerHTML,/Resume checkout/)
+ t.mock.timers.tick(10000);await settle()
+ assert.deepEqual(state.requests,['/api/order'])
+})
+
+test('old Google beta links can still be managed without creating free links after launch',async t=>{
+ const shared={id:crypto.randomUUID(),key:'X'.repeat(43),expires:Date.now()+86400000}
+ const {host}=await workshop(t,{...card,shared},undefined,{...newShopper(),firstFree:false})
+ assert.match(host.innerHTML,/data-act="share:disable"/)
+ assert.doesNotMatch(host.innerHTML,/data-act="share:create"/)
+ assert.match(host.innerHTML,/Pay CHF 1\.99/)
 })

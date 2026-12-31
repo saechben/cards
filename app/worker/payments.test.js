@@ -11,9 +11,9 @@ async function context(t,mode='live'){
  })
  await env.setup()
  const id=crypto.randomUUID(),card={title:'A private birthday card',photos:['private photo']}
- const creation={id,card,expected:mode}
+ const creation={id,card,expected:mode,expectedAmount:199}
  const calls=[],session={id:'cs_'+mode+'_fixture',client_reference_id:id,mode:'payment',livemode:mode==='live',
-   amount_total:1000,currency:'chf',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/fixture'}
+   amount_total:199,currency:'chf',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/fixture'}
  const paid={...session,status:'complete',payment_status:'paid',payment_intent:'pi_fixture'}
  t.mock.method(globalThis,'fetch',async(url,params)=>{
   calls.push({url,...params})
@@ -49,7 +49,7 @@ test('Stripe sees server price and reference only. Retries reuse one immutable s
  assert.equal(body.get('allowed_payment_method_types[0]'),'card')
  assert.equal(body.has('payment_method_types[0]'),false)
  assert.equal(body.get('success_url'),env.APP_ORIGIN+'/#order/'+id)
- assert.equal(body.get('line_items[0][price_data][unit_amount]'),'1000')
+ assert.equal(body.get('line_items[0][price_data][unit_amount]'),'199')
  assert.equal(body.get('line_items[0][price_data][currency]'),'chf')
  assert.equal(body.get('line_items[0][price_data][product_data][name]'),'Dear Memori · One digital card')
  assert.match(body.get('payment_intent_data[description]'),/^Dear Memori digital card /)
@@ -184,4 +184,49 @@ test('unconfirmed pending snapshots cannot be retained indefinitely during a Str
  await cleanup(env)
  assert.equal(await row(),undefined)
  assert.equal(await env.BUCKET.get('cards/'+id),null)
+})
+
+test('checkout rejects a missing, stale or client-selected amount before taking a copy',async t=>{
+ const {env,id,start,calls,row}=await context(t)
+ for(const expectedAmount of [undefined,0,1000,1,'199',199.1]){
+  await assert.rejects(start({expectedAmount}),{status:409})
+ }
+ assert.equal(calls.length,0)
+ assert.equal(await row(),undefined)
+ assert.equal(await env.BUCKET.get('cards/'+id),null)
+ await start()
+ assert.equal((await row()).amount,199)
+})
+
+test('old CHF 10 sessions can still settle after a price change but cannot reopen at a different price',async t=>{
+ const {env,id,session,paid,read,start,send,row}=await context(t)
+ await start()
+ // Model the database row left by the old worker which omitted amount.
+ const old=await row()
+ await env.DB.prepare('DELETE FROM creator_orders WHERE id=?').bind(id).run()
+ await env.DB.prepare('INSERT INTO creator_orders(id,owner,digest,state,expires,service,created,checkout) VALUES(?,?,?,?,?,?,?,?)')
+  .bind(id,old.owner,old.digest,old.state,old.expires,old.service,old.created,old.checkout).run()
+ assert.equal((await row()).amount,1000)
+ await assert.rejects(start(),{status:409})
+ await assert.rejects(send('checkout.session.completed',paid),{status:403})
+ session.amount_total=1000
+ assert.equal((await read()).url,undefined)
+ await send('checkout.session.completed',{...paid,amount_total:1000})
+ const receipt=await read()
+ assert.equal(receipt.state,'paid')
+ assert.equal(receipt.amount,1000)
+ assert.ok(receipt.token)
+})
+
+test('Stripe delivery instructions and receipts follow the checkout language, even on a retry',async t=>{
+ const {env,calls,start}=await context(t)
+ env.SUPPORT_EMAIL='help@example.test'
+ globalThis.fetch.mock.mockImplementationOnce(async(_url,params)=>{calls.push(params);throw Error('offline')})
+ await assert.rejects(start({language:'de'}),{status:502})
+ await start({language:'en'})
+ const {body}=calls[1]
+ assert.equal(body.get('locale'),'de')
+ assert.match(body.get('line_items[0][price_data][product_data][name]'),/Eine digitale Karte/)
+ assert.match(body.get('custom_text[submit][message]'),/Nach der Zahlung.*30 Tage.*help@example.test/)
+ assert.equal(calls[0].body.toString(),body.toString())
 })

@@ -66,7 +66,10 @@ export async function reader(request,env){
 
 // Called only after login and the editor's account-scope check.
 export async function manageShare(request,env,owner,action){
- if(!owner||env.DEARLY_MODE!=='walkthrough')return fail(404)
+ // A returning Google sender can still revoke a beta copy after cutover.
+ // Public mode never issues new free links or grants access to guest sessions.
+ const revokeExisting=action==='revoke'&&env.DEARLY_MODE==='public'&&owner?.startsWith('google:')
+ if(!owner||env.DEARLY_MODE!=='walkthrough'&&!revokeExisting)return fail(404)
  if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
  const limited=await limit(env,action+':'+owner)
  if(limited)return limited

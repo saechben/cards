@@ -272,11 +272,14 @@ test('only an exact id retrieves a snapshot, and a missing object returns the sa
  assert.equal((await open(id)).status,404)
 })
 
-test('public checkout mode still opens existing links without offering walkthrough sharing or revocation',async t=>{
+test('public checkout keeps old links readable and revocable by their sender without creating more',async t=>{
  const {env,share,revoke,publish,open}=await setup(t)
  const {id}=await publish()
  env.DEARLY_MODE='public'
  assert.equal((await share()).status,404)
- assert.equal((await revoke(id)).status,404)
  assert.equal((await open(id)).status,200)
+ assert.equal((await revoke(id,{'X-Dearly-Account':'google:other'})).status,401)
+ assert.equal((await open(id)).status,200)
+ assert.equal((await revoke(id)).status,200)
+ assert.equal((await open(id)).status,404)
 })

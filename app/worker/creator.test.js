@@ -42,14 +42,14 @@ test('expired links stop serving the stored snapshot',async()=>{
 })
 test('test checkout checks amount, state, reference and idempotent fulfillment',async t=>{
  const {post}=await context({STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_WEBHOOK_SECRET:'fixture'}),id=uuid()
- const session={id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',status:'open',payment_status:'unpaid',amount_total:1000,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
+ const session={id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',status:'open',payment_status:'unpaid',amount_total:199,mode:'payment',currency:'chf',client_reference_id:id,livemode:false}
  t.mock.method(globalThis,'fetch',async()=>Response.json(session))
  assert.equal((await post('checkout',{card,id,expected:'demo'})).status,409)
  assert.equal((await post('checkout',{card,id,expected:'test'})).url,session.url)
  assert.equal((await post('order',{id})).token,null)
  Object.assign(session,{status:'complete',payment_status:'paid',amount_total:1})
  assert.equal((await post('order',{id})).status,403)
- session.amount_total=1000;session.client_reference_id=uuid()
+ session.amount_total=199;session.client_reference_id=uuid()
  assert.equal((await post('order',{id})).status,403)
  session.client_reference_id=id
  const event={type:'checkout.session.completed',data:{object:session}},ts=Math.floor(Date.now()/1000)

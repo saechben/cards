@@ -32,7 +32,8 @@ const domain=preview||process.env.DEARLY_HOSTNAME
 if(domain&&!process.argv.includes('--local')){
  if(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain))throw Error('Invalid DEARLY_HOSTNAME')
  config.routes=[{pattern:domain,custom_domain:true}]
- config.vars={APP_ORIGIN:'https://'+domain,DEARLY_MODE:preview?'walkthrough':'public'}
+ config.vars={APP_ORIGIN:'https://'+domain,DEARLY_MODE:preview?'walkthrough':'public',
+  PUBLIC_PREVIEW:preview&&process.env.DEARLY_PUBLIC_PREVIEW==='yes'?'yes':'no'}
 }
 if(process.argv.includes('--without-storage'))delete config.r2_buckets
 await writeFile('wrangler.json',JSON.stringify(config,null,2)+'\n')
