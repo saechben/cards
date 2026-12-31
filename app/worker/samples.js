@@ -26,11 +26,12 @@ export async function serveSample(request,store,path){
  headers.set('ETag',object.httpEtag)
  if(request.headers.get('If-None-Match')===object.httpEtag)return new Response(null,{status:304,headers})
  const {range,size}=object
- if(range){
+ // R2 can report the full object as a range even without a Range request.
+ if(range&&request.headers.has('Range')){
   const length=range.length??Math.min(range.suffix,size)
   const offset=range.offset??size-length
   headers.set('Content-Range','bytes '+offset+'-'+(offset+length-1)+'/'+size)
   headers.set('Content-Length',String(length))
  }else headers.set('Content-Length',String(size))
- return new Response(head?null:object.body,{status:range?206:200,headers})
+ return new Response(head?null:object.body,{status:headers.has('Content-Range')?206:200,headers})
 }

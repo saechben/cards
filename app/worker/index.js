@@ -9,6 +9,7 @@ import {engine} from './engine.js'
 import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable,offerEnabled} from './payments.js'
 import {checkoutMode,storefront,listOrders,snapshot} from './storefront.js'
 import {imprintPage} from './imprint.js'
+import {discovery} from './discovery.js'
 import {supportEmail} from './contact.js'
 import {track,failure,browserIssue} from './diagnostics.js'
 import {saveTemplate,listTemplates,normalizeTemplate} from './templates.js'
@@ -295,6 +296,8 @@ export default {async fetch(request,env,ctx,owner,account){
  try{
   if(url.pathname.startsWith('/api/'))return await api(request,env,ctx,url,owner,account)
   if(url.pathname==='/impressum')return imprintPage(request,env)
+  const page=await discovery(request,env,url)
+  if(page)return page
   const path=url.pathname.slice(1)
   if(sampleType(path))return env.SAMPLES?await serveSample(request,env.SAMPLES,path):new Response('Gallery unavailable',{status:503})
   return env.ASSETS?await env.ASSETS.fetch(request):new Response('Not found',{status:404})

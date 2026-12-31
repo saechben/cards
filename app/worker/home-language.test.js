@@ -25,7 +25,7 @@ function home(lang){
 
 test('homepage applies the selected language to the hero, navigation and short films',()=>{
  const html=source('index.html')
- assert.ok(html.includes('src="/language.js?v=1"')&&html.indexOf('/language.js')<html.indexOf('app.js'))
+ assert.ok(html.includes('src="/language.js?v=2"')&&html.indexOf('/language.js')<html.indexOf('app.js'))
  for(const lang of ['de','en']){
   assert.ok(html.includes('href="?lang='+lang+'"'))
   const {heading,select,document}=home(lang)
@@ -34,6 +34,23 @@ test('homepage applies the selected language to the hero, navigation and short f
   assert.equal(select('.languages a[lang="'+lang+'"]')['aria-current'],'true')
   assert.equal(document.title,lang==='de'?'Dear Memori — Karten entdecken':'Dear Memori — Explore cards')
   assert.ok(select('#screenings').innerHTML.includes(lang==='de'?'Abspielen':'Play'))
+ }
+})
+
+test('private fragments opt out of discovery before rendering and public navigation restores defaults',()=>{
+ let tag
+ const callbacks={}
+ const location={hash:'#card/example',search:'',protocol:'https:'}
+ const document={documentElement:{},head:{append(el){tag=el}},querySelector:()=>tag,
+  createElement:()=>({dataset:{},remove(){tag=undefined}})}
+ runInNewContext(source('language.js'),{document,location,navigator:{languages:['en']},URLSearchParams,
+  addEventListener:(name,fn)=>{callbacks[name]=fn}})
+ assert.equal(tag.name,'robots')
+ assert.match(tag.content,/noindex/)
+ for(const hash of ['#story','#order/abc','#gallery','#create/photos','#films','#account']){
+  location.hash=hash
+  callbacks.hashchange()
+  assert.equal(!!tag,/^#(order|create|account)/.test(hash))
  }
 })
 

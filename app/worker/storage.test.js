@@ -25,9 +25,12 @@ test('video seeking, HEAD and cache validation',async()=>{
  const store={head:async()=>info,get:async(key,opts)=>{
   assert.equal(key,'v1/'+path)
   if(opts.range.has('range'))return {...info,range:{offset:2,length:3},body:'abc'}
-  return {...info,body:'012345678901'}
+  return {...info,range:{offset:0,length:12},body:'012345678901'}
  }}
  const serve=opts=>serveSample(new Request(url,opts),store,path)
+ const full=await serve()
+ assert.equal(full.status,200)
+ assert.equal(full.headers.has('Content-Range'),false)
  const response=await serve({headers:{range:'bytes=2-4'}})
  assert.equal(response.status,206)
  assert.equal(response.headers.get('Content-Range'),'bytes 2-4/12')

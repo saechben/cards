@@ -11,9 +11,9 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23c62b22' d='M16 30Q-8 12 5 5Q12 1 16 10Q25 -5 31 9Q33 17 16 30'/%3E%3C/svg%3E">
 <link rel="preload" as="font" href="media/caveat-600-normal.woff2" type="font/woff2" crossorigin>
 <link rel="preload" as="image" href="media/fan.webp" fetchpriority="high">
-<script src="/language.js?v=1"></script>
-<link rel="stylesheet" href="style.css?v=21">
-<script defer src="paper.js?v=5"></script><script defer src="app.js?v=21"></script>
+<script src="/language.js?v=2"></script>
+<link rel="stylesheet" href="style.css?v=22">
+<script defer src="paper.js?v=5"></script><script defer src="app.js?v=22"></script>
 <link rel="stylesheet" href="gallery/reader.css?v=2">
 <script defer src="gallery/catalog.js?v=2"></script><script defer src="gallery/reader.js?v=4"></script>
 <link rel="stylesheet" href="make/card.css?v=21">
@@ -44,7 +44,7 @@
 <div class="intro">
 <h1><span data-de="Eine Karte,">A card worth</span><br><em data-de="die bleibt.">keeping.</em></h1>
 <p data-de="Aus deinen Fotos und Geschichten wird eine ganz persönliche digitale Karte. Verschick sie einfach per Link.">Fully personalized digital cards made from your photos and stories. Send yours with a link.</p>
-<div class="actions"><button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button><button class="link explore">See it open</button></div>
+<div class="actions"><button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button><button class="link explore" data-de="Karte öffnen">See it open</button></div>
 <p id="shopPrice" hidden></p>
 </div>
 <div class="deck">
@@ -54,7 +54,7 @@
 <button data-show="christmas" aria-label="Open the Christmas card" data-de-label="Weihnachtskarte öffnen"><span></span></button>
 <span class="scribble"><span data-de="Such dir eine aus">Pick a card to open</span><svg viewBox="0 0 88 71" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" stroke-linejoin="round"><path d="M2 64Q73 61 74 5M61 20Q69 11 74 3L85 21"/></svg></span>
 </div>
-<button class="guide"><svg><use href="#arrow"/></svg><span>Scroll to open</span></button>
+<button class="guide"><svg><use href="#arrow"/></svg><span data-de="Zum Öffnen scrollen">Scroll to open</span></button>
 </section>
 <section id="journey" aria-label="Opening a card" data-de-label="So öffnet sich die Karte">
 <div class="pin wrap">
@@ -64,7 +64,7 @@
 <div class="storyActions"><button id="next" class="link"></button><button class="link" id="save" data-de="Speichern">Save this card</button><a class="link" href="#gallery" id="browse" data-de="Mehr Karten" hidden>Explore cards</a></div>
 </div>
 <div class="stage">
-<button class="sheet" aria-label="Advance the story"><canvas id="card" width="1100" height="940"></canvas></button>
+<button class="sheet" aria-label="Advance the story" data-de-label="Weiterblättern"><canvas id="card" width="1100" height="940"></canvas></button>
 <div class="options" aria-label="Switch cards" data-de-label="Andere Karte wählen"></div>
 </div>
 </div>
@@ -89,6 +89,7 @@
 <p data-de="Zum Geburtstag, zum Dank oder einfach so.">A birthday, a thank you, or just because.</p>
 <button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button>
 </section>
+<!-- public card guide -->
 <footer class="wrap siteFooter"><a href="#privacy" data-de="Datenschutz">Privacy</a><a href="#terms" data-de="Verkaufsbedingungen">Terms of sale</a><span id="shopSupport"></span></footer>
 </main>
 <dialog id="export" aria-labelledby="savedTitle">

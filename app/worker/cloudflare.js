@@ -77,6 +77,12 @@ export default {
    response.headers.set('Cache-Control','private, no-store')
    response.headers.set('X-Robots-Tag','noindex, nofollow')
   }
+  const {pathname,searchParams}=new URL(request.url)
+  if(!response.headers.has('X-Robots-Tag')&&(env.DEARLY_MODE!=='public'||env.STRIPE_MODE!=='live'||
+   env.ENABLE_SALES!=='yes'||response.status>=400||/^\/(?:api|auth|card)(?:\/|$)/.test(pathname)||
+   searchParams.has('stripe')||searchParams.has('signin'))){
+   response.headers.set('X-Robots-Tag','noindex, nofollow')
+  }
   return observe(request,response,started)
  },
  async scheduled(event,env,ctx){

@@ -96,6 +96,18 @@ video{mix-blend-mode:multiply}
 .play.paused:before{width:0;height:0;border:6px solid transparent;border-left:10px solid;margin-right:-5px}
 .end{text-align:center;padding:17vh 0 12vh}
 .end p{margin:20px auto 30px}
+.sending{border-top:1px solid var(--line);display:grid;grid-template-columns:42% 1fr;gap:6%;padding:clamp(42px,6vw,90px) 0}
+.sending h2{font-size:clamp(46px,5vw,76px)}
+.occasions{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:24px;max-width:23em;line-height:1.75}
+.occasions a{text-decoration:underline;text-decoration-color:#c8b9af;text-underline-offset:5px}
+.sending details{border-bottom:1px solid var(--line)}
+.sending summary{display:flex;gap:16px;justify-content:space-between;align-items:center;font-size:clamp(16px,1.3vw,20px);padding:17px 0;cursor:pointer;list-style:none}
+.sending summary::-webkit-details-marker{display:none}
+.sending summary:after{content:'+';color:var(--red);font:24px/1 DM}
+.sending details[open] summary:after{content:'−'}
+.sending a:hover,.sending summary:hover{color:var(--red)}
+.sending details p{font-size:16px;margin:0 0 22px;max-width:53ch}
+@media(max-width:780px){.sending{grid-template-columns:1fr;gap:30px}.occasions{font-size:15px;gap:6px 16px}}
 .sign{width:50px;height:50px;margin-bottom:26px}
 body:has(dialog[open]){overflow:hidden}
 dialog{background:var(--paper);color:inherit;max-width:min(1000px,94%);width:100%;padding:0;border:0;border-radius:20px}

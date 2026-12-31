@@ -1,12 +1,15 @@
 const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const homeDE=document.documentElement.lang==='de'
-const homeTitle=homeDE?'Eine Karte, die bleibt':'A card worth keeping'
+const servedHome=document.documentElement.dataset?.servedLang
+const homeTitle=servedHome?document.title:'Dear Memori — '+(homeDE?'Eine Karte, die bleibt':'A card worth keeping')
 if(homeDE){
  for(const el of all('[data-de]'))el.textContent=el.dataset.de
  for(const el of all('[data-de-label]'))el.setAttribute('aria-label',el.dataset.deLabel)
  for(const el of all('[data-de-alt]'))el.alt=el.dataset.deAlt
- $('meta[property="og:title"]').content='Dear Memori — '+homeTitle
- for(const meta of all('meta[name="description"],meta[property="og:description"]'))meta.content=$('.intro>p').textContent
+ if(!servedHome){
+  $('meta[property="og:title"]').content=homeTitle
+  for(const meta of all('meta[name="description"],meta[property="og:description"]'))meta.content=$('.intro>p').textContent
+ }
 }
 $('.languages a[lang="'+(homeDE?'de':'en')+'"]').setAttribute('aria-current','true')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -219,7 +222,7 @@ function route(){
  all('header nav a[href^="#"]').forEach(a=>{if(a.hash===(onShelf||mode==='films'?'#gallery':'#'+mode))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')})
  $('.hero .guide span').textContent=homeDE?(films?'Für Videos scrollen':'Zum Öffnen scrollen'):films?'Scroll to watch':'Scroll to open'
  $('.explore').textContent=homeDE?(films?'Videos ansehen':'Karte öffnen'):films?'Watch the cards':'See it open'
- document.title='Dear Memori — '+(onShelf||films?(homeDE?'Karten entdecken':'Explore cards'):homeTitle)
+ document.title=onShelf||films?'Dear Memori — '+(homeDE?'Karten entdecken':'Explore cards'):homeTitle
  if(films)show.scrollIntoView({block:'start'})
  else if(!onShelf)scrollTo(0,0)
  videos.forEach(mediaState)

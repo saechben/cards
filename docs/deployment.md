@@ -218,3 +218,11 @@ SELECT datetime(created_at/1000, 'unixepoch') AS utc, language, rating, comment
 FROM creator_feedback
 ORDER BY created_at DESC LIMIT 50;
 ```
+
+## Search and AI discovery
+
+Only the live storefront publishes the bilingual homepage, public sample pages, `/sitemap.xml` and `/llms.txt`. The English homepage canonical is `/` and the German one is `/?lang=de`. The homepage and individual examples support an explicit `Accept: text/markdown` request. Update the editorial fields in `app/worker/occasions.js` alongside changes to the four public sample films. Keep user cards and account URLs out of this list.
+
+After deploying, check the actual `/robots.txt` because Cloudflare can prepend crawler rules. The search and user-agent groups permit discovery. The training-only groups are separate. Verify all 10 URLs in the sitemap, with their respective language, canonical, price and example videos. Test-mode, creator, sign-in and recipient views should not be indexed. Robots directives are advisory. Keep all existing authentication and access checks.
+
+For IndexNow use a dedicated random 32-character lowercase hex Worker secret named `INDEXNOW_KEY`. The Worker serves the matching verification file at the root on live deployments only. Only send the canonical URLs from the sitemap. Do not reuse a payment, deployment or AI key. This verification file is intentionally public to anyone who knows its URL. Keep the key and its URL out of the repository, templates and site navigation.
