@@ -3,7 +3,8 @@ import {de} from './locale.js?v=1'
 const t=(english,german)=>de?german:english
 const unavailable=()=>t('Sign-in is unavailable. Please try again in a moment.','Die Anmeldung ist gerade nicht möglich. Versuch es gleich noch einmal.')
 const retryLater=()=>t('Too many requests. Please wait a few minutes before trying again.','Zu viele Anfragen. Bitte versuch es in ein paar Minuten noch einmal.')
-const verifiedNext=()=>t('Open the link in your email, then come back here and sign in. Check your spam folder too.','Öffne den Link in deiner E-Mail und melde dich danach hier an. Schau auch im Spamordner nach.')
+const checkSpam=t('Check your spam folder for “Dear Memori” too.','Schau auch im Spamordner nach „Dear Memori“.')
+const verifiedNext=()=>t('Verify your email using the link we sent, then sign in here.','Bestätige deine E-Mail-Adresse über den Link und melde dich dann hier an.')+' '+checkSpam
 
 // Only Firebase receives passwords. The server independently verifies the ID
 // token before issuing its own cookie. Nothing is written to browser storage.
@@ -64,7 +65,7 @@ export function emailForm(mode){
   verify?t('Verify your <em>email.</em>','E-Mail <em>bestätigen.</em>'):
   signup?t('Create an <em>account.</em>','Konto <em>erstellen.</em>'):t('Sign in with <em>email.</em>','Mit E-Mail <em>anmelden.</em>')
  const description=reset?t('We’ll send a link to reset your password.','Wir schicken dir einen Link, um dein Passwort zurückzusetzen.'):
-  verify?t('Open your verification link before signing in. Need a new one?','Bestätige vor der Anmeldung deine E-Mail-Adresse. Brauchst du einen neuen Link?'):
+  verify?t('Please verify your email before signing in.','Bestätige vor der Anmeldung deine E-Mail-Adresse.')+' '+checkSpam:
   signup?t('We’ll email you a link to verify your address.','Du erhältst per E-Mail einen Link zur Bestätigung deiner Adresse.'):
   t('To see your previous cards, use the same sign-in method as before.','Melde dich für frühere Karten mit derselben Methode wie damals an.')
  const submit=reset?t('Send reset link','Link senden'):verify?t('Send verification link','Bestätigungslink senden'):
@@ -113,7 +114,7 @@ export function emailDialog(apiKey,returnTo){
      history.replaceState(null,'',returnTo)
      location.reload()
     }else if(result.reset){
-     render('login',t('If there’s an account for this email, use the reset link in your inbox. Then sign in with your new password.','Falls es ein Konto mit dieser Adresse gibt, öffne den Link in deiner E-Mail und melde dich danach mit dem neuen Passwort an.'))
+     render('login',t('If there’s an account for this email, we’ve sent a password reset link.','Falls es ein Konto mit dieser Adresse gibt, haben wir dir einen Link zum Zurücksetzen geschickt.')+' '+checkSpam)
     }else if(result.idToken){
      verificationToken=result.idToken
      if(mode==='login')return render('verify')

@@ -1,4 +1,4 @@
-import {firstFree,signInOptions,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=26'
+import {firstFree,signInOptions,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=27'
 import {de} from './locale.js?v=1'
 import {amount,firstCardOffer} from './pricing.js?v=2'
 export {amount}

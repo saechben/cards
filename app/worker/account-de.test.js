@@ -19,7 +19,7 @@ test('German account, privacy and checkout text preserve names, prices and links
   globalThis[key]=value
   t.after(()=>delete globalThis[key])
  }
- const account=await import('../public/make/account.js?v=26')
+ const account=await import('../public/make/account.js?v=27')
  const {waitEstimate,building}=await import('../public/make/building.js')
  assert.match(waitEstimate(true,Date.now()),/Kleine Änderungen.*Sekunden.*5 Minuten/)
  assert.match(building(true,true,Date.now()-5*60000),/bis zu 8 Minuten.*nicht erneut senden/)
@@ -71,9 +71,9 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.match(gate(email),/erste Karte gratis.*Mit Google anmelden.*Weiter mit E-Mail/)
  assert.match(policy('terms',email),/einmal pro Konto und bestätigter E-Mail-Adresse/)
  assert.match(policy('privacy',email),/direkt an Firebase Authentication.*Hashwert deiner bestätigten E-Mail-Adresse/)
- const {emailForm}=await import('../public/make/email-login.js?v=1')
+ const {emailForm}=await import('../public/make/email-login.js?v=2')
  assert.match(emailForm('login'),/E-Mail-Adresse.*Passwort.*Anmelden.*Konto erstellen.*Passwort vergessen/)
- assert.match(emailForm('verify'),/Bestätigungslink senden/)
+ assert.match(emailForm('verify'),/Spamordner.*Dear Memori.*Bestätigungslink senden/)
  assert.match(emailForm('reset'),/Link senden/)
  assert.match(agreement(offer),/kostenlose Karte jetzt/)
  assert.doesNotMatch(agreement(offer),/Zahlung|Kauf/)

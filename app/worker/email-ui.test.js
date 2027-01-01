@@ -44,6 +44,7 @@ test('login, signup and recovery use browser autofill and never submit a passwor
  assert.match(emailForm('signup'),/minlength="10" autocomplete="new-password"/)
  for(const mode of ['verify','reset'])assert.doesNotMatch(emailForm(mode),/type="password"/)
  assert.doesNotMatch(emailForm('verify'),/<input/)
+ assert.match(emailForm('verify'),/spam folder.*Dear Memori/)
 })
 
 test('a verified email signs in to the original order with only an ID token',async t=>{

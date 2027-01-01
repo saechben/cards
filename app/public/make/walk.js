@@ -1,5 +1,5 @@
-import {initAccount,accountControls,signInOptions,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=26'
-import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=35'
+import {initAccount,accountControls,signInOptions,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=27'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=36'
 import {readReply,report,reportStartup} from './recovery.js?v=6'
 import {collectJob,studioWaitMs} from './collect-job.js?v=3'
 import {de} from './locale.js?v=1'

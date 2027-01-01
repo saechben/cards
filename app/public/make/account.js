@@ -1,7 +1,7 @@
 import {de} from './locale.js?v=1'
 import {googleButton} from './google-button.js?v=1'
 import {amount,firstCardOffer} from './pricing.js?v=2'
-import {emailDialog} from './email-login.js?v=1'
+import {emailDialog} from './email-login.js?v=2'
 const t=(english,german)=>de?german:english
 
 // Home and the studio share a single account dialog. Keep account data out of
