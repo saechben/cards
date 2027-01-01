@@ -177,7 +177,6 @@ $('#next').onclick=$('.sheet').onclick=()=>seek((chapter+1)%4)
 all('.steps button').forEach((b,i)=>b.onclick=()=>seek(i))
 all('[data-theme]').forEach(b=>b.onclick=()=>pick(b.dataset.theme))
 all('[data-show]').forEach(b=>b.onclick=()=>enter(b.dataset.show))
-$('.explore').onclick=()=>enter('travel')
 $('header .logo').onclick=e=>{
  e.preventDefault()
  if(location.hash!=='#story')location.hash='story'
@@ -213,7 +212,6 @@ function route(){
  $('.shorts').hidden=films
  show.hidden=!films;journey.hidden=mode!=="story"
  all('header nav a[href^="#"]').forEach(a=>{if(a.hash===(onShelf||mode==='films'?'#gallery':location.hash))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')})
- $('.explore span').textContent=homeDE?(films?'Videos ansehen':'Beispiel öffnen'):films?'Watch the cards':'Open a sample'
  document.title=onShelf||films?'Dear Memori — '+(homeDE?'Karten entdecken':'Explore cards'):homeTitle
  if(films)show.scrollIntoView({block:'start'})
  else if(how)$('#how').scrollIntoView()
@@ -226,32 +224,24 @@ function route(){
 all('[data-create]').forEach(b=>b.onclick=()=>{location.hash='create/new'})
 addEventListener('hashchange',route)
 addEventListener('resize',()=>{update();kinetic()})
-addEventListener('scroll',()=>{headerSurface();update();kinetic()},{passive:true})
+addEventListener('scroll',()=>{update();kinetic()},{passive:true})
 document.addEventListener('visibilitychange',()=>{videos.forEach(mediaState);refresh()})
 reduced.onchange=()=>{videos.forEach(mediaState);update();kinetic()}
 history.scrollRestoration='manual'
 route()
 document.fonts.load('36px Hand').finally(()=>{ready=true;update()})
 
-// Keep the wordmark against paper once artwork or examples start to pass beneath it.
-function headerSurface(){
- if(window.scrollY>18){
-  if(document.body.dataset.scrolled===undefined)document.body.dataset.scrolled=''
+// Keep the current wing position through scrolling, background tabs and manual pauses.
+const delivery=$('.delivery'),pauseFlight=$('.pauseFlight')
+if(delivery&&pauseFlight&&'IntersectionObserver' in window){
+ let visible=true
+ const sync=()=>delivery.classList.toggle('atRest',!visible||document.hidden||pauseFlight.getAttribute('aria-pressed')==='true')
+ new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()}).observe(delivery)
+ document.addEventListener('visibilitychange',sync)
+ pauseFlight.hidden=false
+ pauseFlight.onclick=()=>{
+  pauseFlight.setAttribute('aria-pressed',String(pauseFlight.getAttribute('aria-pressed')!=='true'))
+  sync()
  }
- else delete document.body.dataset.scrolled
-}
-headerSurface()
-
-// Flight is a short enhancement. Until the separate strip loads, the still includes the whole bird.
-const delivery=$('.delivery')
-if(!reduced.matches&&delivery&&typeof Image!=='undefined'){
- const strip=new Image()
- strip.src='/media/flight.webp'
- strip.decode().then(()=>{
-  const fly=()=>{if(!reduced.matches&&!document.hidden)delivery.classList.add('airborne')}
-  delivery.addEventListener('animationend',e=>{if(e.animationName==='beat')delivery.classList.remove('airborne')})
-  delivery.addEventListener('pointerenter',fly)
-  reduced.addEventListener('change',()=>delivery.classList.remove('airborne'))
-  fly()
- }).catch(()=>{})
+ sync()
 }

@@ -1,7 +1,7 @@
 import {de} from './locale.js?v=1'
 
 // Decorative only. A complete, still illustration is the default when motion is reduced.
-const courier='<img class="buildingPost" alt="" width="360" height="360" src="/media/courier.webp">'
+const courier='<img class="buildingPost" alt="" width="360" height="360" src="/media/barn-owl.webp">'
 
 // Estimate the total wait. The writer has an eight-minute budget (engine.js),
 // but we don't get progress or a completion time from the server.

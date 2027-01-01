@@ -61,7 +61,7 @@ test('German account, privacy and checkout text preserve names, prices and links
  }
  const offer={...live,firstFree:true}
  shopHome(offer)
- assert.match(element('shopPrice').innerHTML,/erste Karte ist gratis.*CHF 1\.99 pro Karte/)
+ assert.equal(element('shopPrice').innerHTML,'<strong>Deine erste Karte ist gratis.</strong>')
  const signedOut={...offer,account:null}
  account.initAccount(signedOut)
  account.renderAccount(host,signedOut)
@@ -69,8 +69,8 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.doesNotMatch(host.innerHTML,/CHF|gratis|Meine Karten/)
  assert.equal(location.hash,'#login')
  shopHome(signedOut)
- for(const html of [element('shopPrice').innerHTML,gate(signedOut)])
-  assert.match(html,/erste Karte pro Google-Konto ist gratis.*Danach CHF 1\.99 pro Karte/)
+ assert.equal(element('shopPrice').innerHTML,'<strong>Die erste Karte pro Google-Konto ist gratis.</strong>')
+ assert.match(gate(signedOut),/erste Karte pro Google-Konto ist gratis.*Danach CHF 1\.99 pro Karte/)
  assert.match(gate(signedOut),/ohne Anmeldung öffnen.*Mit Google anmelden.*Drei Änderungen.*30 Tage/)
  const email={...signedOut,emailAuth:{apiKey:'web-key'}}
  assert.match(gate(email),/erste Karte gratis.*Mit Google anmelden.*Weiter mit E-Mail/)
@@ -88,7 +88,9 @@ test('German account, privacy and checkout text preserve names, prices and links
  shopHome(pilot)
  assert.match(policy('terms',{...live,prepay:true}),/erfolgreich erstellt.*CHF 1\.99.*Zahlungsbestätigung bei Stripe.*ohne weitere Zahlung.*30 Tage/)
  assert.match(policy('privacy',{...live,prepay:true}),/Wenn du einen Link erstellst.*30 Tagen.*Entwurfskennung/)
- assert.match(element('shopPrice').innerHTML,/CHF 1\.99 pro Karte.*Erst ansehen/)
+ assert.equal(element('shopPrice').hidden,true)
+ assert.equal(element('shopPrice').innerHTML,'')
+ assert.match(gate(pilot),/CHF 1\.99 pro Karte.*Erst ansehen/)
  assert.match(element('shopSupport').innerHTML,/href="\/impressum\?lang=de">Impressum/)
  assert.match(agreement(pilot),/im nächsten Schritt bei Stripe.*Fotos.*Überraschungen/)
  assert.doesNotMatch(policy('terms',pilot)+policy('privacy',pilot),/gratis|kostenlos|Angebot/i)

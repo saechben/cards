@@ -14,7 +14,7 @@ const gateAssets=new Set(['/make/google-sign-in.png','/media/fraunces-800-normal
  '/media/dm-sans-400-normal.woff2','/media/instrument-serif-400-italic.woff2'])
 // Visitor mode opens the product tour, never the invitation-only studio or account API.
 const landingFiles=new Set(['/','/index.html','/language.js','/app.js','/style.css','/paper.js',
- '/media/courier.webp','/media/flight.webp','/media/paper-grain.webp'])
+ '/media/barn-owl.webp','/media/paper-grain.webp'])
 function landingFile(path){
  return landingFiles.has(path)||sampleType(path.slice(1))||
   /^\/(?:gallery|make)\/[a-z0-9-]+\.(?:js|css)$/.test(path)||

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 
 const source=file=>readFileSync(new URL('../public/'+file,import.meta.url),'utf8')
-function home(lang){
+function home(lang,observer){
  const elements=new Map()
  const node=()=>({dataset:{},style:{setProperty(){}},children:[],
   scrollIntoView(options){this.scrollTarget=options.block},addEventListener(){},setAttribute(key,value){this[key]=value},
@@ -18,13 +18,42 @@ function home(lang){
   querySelectorAll:key=>key==='[data-de]'?[heading]:[],
   body:node(),fonts:{load:()=>Promise.resolve()},addEventListener(){}}
  const context={document,location:{hash:'#films'},innerHeight:900,history:{},window:node(),
-  matchMedia:()=>({matches:true}),IntersectionObserver:class{},addEventListener(){},scrollTo(){}}
+  matchMedia:()=>({matches:true}),IntersectionObserver:observer||class{},addEventListener(){},scrollTo(){}}
+ if(observer){
+  context.window.IntersectionObserver=observer
+  select('.delivery').classList={toggle(name,on){this[name]=on}}
+  select('.pauseFlight').getAttribute=function(name){return this[name]}
+  select('.pauseFlight').setAttribute('aria-pressed','false')
+ }
  runInNewContext(source('app.js'),context)
  return {document,select,heading,context}
 }
 
+test('flight resumes on return without overriding a visitor’s pause',()=>{
+ let view
+ const {select}=home('de',class{
+  constructor(callback){this.callback=callback}
+  observe(){view=isIntersecting=>this.callback([{isIntersecting}])}
+ })
+ const pause=select('.pauseFlight'),flight=select('.delivery').classList
+ assert.equal(flight.atRest,false)
+ view(false)
+ assert.equal(flight.atRest,true)
+ view(true)
+ assert.equal(flight.atRest,false)
+ pause.onclick()
+ assert.equal(flight.atRest,true)
+ view(false)
+ view(true)
+ assert.equal(flight.atRest,true)
+ pause.onclick()
+ assert.equal(flight.atRest,false)
+})
+
 test('homepage applies the selected language to the hero, navigation and short films',()=>{
  const html=source('index.html')
+ assert.doesNotMatch(html,/Beispiel öffnen|Open a sample/)
+ assert.match(html,/href="#gallery" data-de="Beispiele"/)
  assert.ok(html.includes('src="/language.js?v=3"')&&html.indexOf('/language.js')<html.indexOf('app.js'))
  for(const lang of ['de','en']){
   assert.ok(html.includes('href="?lang='+lang+'"'))

@@ -28,7 +28,7 @@ h1,h2,p{margin:0}
 h1,h2{font:800 clamp(48px,5.25vw,90px)/1.02 var(--type);letter-spacing:-.04em;text-wrap:balance}
 em{color:var(--red);font-style:normal}
 p{font-size:clamp(17px,1.43vw,22px);line-height:1.5;letter-spacing:-.012em;color:#29364c;max-width:23em;margin:28px 0 34px;text-wrap:pretty}
-.pill,.logo,.actions,.options,.guide,.steps,.storyActions,.bar,nav{display:flex;align-items:center}
+.pill,.logo,.options,.guide,.steps,.storyActions,.bar,nav{display:flex;align-items:center}
 .logo{font:800 clamp(27px,2.52vw,40px)/1 var(--type);letter-spacing:-.04em;word-spacing:-.04em;gap:.22em;flex-shrink:0;white-space:nowrap}
 .logo svg{color:#ed2430;width:.93em;height:.95em;transform:rotate(-12deg)}
 .pill{
@@ -45,9 +45,7 @@ p{font-size:clamp(17px,1.43vw,22px);line-height:1.5;letter-spacing:-.012em;color
 .link{font-weight:700;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1.5px;padding:10px 0}
 .link:hover,.options button:hover,.guide:hover{color:#b3192b}
 
-/* The navigation shares the sky on arrival, then sits on the same paper as the examples. */
-body>header{position:fixed;inset:0 0 auto;z-index:5;transition:box-shadow .2s}
-body[data-scrolled]>header{background:var(--paper);box-shadow:0 2px 6px #09173315}
+body>header{position:fixed;inset:0 0 auto;z-index:5;isolation:isolate;background:var(--sky)}
 .bar{height:var(--bar);justify-content:space-between;width:min(91%,1460px);gap:clamp(20px,2.2vw,40px)}
 .bar nav{flex:1;gap:clamp(18px,2.3vw,40px);margin-left:clamp(22px,3vw,58px);font-size:16px;font-weight:700;letter-spacing:-.02em}
 .bar .pill{min-height:44px;font-size:15px;gap:13px;padding:0 21px;color:var(--ink);background:var(--paper);box-shadow:none}
@@ -60,9 +58,9 @@ body[data-scrolled]>header{background:var(--paper);box-shadow:0 2px 6px #0917331
 .bar nav a:hover,.bar nav a[aria-current],.options [aria-pressed=true],.languages [aria-current]{font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
 .languages [aria-current]{cursor:default}
 .options [aria-pressed=true]{color:#be142b}
-.hero{position:relative;isolation:isolate;overflow:clip;background:linear-gradient(180deg,var(--sky),#88d7f8 67%,#b5e9f9)}
-.firmament,.hero::after{position:absolute;inset:0;z-index:-1;pointer-events:none}
-.hero::after{content:'';z-index:2;background:url(media/paper-grain.webp);mix-blend-mode:overlay;opacity:.72}
+.hero{position:relative;isolation:isolate;overflow:clip;background:linear-gradient(180deg,var(--sky) var(--bar),#88d7f8 67%,#b5e9f9)}
+.firmament,body>header::after,.hero::after{position:absolute;inset:0;z-index:-1;pointer-events:none}
+body>header::after,.hero::after{content:'';z-index:2;background:url(media/paper-grain.webp);mix-blend-mode:overlay;opacity:.72}
 .skyCloud{fill:#fff6df;opacity:.73;position:absolute;overflow:visible}
 .west{width:15%;left:-8%;top:38%}
 .east{width:21%;right:-10%;top:47%}
@@ -83,13 +81,9 @@ body[data-scrolled]>header{background:var(--paper);box-shadow:0 2px 6px #0917331
 #headline em{color:inherit;position:relative;display:block;width:max-content}
 #headline svg{position:absolute;bottom:-.195em;left:-.025em;width:96%;height:.205em;fill:#ec2433;transform:rotate(-1.5deg)}
 html:lang(de) #headline{font-size:clamp(54px,min(5.62vw,10svh),96px);line-height:1.03}
-.intro>p:first-of-type{margin:clamp(32px,4.7svh,60px) 0 29px;max-width:21em;font-size:clamp(18px,1.57vw,24px);color:var(--ink);line-height:1.41}
-.actions{gap:clamp(20px,2vw,36px);font-size:clamp(16px,1.24vw,20px)}
-.actions .pill{min-height:60px}
-.explore,.how .link{display:inline-flex;gap:10px;align-items:center;font-weight:700;min-height:44px;white-space:nowrap}
-.explore svg{width:1.47em;height:1.47em;transition:transform .23s}
-.explore:hover svg{transform:scale(1.12)}
-.explore:hover span{text-decoration:underline;text-underline-offset:5px}
+.intro>p:first-of-type{margin:clamp(32px,4.7svh,60px) 0 29px;max-width:21em;font-size:clamp(18px,1.57vw,24px);color:var(--ink);line-height:1.41;text-wrap:balance}
+.intro>.pill{min-height:60px;font-size:clamp(16px,1.24vw,20px)}
+.how .link{display:inline-flex;gap:10px;align-items:center;font-weight:700;min-height:44px;white-space:nowrap}
 .delivery{position:relative;width:min(103%,69svh,710px);aspect-ratio:1;justify-self:center;transform:translateX(4%)}
 .courier,.wind{position:absolute;inset:0;width:100%;height:100%}
 .wind{fill:var(--paper);overflow:visible}
@@ -97,16 +91,29 @@ html:lang(de) #headline{font-size:clamp(54px,min(5.62vw,10svh),96px);line-height
 .guide{position:absolute;bottom:clamp(9px,1.7svh,22px);left:50%;transform:translateX(-50%);gap:8px;min-height:44px;padding:6px 12px;font-size:15px;font-weight:700;white-space:nowrap}
 .guide svg{transform:rotate(90deg)}
 #journey:focus{outline:none}
-/* Clip only after the seven-pose strip has decoded. The feet stay planted on the strap anchors. */
+.owlFlight,.pauseFlight{display:none}
 @media(prefers-reduced-motion:no-preference){
- .airborne .courier{transform-origin:73.6% 34%;animation:carry 2.15s ease-in-out 2}
- .airborne .courier img{clip-path:polygon(0 0,48.6111% 0,48.6111% 35.1%,100% 35.1%,100% 100%,0 100%)}
- .airborne .courier span{position:absolute;top:0;right:0;width:51.388889%;height:35.185185%;background:url(media/flight.webp) 0 0/700% 100% no-repeat;animation:beat .36s steps(7,end) 12}
- @keyframes beat{to{background-position:116.666667% 0}}
+ .courier img{display:none}
+ .courier{transform-origin:72% 34%;animation:carry 3.6s ease-in-out infinite;--beat:.6s}
+ .owlFlight{display:block;width:100%;height:100%;overflow:visible;animation:lift var(--beat) ease-in-out infinite}
+ .nearWing,.farWing{animation:wingbeat var(--beat) ease-in-out infinite}
+ .nearWing{transform-origin:806px 269px;--sweep:-53deg}
+ .farWing{transform-origin:997px 299px;--sweep:45deg}
+ .airTrail{animation:slipstream 1.8s ease-in-out infinite}
+ .delivery.atRest .courier,.delivery.atRest .courier *{animation-play-state:paused}
+ .pauseFlight{position:absolute;right:0;bottom:6%;width:44px;height:44px;display:grid;place-items:center;opacity:.65;border-radius:50%}
+ .pauseFlight svg{width:18px;height:18px}
+ .pauseFlight:hover,.pauseFlight:focus-visible{background:var(--paper);opacity:1}
+ .pauseFlight[aria-pressed=true] path:first-child,.pauseFlight[aria-pressed=false] path:last-child{display:none}
+ @media (hover:hover) and (pointer:fine){
+  .delivery:not(:hover) .pauseFlight[aria-pressed=false]:not(:focus-visible){opacity:0}
+ }
+ @keyframes wingbeat{0%,100%{transform:rotate(0)}44%{transform:rotate(var(--sweep))}}
+ @keyframes lift{0%,100%{transform:translateY(.4%)}56%{transform:translateY(-.4%)}}
+ @keyframes slipstream{0%,100%{transform:translateX(-4%);opacity:.46}45%{transform:translateX(0);opacity:1}}
  @keyframes carry{
-  0%,100%{transform:none}
-  28%{transform:translate(1.5%,-3%) rotate(2deg)}
-  70%{transform:translate(-1%,1.4%) rotate(-1.8deg)}
+  0%,100%{transform:translate(-1%,1%) rotate(-1.8deg)}
+  45%{transform:translate(1.5%,-2.4%) rotate(1.8deg)}
  }
 }
 .how,.pin,.reel,.editor{display:grid;grid-template-columns:44% 56%;align-items:center;position:relative}
@@ -197,10 +204,8 @@ small{font-size:12px}
  .intro>p:first-of-type{font-size:18px}
  #headline{font-size:8vw}
  html:lang(de) #headline{font-size:5.86vw}
- .actions{gap:16px;font-size:15px}
- .actions .pill{min-height:51px;gap:12px;padding-inline:19px}
+ .intro>.pill{min-height:51px;font-size:16px;gap:12px;padding-inline:19px}
  .narrative,.caption{padding:0}
- .explore{gap:6px}
  .how li{padding-left:42px}
  p{font-size:16px}
 }
@@ -209,7 +214,6 @@ small{font-size:12px}
  .bar nav{gap:15px;margin-left:18px}
  .bar .logo{font-size:24px}
  .bar .pill{font-size:13px;padding-inline:12px;min-height:41px}
- html:lang(de) .actions .pill svg{display:none}
 }
 @media(max-width:760px){
  :root{--bar:88px}
@@ -223,11 +227,10 @@ small{font-size:12px}
  .intro{display:contents}
  #headline{order:-2;font-size:clamp(52px,min(15.6vw,8.35svh),82px);transform-origin:center;line-height:.96}
  html:lang(de) #headline{font-size:clamp(38px,min(11.45vw,6.6svh),64px)}
- .delivery{order:-1;width:min(80%,34svh,330px);transform:none;margin:clamp(20px,3svh,40px) 0 9px}
+ .delivery{order:-1;width:min(80%,34svh,330px);transform:none;margin:clamp(32px,4.5svh,50px) 0 9px}
  .intro>p:first-of-type{margin:0 auto 19px;font-size:clamp(16px,4.3vw,19px);text-wrap:balance;max-width:22em}
- .actions{justify-content:center;gap:18px;font-size:15px}
- .explore{gap:6px}
- .pill,.actions .pill{min-height:49px;gap:10px;padding-inline:18px;font-size:15px}
+ .intro>.pill{min-height:52px;font-size:16px}
+ .pill{min-height:49px;gap:10px;padding-inline:18px;font-size:15px}
  .guide{font-size:14px;bottom:8px}
  .west{width:27%;left:-12%;top:32%}
  .east{width:33%;right:-13%;top:53%}
@@ -260,15 +263,8 @@ small{font-size:12px}
  #preview{max-width:370px;margin:auto}
  #preview span{font-size:20px}
 }
-@media(max-width:420px){
- .actions{gap:15px;font-size:14px}
- .actions .pill{padding-inline:16px;gap:8px}
- html:lang(de) .actions .pill svg{display:none}
-}
 @media(max-width:368px){
- .bar .pill svg,.actions .pill svg{display:none}
- .actions{gap:12px;font-size:13px}
- .actions .pill{font-size:14px;padding-inline:14px}
+ .bar .pill svg{display:none}
  .bar nav{font-size:13px;gap:14px}
  .bar .pill{font-size:13px}
 }
@@ -291,11 +287,10 @@ small{font-size:12px}
  .intro{display:block}
  #headline{font-size:min(7vw,15svh);transform-origin:left bottom}
  html:lang(de) #headline{font-size:min(5.3vw,12svh)}
- .intro>p:first-of-type{font-size:16px;max-width:23em;text-wrap:pretty;margin:23px 0 15px}
+ .intro>p:first-of-type{font-size:16px;max-width:23em;margin:23px 0 15px}
  .delivery{width:min(97%,71svh);margin:0;order:1}
- .actions{gap:12px;font-size:14px;justify-content:start}
- .actions .pill{min-height:43px;padding:0 15px;font-size:14px}
- .actions .pill svg,.guide,.high{display:none}
+ .intro>.pill{min-height:43px;padding:0 15px;font-size:14px}
+ .guide,.high{display:none}
  .horizon{height:92px}
  .west{left:-12%;top:18%;width:17%}
  .east{right:-13%;width:19%}
@@ -313,12 +308,10 @@ small{font-size:12px}
  .bar{flex-wrap:wrap;justify-content:space-between;padding-top:6px;gap:0}
  .bar .logo{margin-right:auto}
  .bar nav{width:100%;order:3;gap:22px}
- .actions{flex-wrap:wrap;gap:4px 10px}
- .actions .pill{padding-inline:13px}
 }
 @media(prefers-reduced-motion:reduce){
  *{transition:none!important}
- .pill:not(:disabled):hover,.pill:not(:disabled):active,.explore:hover svg,.jacket:hover,.jacket:focus-visible{transform:none}
+ .pill:not(:disabled):hover,.pill:not(:disabled):active,.jacket:hover,.jacket:focus-visible{transform:none}
  #journey{height:auto}.pin{position:relative}
 }
 #export{text-align:center;max-width:min(94%,650px);padding:30px}
@@ -369,6 +362,5 @@ html:lang(de) .noSamples .deck button{font-size:clamp(15px,2.4vw,36px)}
 @media(max-width:760px){
  .languages{font-size:12px}
  html:lang(de) .stage .options{gap:14px;font-size:13px}
- html:lang(de) .hero .actions{gap:14px}
  html:lang(de) .noSamples .deck button{font-size:5.1cqw}
 }

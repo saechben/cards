@@ -42,6 +42,5 @@ sample-store/
 /app/wrangler.json
 
 # Public Dear Memori interface artwork, separate from the sample store.
-!/app/public/media/courier.webp
-!/app/public/media/flight.webp
+!/app/public/media/barn-owl.webp
 !/app/public/media/paper-grain.webp

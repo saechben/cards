@@ -932,7 +932,7 @@ test('public tour allows only the gallery and landing files while studio and che
  assert.match(page.headers.get('x-robots-tag'),/noindex/)
  assert.equal(await page.text(),'Home')
  for(const path of ['/language.js','/make/walk.js?v=41','/make/account.css','/gallery/reader.js','/media/caveat-600-normal.woff2',
-  '/media/courier.webp','/media/flight.webp','/media/paper-grain.webp']){
+  '/media/barn-owl.webp','/media/paper-grain.webp']){
   assert.equal((await dispatch(path)).status,200,path)
  }
  const login=await (await dispatch('/?signin=1&lang=de')).text()

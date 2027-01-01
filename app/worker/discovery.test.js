@@ -65,7 +65,8 @@ test('public HTML has localized titles, canonical URLs, alternates and valid JSO
     const headline=html.match(/<h1 id="headline">(.+?)<\/h1>/)?.[1]?.replace(/<[^>]*>/g,'')
     assert.equal(headline,lang==='de'?'Zu viel für eine Nachricht.':'Too much for a text.')
     assert.ok(html.includes('href="#how"')&&html.includes('id="how"'))
-    assert.ok(html.includes('src="/media/courier.webp"'))
+    assert.ok(html.includes('src="/media/barn-owl.webp"'))
+    if(lang==='de')assert.match(html,/>Deine Fotos\. Eure Geschichte\. Eine digitale Karte, die ankommt\.<\/p>/)
    }
    assert.doesNotMatch(response.headers.get('x-robots-tag')||'',/noindex/i,path)
    assert.match(response.headers.get('cache-control'),/no-store/)
@@ -86,7 +87,7 @@ test('public HTML has localized titles, canonical URLs, alternates and valid JSO
  }
 })
 
-test('homepage and examples show the Google offer and subsequent price only while enabled',async()=>{
+test('homepage displays only eligible free offers, with full prices on examples and in metadata',async()=>{
  const {get,env}=await setup()
  for(const enabled of [true,false]){
   env.FIRST_CARD_FREE=enabled?'yes':'no'
@@ -100,12 +101,15 @@ test('homepage and examples show the Google offer and subsequent price only whil
     assert.equal(attribute(html,'meta',/property="og:description"/,'content'),description)
     assert.equal(graph.find(item=>item['@type']==='WebPage').description,description)
     assert.deepEqual(offers.map(item=>item.price),enabled?['1.99','0.00']:['1.99'])
-    assert.match(pricing,/CHF 1\.99/)
+    if(en==='/'){
+     if(enabled)assert.match(pricing,path===en?/first card is free with a Google account\.<\/strong>$/:/erste Karte pro Google-Konto ist gratis\.<\/strong>$/)
+     else assert.match(html,/<p id="shopPrice" hidden><\/p>/)
+    }else assert.match(pricing,/CHF 1\.99/)
     assert.match(html,path===en?/before we create the card/:/Erst dann erstellen wir die Karte|bevor wir die Karte erstellen/)
     assert.doesNotMatch(html,/Preview before you pay|Erst ansehen, dann bezahlen/)
     if(enabled){
      const offer=path===en?/first card is free with a Google account.*Then CHF 1\.99 per card/:/erste Karte pro Google-Konto ist gratis.*Danach CHF 1\.99 pro Karte/
-     assert.match(pricing,offer)
+     if(en!=='/')assert.match(pricing,offer)
      assert.match(description,offer)
     }else assert.doesNotMatch(html,/\bfree\b|gratis/i)
    }

@@ -7,5 +7,6 @@ export function firstCardOffer(de,price,signedIn=false,emailAuth=false){
   emailAuth?(de?'Melde dich an und gestalte deine erste Karte gratis.':'Your first card is free when you sign up.'):
   (de?'Die erste Karte pro Google-Konto ist gratis.':'Your first card is free with a Google account.')
  const next=de?'Danach '+price+' pro Karte.':'Then '+price+' per card.'
- return {text:first+' '+next,html:'<strong>'+first+'</strong> '+next}
+ const headline='<strong>'+first+'</strong>'
+ return {headline,text:first+' '+next,html:headline+' '+next}
 }

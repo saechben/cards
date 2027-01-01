@@ -114,8 +114,8 @@ function renderHome(source,lang,origin,terms,googleProof){
  let body=source.replace('<html lang="en">','<html lang="'+lang+'" data-served-lang="'+lang+'">')
   .replace(/<title>[^]*?(?=<link rel="icon")/,()=>verification+head(home,lang,origin,terms)+'\n')
   .replace('<!-- public card guide -->',()=>guide(lang,terms))
-  .replace('<p id="shopPrice" hidden></p>',()=>'<p id="shopPrice">'+(terms.offer?
-   firstCardOffer(de,terms.price,false,terms.email).html:terms.price+(de?' pro Karte':' per card'))+'</p>')
+  .replace('<p id="shopPrice" hidden></p>',placeholder=>terms.offer?
+   '<p id="shopPrice">'+firstCardOffer(de,terms.price,false,terms.email).headline+'</p>':placeholder)
   .replace('<span id="shopSupport"></span>','<span id="shopSupport"><a href="/impressum?lang='+lang+'">'+(de?'Impressum':'Seller &amp; contact')+'</a></span>')
  if(de)body=body.replace(/(<[^<>]*? data-de="([^"]*)"[^<>]*>)[^<]*(?=<\/)/g,'$1$2')
   .replace(/(aria-label|alt)="[^"]*" data-de-(?:label|alt)="([^"]*)"/g,'$1="$2"')

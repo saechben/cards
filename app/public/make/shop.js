@@ -1,6 +1,6 @@
 import {firstFree,signInOptions,imprintLink,isWalkthrough,isPublicPreview} from './account.js?v=29'
 import {de} from './locale.js?v=1'
-import {amount,firstCardOffer} from './pricing.js?v=2'
+import {amount,firstCardOffer} from './pricing.js?v=3'
 export {amount}
 const t=(english,german)=>de?german:english
 
@@ -19,11 +19,12 @@ export function orderConfirmation(status){
  if(status.service==='live')return (total?t('Payment of '+total+' received.','Zahlung über '+total+' erhalten.'):t('Payment received.','Zahlung erhalten.'))+t(' Your card is ready.',' Deine Karte ist bereit.')
  return (total?t('Stripe test payment of '+total+' confirmed.','Stripe-Testzahlung über '+total+' bestätigt.'):t('Stripe test payment confirmed.','Stripe-Testzahlung bestätigt.'))+t(' No real charge.',' Es wurde nichts abgebucht.')
 }
-function pricing(config){
+function pricing(config,home=false){
  if(isPublicPreview(config))return t('Planned price '+amount(config)+' per card · Sales haven’t opened yet','Geplant sind '+amount(config)+' pro Karte · Der Verkauf hat noch nicht begonnen')
  if(config.service==='disabled')return t('New orders are paused.','Neue Bestellungen sind gerade nicht möglich.')
  const test=config.service==='test'?t('Test checkout · No real payments.','Testkauf · Keine echte Zahlung.'):''
- const price=firstFree(config)?firstCardOffer(de,amount(config),config.account,config.emailAuth).html:
+ const offer=firstFree(config)?firstCardOffer(de,amount(config),config.account,config.emailAuth):null
+ const price=home?offer?.headline:offer?.html||
   amount(config)+(config.prepay?t(' per card · Review the plan before you pay',' pro Karte · Erst den Plan prüfen, dann bezahlen'):
    t(' per card · Preview before you send',' pro Karte · Erst ansehen, dann verschicken'))
  return [price,test].filter(Boolean).join(' · ')
@@ -37,8 +38,8 @@ export function shopHome(config){
   document.querySelector('.hero .intro>p').textContent=copy
   for(const meta of document.querySelectorAll('meta[name="description"],meta[property="og:description"]'))meta.content=copy
  }
- price.innerHTML=privatePreview?'':pricing(config)
- price.hidden=!config.public||privatePreview
+ price.innerHTML=privatePreview||!config.public?'':pricing(config,true)
+ price.hidden=!price.innerHTML
  contact.innerHTML=imprintLink(config)+help(config)
 }
 

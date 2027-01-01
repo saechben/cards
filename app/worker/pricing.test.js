@@ -10,7 +10,8 @@ for(const service of ['live','test'])test(service+' explains one free generation
  globalThis.document={getElementById:name=>nodes[name]}
  t.after(()=>delete globalThis.document)
  shopHome(config)
- assert.match(nodes.shopPrice.innerHTML,/CHF 1\.99 per card.*Review the plan before you pay/)
+ assert.doesNotMatch(nodes.shopPrice.innerHTML,/CHF|Review the plan before you pay/)
+ assert.equal(nodes.shopPrice.hidden,service==='live')
  assert.equal(nodes.shopPrice.innerHTML.includes('No real payments'),service==='test')
  const terms=policy('terms',config)
  assert.match(terms,/once per account and verified email address.*successfully create.*even if you never share/)
