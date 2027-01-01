@@ -13,7 +13,7 @@ function home(lang){
   if(!elements.has(key))elements.set(key,node())
   return elements.get(key)
  }
- const heading={dataset:{de:'Eine Karte,'},textContent:'A card worth'}
+ const heading={dataset:{de:'Zu viel für'},textContent:'Too much'}
  const document={documentElement:{lang},querySelector:select,createElement:node,
   querySelectorAll:key=>key==='[data-de]'?[heading]:[],
   body:node(),fonts:{load:()=>Promise.resolve()},addEventListener(){}}
@@ -25,12 +25,12 @@ function home(lang){
 
 test('homepage applies the selected language to the hero, navigation and short films',()=>{
  const html=source('index.html')
- assert.ok(html.includes('src="/language.js?v=2"')&&html.indexOf('/language.js')<html.indexOf('app.js'))
+ assert.ok(html.includes('src="/language.js?v=3"')&&html.indexOf('/language.js')<html.indexOf('app.js'))
  for(const lang of ['de','en']){
   assert.ok(html.includes('href="?lang='+lang+'"'))
   const {heading,select,document}=home(lang)
   assert.equal(select('#screenings').scrollTarget,'start')
-  assert.equal(heading.textContent,lang==='de'?'Eine Karte,':'A card worth')
+  assert.equal(heading.textContent,lang==='de'?'Zu viel für':'Too much')
   assert.equal(select('.languages a[lang="'+lang+'"]')['aria-current'],'true')
   assert.equal(document.title,lang==='de'?'Dear Memori — Karten entdecken':'Dear Memori — Explore cards')
   assert.ok(select('#screenings').innerHTML.includes(lang==='de'?'Abspielen':'Play'))
@@ -47,10 +47,10 @@ test('private fragments opt out of discovery before rendering and public navigat
   addEventListener:(name,fn)=>{callbacks[name]=fn}})
  assert.equal(tag.name,'robots')
  assert.match(tag.content,/noindex/)
- for(const hash of ['#story','#order/abc','#gallery','#create/photos','#films','#account']){
+ for(const hash of ['#story','#order/abc','#gallery','#create/photos','#films','#account','#profile','#login','#purchase/abc','#cancel/abc']){
   location.hash=hash
   callbacks.hashchange()
-  assert.equal(!!tag,/^#(order|create|account)/.test(hash))
+  assert.equal(!!tag,/^#(order|create|account|profile|login|purchase|cancel)/.test(hash))
  }
 })
 

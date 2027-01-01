@@ -2,22 +2,24 @@
 .shelfHeading,.booklinks,.turners,.leafDots,.tileActions{display:flex;align-items:center}
 .shelfHeading{justify-content:space-between;margin-bottom:clamp(35px,4vw,70px);gap:20px}
 .shelfHeading p{max-width:unset;margin:16px 0 0;font-size:clamp(16px,1.3vw,20px)}
-.shelfHeading h2{font-size:clamp(56px,6.2vw,92px)}
+.shelfHeading h2{font-size:clamp(46px,5.6vw,84px)}
 .shelfHeading .options{gap:22px;align-self:end}
 .shelfHeading .options button{white-space:nowrap}
 .shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:4%;row-gap:54px}
-.shelfItem{min-width:0}
+.shelfItem{min-width:0;display:flex;flex-direction:column}
+.shelfItem .jacket{margin:0 auto}
+.shelfItem .tileActions{margin-top:auto}
 .jacket{width:96%;margin:auto;display:block;position:relative;transform:rotate(var(--angle));transition:transform .35s ease}
 .jacket img,#leaf>img,#playback video{display:block;width:100%;height:auto;max-width:none;mix-blend-mode:normal;box-shadow:0 1px 2px #35130d3b,0 6px 6px #4523120d,1px 13px 22px -9px #5528145c;border-radius:2px 6px 6px 2px}
 .jacket:after,#leaf:after{content:'';position:absolute;inset:0 auto 0 2.4%;width:4px;background:linear-gradient(90deg,#53230a15,#ffffff2b);pointer-events:none}
 .jacket:hover,.jacket:focus-visible{transform:translateY(-8px) rotate(0deg)}
-.shelfItem h3{font:400 clamp(29px,2.85vw,51px)/1.07 Instrument,serif;margin:4px 0;letter-spacing:-.03em}
-.shelfTag{font-size:14px;display:block;margin-top:30px;color:#625854}
+.shelfItem h3{font:800 clamp(25px,2.32vw,38px)/1.09 var(--type);margin:7px 0;letter-spacing:-.03em}
+.shelfTag{font-size:14px;display:block;margin-top:30px;color:#394556}
 .tileActions{gap:16px;flex-wrap:wrap;font-size:15px}
-.watchButton{display:flex;gap:8px;align-items:center;padding:10px 0;font-weight:700;color:var(--red)}
+.watchButton{display:flex;gap:8px;align-items:center;padding:10px 0;font-weight:700;color:#bb1526}
 .watchButton:before{content:'';border:6px solid transparent;border-left:10px solid;margin-right:-5px}
 .watchButton span{font-size:14px;font-weight:400;font-variant-numeric:tabular-nums}
-.shorts{font-size:14px;display:table;margin:54px auto 0;color:#6b5953}
+.shorts{font-size:14px;display:table;margin:54px auto 0;color:#394556}
 body:has(#gallery:not([hidden])) .end{border-top:1px solid var(--line);padding-top:10svh}
 #reader{width:min(96vw,1150px);max-width:96vw;max-height:96dvh;overflow:auto;background:var(--paper);border-radius:15px}
 #reader::backdrop,#detailView::backdrop{background:#1b100fc4}
@@ -30,18 +32,18 @@ body:has(#gallery:not([hidden])) .end{border-top:1px solid var(--line);padding-t
 #playback video{aspect-ratio:4/5;object-fit:contain;background:var(--paper)}
 .asideBook{padding:8px 0 8px 10%;min-width:0}
 .byline{display:inline-block;font:clamp(25px,2.2vw,32px) Hand;color:var(--red);transform:rotate(-4deg);margin-bottom:20px}
-#bookName{font-size:clamp(56px,5.7vw,87px);line-height:.98}
+#bookName{font-size:clamp(42px,4.6vw,72px);line-height:.98}
 .summary{font-size:clamp(17px,1.4vw,21px);margin:18px 0}
 .leafDots{gap:5px;margin:10px 0 18px}
 .leafDots button{flex:1;padding:13px 0}
 .leafDots button:after{content:'';display:block;background:var(--line);height:3px;border-radius:6px}
 .leafDots button.seen:after,.leafDots button:hover:after{background:var(--red)}
 .turners{gap:24px}
-.turners .pill{height:50px}
+.turners .pill{min-height:50px}
 .turners button:disabled{opacity:.42;cursor:default}
 .booklinks{gap:22px;margin-top:18px;font-size:15px;flex-wrap:wrap}
 #switchView{color:var(--red)}
-#filmStatus{font-size:14px;line-height:1.4;color:#654e46}
+#filmStatus{font-size:14px;line-height:1.4;color:#394556}
 #spots{position:absolute;inset:0}
 #spots button{position:absolute}
 #spots .whole{inset:0}
@@ -54,7 +56,7 @@ body:has(#gallery:not([hidden])) .end{border-top:1px solid var(--line);padding-t
 #detailName{font-size:clamp(42px,5vw,58px)}
 #detailView img{width:100%;max-height:65dvh;object-fit:contain;margin-top:20px}
 #detailView p{font-size:18px;line-height:1.5;max-width:100%;margin:16px auto;text-align:left}
-#detailView h3{font:normal 32px Instrument;margin:28px 0 8px;color:var(--red);text-align:left}
+#detailView h3{font:800 30px var(--type);margin:28px 0 8px;color:var(--red);text-align:left}
 #detailView p.postscript{font:32px/1.26 Hand;text-align:center;color:#164879}
 .storyActions{flex-wrap:wrap;gap:8px 20px}
 @media(min-width:761px) and (max-width:1100px){
@@ -83,12 +85,12 @@ body:has(#gallery:not([hidden])) .end{border-top:1px solid var(--line);padding-t
  #reader.watching .stageBook{width:min(96%,calc((100dvh - 160px)*.8))}
  .asideBook{padding:0;text-align:center;width:min(100%,405px)}
  .byline,.summary{display:none}
- #bookName{font-size:30px;position:absolute;left:8px;right:54px;top:14px}
+ #bookName{font-size:clamp(20px,5.9vw,29px);position:absolute;left:8px;right:54px;top:14px}
  .dismiss{top:5px;right:5px}
  .leafDots{margin:0 12px 5px}
  .turners,.booklinks{justify-content:center;gap:22px}
  .booklinks{margin:7px 0 0}
- .turners .pill{height:44px}
+ .turners .pill{min-height:44px}
  .storyActions{gap:4px 12px;font-size:13px}
 }
 @media(max-height:520px) and (orientation:landscape){

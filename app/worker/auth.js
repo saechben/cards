@@ -60,7 +60,7 @@ function setCookie(response,env,kind,value='',seconds=0){
 function returnPath(path){
  // Only redirect to known app views. Never include a share token, arbitrary URL,
  // or an API route in the login flow.
- return /^\/#(?:story|gallery|films|account|create(?:\/(?:new|photos|chat|preview))?|order\/[0-9a-f-]{36})$/.test(path)?path:'/'
+ return /^\/#(?:story|gallery|films|account|profile|create(?:\/(?:new|photos|chat|preview))?|(?:order|purchase|cancel)\/[0-9a-f-]{36})$/.test(path)?path:'/'
 }
 
 async function begin(env,url){

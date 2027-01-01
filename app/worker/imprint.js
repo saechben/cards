@@ -21,17 +21,17 @@ export function imprintPage(request,env){
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, noarchive, nosnippet">
 <title>${title} — Dear Memori</title>
-<link rel="stylesheet" href="/style.css?v=21">
+<link rel="stylesheet" href="/style.css?v=23">
 <style>
 body{padding:clamp(24px,6vw,80px) 24px;line-height:1.55}
 .imprint{max-width:38rem;margin:0 auto;overflow-wrap:anywhere}
 .imprint a{text-decoration:underline;text-underline-offset:.2em}
 .imprint nav{display:flex;position:static;transform:none;gap:1.4rem;flex-wrap:wrap;font-size:.95rem;align-items:center}
 .imprint nav a:first-child{margin-right:auto}
-.imprint h1{font:normal clamp(48px,9vw,78px)/1.06 Instrument,Georgia,serif;letter-spacing:-.03em;margin:1em 0 .45em}
+.imprint h1{font:800 clamp(38px,7vw,70px)/1.06 var(--type);letter-spacing:-.03em;margin:1em 0 .45em}
 .imprint address{font-style:normal;font-size:1.12rem;white-space:pre-line}
 .imprint address a{display:inline-block;color:var(--red);margin-top:.65em}
-.imprint p{max-width:31rem;margin:2.2rem 0;color:#5e5350}
+.imprint p{max-width:31rem;margin:2.2rem 0;color:#374456}
 .imprint nav:last-child{padding-top:1.25rem;border-top:1px solid var(--line)}
 </style></head>
 <body><main class="imprint">

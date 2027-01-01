@@ -2,18 +2,20 @@
 #templates{max-width:660px;margin:12px auto 0;color:var(--ink);font:14px/1.35 DM,sans-serif}
 #templates summary{display:flex;align-items:center;justify-content:center;gap:10px;width:fit-content;max-width:100%;margin:auto;min-height:44px;padding:4px 8px;cursor:pointer;list-style:none;font-weight:700}
 #templates summary::-webkit-details-marker{display:none}
-#templates summary svg{width:29px;flex-shrink:0;color:#9e3327}
+#templates summary svg{width:29px;flex-shrink:0;color:var(--ink)}
 #templates summary:after{content:'';flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 #templates[open] summary:after{transform:translateY(2px) rotate(225deg)}
 #templates summary:hover,#templates summary:focus-visible{color:var(--red)}
-#templates summary:focus-visible{outline:2px solid #3459a3;outline-offset:2px}
-.designRail{display:flex;gap:clamp(14px,3vw,26px);padding:20px 14px 8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#d6c6b6 transparent;scroll-snap-type:x proximity;scroll-padding-inline:14px}
+#templates summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#templates[open],#designTray[open]{border-block:1px dashed var(--stroke);padding-block:5px 10px}
+#designTray summary:hover{color:var(--signal)}
+.designRail{display:flex;gap:clamp(14px,3vw,26px);padding:20px 14px 8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) transparent;scroll-snap-type:x proximity;scroll-padding-inline:14px}
 .designChoice{flex:1 0 max(145px,calc((100% - 52px)/3));scroll-snap-align:start;position:relative;min-width:0}
 @media(min-width:551px){
  .designRail:has(> :nth-child(4)) .designChoice{flex-basis:max(145px,calc((100% - 66px)/3.3))}
 }
 .designChoice span{display:inline-block;margin-top:13px;font-size:14px;line-height:1.55}
-.designChoice[aria-pressed=true] span,.designControls button[aria-pressed=true]{color:#a6231a;font-weight:700}
+.designChoice[aria-pressed=true] span,.designControls button[aria-pressed=true]{color:var(--signal);font-weight:700}
 .designChoice[aria-pressed=true] span:before,.designControls button[aria-pressed=true]:before{content:'✓';margin-right:5px}
 .designChoice[aria-pressed=true] .designArt{outline:2px solid var(--red);outline-offset:4px}
 .designArt{display:block;width:100%;aspect-ratio:3/2;fill:currentColor;border-radius:2px 4px 4px 2px;box-shadow:0 1px 1px #78441766,0 3px 1px #decfb7,1px 7px 10px -3px #50230044;transform:rotate(-2deg);
@@ -36,9 +38,9 @@
 .designControls{justify-content:space-between;margin:0 12px;color:var(--gray);font-size:13px}
 .designControls>div{gap:14px}
 .designControls label,.designControls button{min-height:40px;margin:0;font:inherit;gap:6px;cursor:pointer}
-.designControls input{appearance:none;display:inline-block;width:10px;height:10px;margin:0;padding:0;border:1px solid #927964;border-radius:50%;background:transparent}
+.designControls input{appearance:none;display:inline-block;width:10px;height:10px;margin:0;padding:0;border:1px solid var(--gray);border-radius:50%;background:transparent}
 .designControls input:checked{background:var(--red);border-color:var(--red)}
-.designControls label:has(input:checked),.designControls button:hover{color:#a6231a}
+.designControls label:has(input:checked),.designControls button:hover{color:var(--signal)}
 .designControls button[aria-pressed=false]{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:550px){
  .designControls{justify-content:center;column-gap:20px}
@@ -52,20 +54,20 @@
 
 /* A compact set of paper samples is always within reach while talking. */
 #designTray{flex:none;min-width:0;width:100%;max-width:530px;margin:2px auto 8px;font:14px/1.35 DM,sans-serif}
-#designTray summary{cursor:pointer;min-height:36px;width:fit-content;margin:auto;display:flex;align-items:center;gap:8px;list-style:none;color:#783c30;font-weight:700}
+#designTray summary{cursor:pointer;min-height:36px;width:fit-content;margin:auto;display:flex;align-items:center;gap:8px;list-style:none;color:var(--ink);font-weight:700}
 #designTray summary::-webkit-details-marker{display:none}
 #designTray summary svg{width:24px;color:var(--red)}
 #designTray summary:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translate(1px,-1px) rotate(45deg)}
 #designTray[open] summary:after{transform:translate(1px,1px) rotate(225deg)}
-#designTray .designRail{padding:10px 12px 4px;gap:clamp(12px,4vw,25px);max-width:min(100%,70svh);margin:auto}
+#designTray .designRail{padding:10px 12px 4px;gap:clamp(12px,4vw,25px);max-width:min(100%,65svh);margin:auto}
 #designTray .designChoice{flex:1 0 0;min-width:0}
 #designTray .designChoice span{margin-top:9px;font-size:clamp(11px,2.7vw,14px);line-height:1.2}
 #designTray .designChoice[aria-pressed=true] span:before{content:none}
-#designTray .designChoice[aria-pressed=true]:after{content:'✓';position:absolute;top:-7px;right:-7px;display:grid;place-items:center;width:20px;height:20px;background:#b62a21;color:white;font-size:12px;border-radius:50%}
+#designTray .designChoice[aria-pressed=true]:after{content:'✓';position:absolute;top:-7px;right:-7px;display:grid;place-items:center;width:20px;height:20px;background:var(--signal);color:white;font-size:12px;border-radius:50%}
 .designHint{color:var(--gray);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:12px;min-height:26px;font-size:13px;text-align:center;text-wrap:balance}
 .freeStyle{min-height:30px;text-decoration:underline;text-underline-offset:3px;color:var(--red);font-size:13px}
 .thread:has(#designTray[open]) .dialogue{padding-block:10px;min-height:116px}
-.thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:clamp(22px,2.2vw,30px)}
+.thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:clamp(18px,1.56vw,22px)}
 .thread:has(#designTray[open]) .chatTip{display:none}
 .thread:has(#designTray[open]) .interviewBar{margin-top:9px}
 .workshop.chat:has(.voiceRoom #designTray[open]){margin-block:12px 32px}
@@ -83,7 +85,7 @@
 }
 @media(max-width:425px){
  #designTray .designRail:has(>:nth-child(4)) .designChoice{flex-basis:26%}
- .thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:22px}
+ .thread:has(#designTray[open]) .bubble.question:not(:only-child){font-size:18px}
  #designTray .designRail{padding-inline:7px}
 }
 

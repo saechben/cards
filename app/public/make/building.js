@@ -1,45 +1,7 @@
 import {de} from './locale.js?v=1'
 
 // Decorative only. A complete, still illustration is the default when motion is reduced.
-const stationery=`<svg class="buildingPost" viewBox="0 0 320 266" aria-hidden="true" focusable="false">
- <defs>
-  <linearGradient id="dmBuildPaper" x2=".95" y2="1">
-   <stop stop-color="#fffefa"/><stop offset="1" stop-color="#fff4dd"/>
-  </linearGradient>
-  <linearGradient id="dmBuildPocket" x2=".4" y2="1">
-   <stop stop-color="#ffdfc8"/><stop offset="1" stop-color="#f8b997"/>
-  </linearGradient>
-  <clipPath id="dmBuildSlot"><path d="M36 0h248v224H36z"/></clipPath>
- </defs>
- <g transform="rotate(-5 160 148)">
-  <path fill="#d88b75" d="M36 101 151 29q9-6 18 0l115 72v131H36Z"/>
-  <path fill="#b85d52" d="m43 105 109-68q8-5 16 0l109 68v113H43Z"/>
-  <g clip-path="url(#dmBuildSlot)">
-   <g class="buildingLetter">
-    <rect x="51" y="21" width="218" height="160" rx="3" fill="url(#dmBuildPaper)" stroke="#d9b897"/>
-    <path d="M63 40v-7h7m180 0h7v7" fill="none" stroke="#dc9d79"/>
-    <g fill="none" stroke="#294769" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-     <path class="buildingInk" pathLength="1" d="M76 61c11-8 26-9 24-16s-21 6-14 16c5 7 28-11 24-11s-6 16 6 6 7 4 15 0q8-5 16-2"/>
-     <path class="buildingInk" pathLength="1" d="M76 85c8 2 24-21 19-17s-5 22 5 13 5 5 18-2 2 8 21-1 6 6 23 0 7 5 29-3"/>
-     <path class="buildingInk" pathLength="1" d="M80 106c19-11 5 5 21-1s11 5 26-3 5 5 20-1 11 3 21 0q8-5 15-3"/>
-    </g>
-    <g class="buildingStamp">
-     <g transform="rotate(7 229 61)">
-      <path d="M210 40h38v44h-38z" fill="#c62b22" stroke="#c62b22" stroke-width="5" stroke-dasharray="3.3 3"/>
-      <path d="M213 43h32v38h-32z" fill="none" stroke="#ffcead"/>
-      <use href="#heart" x="217" y="51" width="24" height="22" color="#ffedd7"/>
-     </g>
-    </g>
-   </g>
-  </g>
-  <path d="M36 101 163 174 284 101v129a5 5 0 0 1-5 5H41a5 5 0 0 1-5-5Z" fill="#f3b28e" stroke="#df9875"/>
-  <path d="M36 101 163 174 284 101" stroke="#ffe0bf" stroke-width="2" fill="none"/>
-  <path fill="#c77d5d" opacity=".4" d="m37 228 115-80q8-6 16 0l115 80-7 6H44Z"/>
-  <path fill="url(#dmBuildPocket)" stroke="#e5a181" d="m37 232 115-79q8-6 16 0l115 79q-1 3-5 3H42q-4 0-5-3Z"/>
-  <path d="m38 232 114-79q8-6 16 0l114 79" fill="none" stroke="#ffe8d3" stroke-width="2"/>
-  <use href="#heart" x="151" y="185" width="18" height="17" color="#bc4337"/>
- </g>
-</svg>`
+const courier='<img class="buildingPost" alt="" width="360" height="360" src="/media/courier.webp">'
 
 // Estimate the total wait. The writer has an eight-minute budget (engine.js),
 // but we don't get progress or a completion time from the server.
@@ -158,17 +120,19 @@ export function waitEstimate(edit,startedAt){
  return '<dm-build-estimate data-start="'+(start??'')+'"'+(edit?' data-edit':'')+'>'+estimate(now-(start??now),edit)+'</dm-build-estimate>'
 }
 
-export function building(resuming=false,edit=false,startedAt){
+export function building(resuming=false,edit=false,startedAt,accepted=false){
  const title=edit?(de?'Wir ändern <em>deine Karte.</em>':'Updating <em>your card.</em>'):
   de?'Deine Karte <em>entsteht.</em>':'Making <em>your card.</em>'
  let note=de?'Lass diesen Tab bitte offen, bis die Vorschau erscheint.':'Please keep this tab open until your preview appears.'
  if(resuming)note=edit?
   (de?'Dein Entwurf ist gespeichert. Du musst deine Änderung nicht erneut senden.':'Your draft is saved. No need to submit your change again.'):
   (de?'Dein Entwurf ist gespeichert. Wir schauen nach, ob deine Vorschau fertig ist.':'Your draft is saved. We’re checking for your preview.')
+ if(accepted)note=de?'Du kannst diesen Tab schließen. Sobald die Vorschau fertig ist, findest du sie unter „Meine Karten“.':'You can close this tab. Your preview will appear in My cards when it’s ready.'
  const start=resuming?startedAt:Date.now()
  // Keep the changing meter outside the live region so a screen reader only
  // announces meaningful timing changes, not a stream of estimated values.
- return '<section class="cardBuilding">'+stationery+
+ return '<section class="cardBuilding">'+courier+
   '<div class="buildingCopy"><h1>'+title+'</h1>'+progressBar(edit,start)+
-  '<p role="status" aria-atomic="true">'+waitEstimate(edit,start)+' '+note+'</p></div></section>'
+  '<p role="status" aria-atomic="true">'+waitEstimate(edit,start)+' '+note+'</p>'+
+  (accepted?'<a class="link" href="#account">'+(de?'Meine Karten öffnen':'Open My cards')+' →</a>':'')+'</div></section>'
 }

@@ -153,14 +153,14 @@ test('voice cutoff sleeps through setup and interview, then retries safely and t
  }
 })
 
-function setup(t,waiting=false,lang='en',turns=[],review=false){
+function setup(t,waiting=false,lang='en',turns=[],review=false,revisionPlan){
  t.mock.timers.enable({apis:['setTimeout']})
  function install(target,name,value){
   const before=Object.getOwnPropertyDescriptor(target,name)
   Object.defineProperty(target,name,{value,configurable:true})
   t.after(()=>before?Object.defineProperty(target,name,before):delete target[name])
  }
- const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0,times:[],offers:0,reviews:[],feedback:[]}
+ const state={sent:[],closed:0,stopped:0,finished:0,errors:[],requests:0,times:[],offers:0,reviews:[],phases:[]}
  const ch={readyState:'open',send:x=>state.sent.push(JSON.parse(x)),close:()=>ch.onclose?.()}
  const track={stop:()=>state.stopped++}
  class Peer{
@@ -174,11 +174,11 @@ function setup(t,waiting=false,lang='en',turns=[],review=false){
  install(globalThis,'window',{RTCPeerConnection:Peer});install(globalThis,'RTCPeerConnection',Peer)
  install(globalThis,'Audio',class{constructor(){state.audio=this}pause(){}})
  install(navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})})
- const live=liveInterview({waiting,lang,draft:'id',turns,question:'Who?',photos:2,phase:phase=>state.phase=phase,onWait:()=>state.waiting=true,
+ const live=liveInterview({waiting,lang,draft:'id',turns,revisionPlan,question:revisionPlan?'What should change?':'Who?',photos:2,
+  phase:phase=>{state.phase=phase;state.phases.push(phase)},onWait:()=>state.waiting=true,
   onStartup:ms=>state.times.push(ms),
   request:async(_,payload)=>{state.requests++;state.payload=payload;if(state.failure)throw state.failure;return {answer:'sdp',ref:state.ref}},onTurns:t=>state.turns=t,onQuestion:q=>state.question=q,
-  onReview:review?plan=>state.reviews.push(plan):undefined,
-  onReviewSpeech:text=>state.feedback.push(text),
+  onReview:review?plan=>{state.stoppedAtReview=state.stopped;state.reviews.push(plan)}:undefined,
   onFinish:plan=>{state.finished++;state.approved=plan},onError:(message,error)=>state.errors.push({message,error})})
  t.after(()=>live.close())
  return {state,live,emit:(type,extras)=>ch.onmessage({data:JSON.stringify({type,...extras})})}
@@ -416,8 +416,8 @@ test('continuing before a captioned follow-up plays keeps both fragments under t
 })
 
 const proposal={story:'I’ll tell Bea about the surprise picnic.',design:'I’ll use green lettering and a gingham cover.'}
-async function reviewSession(t,turns=[]){
- const {live,state,emit}=setup(t,false,'en',turns,true)
+async function reviewSession(t,turns=[],revisionPlan){
+ const {live,state,emit}=setup(t,false,'en',turns,true,revisionPlan)
  await live.start()
  const reply=(id,text)=>{
   emit('input_audio_buffer.speech_started',{item_id:id})
@@ -430,14 +430,16 @@ async function reviewSession(t,turns=[]){
   emit('response.created',{response})
   emit('response.done',{response:{...response,status:'completed',output:[{type:'function_call',name,call_id:response.id,arguments:JSON.stringify(args)}]}})
  }
- const play=(complete=true)=>{
+ const play=(complete=true,during)=>{
   const {metadata,tool_choice}=latest()
   assert.equal(tool_choice,'none')
   assert.equal(state.audio.muted,false)
   const id='play-'+metadata.review
   emit('response.created',{response:{id,metadata}})
-  emit('response.output_audio_transcript.done',{response_id:id,transcript:'I have everything I need. Does that sound good?'})
+  const plan=state.reviews.at(-1)
+  emit('response.output_audio_transcript.done',{response_id:id,transcript:plan.story+' '+plan.design})
   emit('output_audio_buffer.started',{response_id:id})
+  during?.(id)
   emit('response.done',{response:{id,metadata,status:'completed',output:[]}})
   if(complete)emit('output_audio_buffer.stopped',{response_id:id})
   return id
@@ -445,51 +447,49 @@ async function reviewSession(t,turns=[]){
  return {live,state,emit,reply,respond,latest,play}
 }
 
-test('spoken review waits for saved answers, pauses, revises both sentences and accepts only the revised plan',async t=>{
+function assertReadOnly(state,plan=proposal){
+ assert.deepEqual(state.reviews,[plan])
+ assert.equal(state.stoppedAtReview,1)
+ assert.equal(state.stopped,1)
+ assert.equal(state.approved,undefined)
+ assert.deepEqual(state.errors,[])
+ assert.equal(state.sent.filter(e=>e.response?.metadata?.review&&e.response.tool_choice==='none').length,1)
+}
+function assertFinishedReview(state,plan){
+ assertReadOnly(state,plan)
+ assert.equal(state.closed,1)
+ assert.equal(state.finished,1)
+}
+
+test('readback waits for every answer, stops microphone and VAD before playback, then closes after audio drains',async t=>{
  const {state,emit,reply,respond,latest,play}=await reviewSession(t)
  reply('a')
  reply('b','The surprise picnic.')
  respond('finish_interview',proposal)
  assert.equal(state.turns,undefined)
  assert.equal(state.sent.some(e=>e.response?.metadata?.review),false)
+ assert.deepEqual(state.reviews,[])
  emit(transcript,{item_id:'a',transcript:'For Bea.'})
  assert.deepEqual(state.turns,['Who?','For Bea.','Who?','The surprise picnic.'])
- assert.equal(state.sent.find(e=>e.type==='session.update').session.audio.input.turn_detection.create_response,false)
- assert.match(latest().instructions,/everything you need/)
- assert.equal(state.reviews.length,0)
- play()
- assert.equal(state.question,undefined)
- assert.deepEqual(state.reviews,[proposal])
- t.mock.timers.tick(25000)
- assert.equal(state.finished,0)
- assert.equal(state.stopped,0)
- reply('thinking','Give me a second.')
- assert.equal(state.reviews.at(-1),null)
- respond('review_plan',{decision:'wait'})
- t.mock.timers.tick(25000)
- assert.deepEqual(state.reviews.at(-1),proposal)
- assert.equal(state.errors.length,0)
- reply('update','Yes, but yellow instead of green.')
- const revised={...proposal,design:'I’ll use yellow lettering and a gingham cover.'}
- respond('review_plan',{decision:'revise',...revised})
- assert.deepEqual(state.reviews.at(-1),revised)
- assert.equal(state.feedback.at(-1),'Yes, but yellow instead of green.')
- assert.equal(state.finished,0)
- play()
- assert.deepEqual(state.reviews.at(-1),revised)
- reply('approve')
- assert.equal(state.reviews.at(-1),null)
+ assert.equal(state.sent.findLast(e=>e.type==='session.update').session.audio.input.turn_detection,null)
  assert.equal(latest().tool_choice,'none')
- emit(transcript,{item_id:'approve',transcript:'Ja, genau so!'})
- assert.equal(latest().tools[0].name,'review_plan')
- respond('review_plan',{decision:'approve',agreement:'Ja genau so'})
- assert.deepEqual(state.approved,revised)
- assert.equal(state.finished,1)
- assert.equal(state.stopped,1)
- assert.deepEqual(state.turns,['Who?','For Bea.','Who?','The surprise picnic.'])
+ assert.match(latest().instructions,/no questions|do not ask|never ask/i)
+ assert.doesNotMatch(latest().instructions,/stop and listen|ask if they/i)
+ assertReadOnly(state)
+ const id=play(false)
+ assert.equal(state.question,undefined)
+ assert.equal(state.finished,0)
+ assert.equal(state.closed,0)
+ emit('output_audio_buffer.stopped',{response_id:'previous'})
+ assert.equal(state.finished,0)
+ emit('output_audio_buffer.stopped',{response_id:id})
+ assertFinishedReview(state)
+ emit('output_audio_buffer.stopped',{response_id:id})
+ t.mock.timers.tick(310000)
+ assertFinishedReview(state)
 })
 
-test('manual End drains pending speech, then requests a proposal. Closing without approval returns no decision',async t=>{
+test('manual End drains pending speech, then requests one proposal and releases the mic',async t=>{
  const {state,live,emit,respond,latest,play}=await reviewSession(t)
  emit('input_audio_buffer.speech_started',{item_id:'last'})
  live.review();live.review()
@@ -499,62 +499,81 @@ test('manual End drains pending speech, then requests a proposal. Closing withou
  emit('input_audio_buffer.committed',{item_id:'last'})
  assert.equal(latest().tool_choice.name,'finish_interview')
  respond('finish_interview',proposal)
+ assertReadOnly(state)
  play()
- assert.equal(state.phase,'listening')
- assert.deepEqual(state.reviews,[proposal])
- assert.equal(state.finished,0)
- live.finish()
- t.mock.timers.tick(500)
- assert.equal(state.finished,1)
- assert.equal(state.approved,undefined)
+ assertFinishedReview(state)
  assert.deepEqual(state.turns,['Who?','For Bea.'])
 })
 
-test('tab hide drains pending review speech in microphone order outside the original answers',async t=>{
+test('speech and interruption before, during and after readback never hide the plan, approve or reopen the interview',async t=>{
  const {state,live,emit,reply,respond,play}=await reviewSession(t)
  reply('answer','For Bea.')
  respond('finish_interview',proposal)
- play()
- assert.deepEqual(state.feedback,[])
- reply('change')
- reply('more','and put photo two first.')
- live.finish()
- t.mock.timers.tick(500)
+ assertReadOnly(state)
+ const sent=state.sent.length,phases=state.phases.length
+ reply('noise','Sorry, what?')
+ emit('conversation.item.input_audio_transcription.failed',{item_id:'noise'})
+ const id=play(false,()=>{
+  live.interrupt()
+  reply('correct','Use red, not green.')
+  live.setStyle({theme:'sea'})
+ })
  assert.equal(state.finished,0)
- emit(transcript,{item_id:'change',transcript:'Use red lettering'})
- assert.deepEqual(state.feedback,['and put photo two first.','Use red lettering and put photo two first.'])
+ reply('yes','Ja, genau so!')
+ emit('input_audio_buffer.speech_stopped',{item_id:'yes'})
+ emit('output_audio_buffer.stopped',{response_id:id})
+ reply('late','Please end the interview.')
  assert.deepEqual(state.turns,['Who?','For Bea.'])
- assert.equal(state.finished,1)
- assert.equal(state.approved,undefined)
+ assert.equal(state.phases.slice(phases).includes('listening'),false)
+ assert.equal(state.sent.length,sent)
+ assertFinishedReview(state)
 })
 
-test('ending during a clarification lets the sender finish the review in writing',async t=>{
- const {state,live,reply,respond,play}=await reviewSession(t)
+test('provider disconnect after plan presentation finishes silently with the proposal still visible',async t=>{
+ const {state,reply,respond,emit}=await reviewSession(t)
  reply('answer','For Bea.')
  respond('finish_interview',proposal)
- play()
- reply('unclear','Not quite.')
- respond('review_plan',{decision:'clarify'})
- live.review()
- t.mock.timers.tick(500)
- assert.equal(state.finished,1)
- assert.equal(state.approved,undefined)
- assert.deepEqual(state.feedback,['Not quite.'])
+ emit('error',{error:{message:'offline'}})
+ assertFinishedReview(state)
  assert.deepEqual(state.turns,['Who?','For Bea.'])
 })
 
-test('review corrections containing markup cannot be shown or approved',async t=>{
- const {state,reply,respond,play}=await reviewSession(t)
+for(const started of [false,true]){
+ test('missing audio '+(started?'stop':'start')+' has a bounded fallback and cannot restart the microphone',async t=>{
+  const {state,reply,respond,play}=await reviewSession(t)
+  reply('answer','For Bea.')
+  respond('finish_interview',proposal)
+  if(started)play(false)
+  t.mock.timers.tick(61000)
+  assertFinishedReview(state)
+ })
+}
+
+test('closing playback for a revision ignores delayed audio and speech from the old session',async t=>{
+ const {state,live,reply,respond,emit,play}=await reviewSession(t)
  reply('answer','For Bea.')
  respond('finish_interview',proposal)
- play()
- reply('change','Use red lettering.')
- respond('review_plan',{decision:'revise',...proposal,design:'<b>Use red lettering.</b>'})
- t.mock.timers.tick(500)
- assert.deepEqual(state.reviews,[proposal,null])
- assert.deepEqual(state.feedback,['Use red lettering.'])
- assert.equal(state.finished,1)
+ const id=play(false)
+ live.close()
+ emit('output_audio_buffer.stopped',{response_id:id})
+ reply('old','Please change that.')
+ t.mock.timers.tick(310000)
+ assertReadOnly(state)
+ assert.deepEqual(state.turns,['Who?','For Bea.'])
+ assert.equal(state.closed,1)
+ assert.equal(state.finished,0)
+})
+
+test('a late detail during transcript drain survives a disconnect before the summary is presented',async t=>{
+ const {state,reply,respond,emit}=await reviewSession(t)
+ reply('answer')
+ reply('last','For Bea.')
+ respond('finish_interview',proposal)
+ reply('correct','Sorry, I meant Ana.')
+ emit('error',{error:{message:'offline'}})
+ assert.deepEqual(state.turns,['Who?','For Bea.','Who?','Sorry, I meant Ana.'])
  assert.equal(state.approved,undefined)
+ assert.deepEqual(state.reviews,[])
 })
 
 test('the fifth answer can pause, then triggers audible review even if the automatic reply was a sixth question',async t=>{
@@ -572,78 +591,46 @@ test('the fifth answer can pause, then triggers audible review even if the autom
  assert.equal(latest().tool_choice.name,'finish_interview')
  respond('finish_interview',proposal)
  play()
- assert.deepEqual(state.reviews,[proposal])
  assert.equal(state.question,undefined)
- assert.equal(state.finished,0)
- assert.equal(state.stopped,0)
+ assertFinishedReview(state)
 })
 
-test('talking over a plan before audio drains cannot authorize it, even after response.done',async t=>{
- const {state,emit,reply,respond,play}=await reviewSession(t)
- reply('answer','For Bea.')
- respond('finish_interview',proposal)
- const id=play(false)
- reply('interrupt','Yes.')
- emit('output_audio_buffer.stopped',{response_id:id})
- respond('review_plan',{decision:'approve',agreement:'Yes.'})
- assert.equal(state.finished,0)
- assert.equal(state.reviews.at(-1),null)
- assert.deepEqual(state.turns,['Who?','For Bea.'])
-})
+for(const story of ['<b>Invalid</b>','A'.repeat(361)]){
+ test('plans with '+(story.length>360?'too much text':'markup')+' can only fall back to unconfirmed review',async t=>{
+  const {state,reply,respond,latest}=await reviewSession(t)
+  reply('answer','For Bea.')
+  respond('finish_interview',{})
+  assert.equal(latest().tool_choice.name,'finish_interview')
+  respond('finish_interview',{...proposal,story})
+  t.mock.timers.tick(500)
+  assert.equal(state.finished,1)
+  assert.equal(state.approved,undefined)
+  assert.deepEqual(state.reviews,[])
+ })
+}
 
-test('a stale approval cannot beat a correction, and quoting just the yes is insufficient',async t=>{
- const {state,reply,respond,play,latest}=await reviewSession(t)
- reply('answer','For Bea.')
- respond('finish_interview',proposal)
- play()
- reply('ok','Yes.')
- const old=latest().metadata
- reply('change','Actually, use blue lettering.')
- const fresh=latest().metadata
- respond('review_plan',{decision:'approve',agreement:'Yes.'},old)
- respond('review_plan',{decision:'approve',agreement:'Yes.'},fresh)
- assert.equal(state.finished,0)
- assert.equal(state.stopped,0)
- assert.equal(state.reviews.at(-1),null)
- assert.match(latest().instructions,/change/)
-})
-
-test('a malformed or unbounded plan can only fall back to unconfirmed review',async t=>{
- const {state,reply,respond,latest}=await reviewSession(t)
- reply('answer','For Bea.')
- respond('finish_interview',{})
- assert.equal(latest().tool_choice.name,'finish_interview')
- respond('finish_interview',{...proposal,story:'A'.repeat(361)})
- t.mock.timers.tick(500)
- assert.equal(state.finished,1)
- assert.equal(state.approved,undefined)
- assert.deepEqual(state.reviews,[])
-})
-
-test('a style change invalidates pending acceptance and requires a fresh review without adding turns',async t=>{
- const {state,live,emit,reply,respond,play,latest}=await reviewSession(t)
- reply('answer','For Bea.')
- respond('finish_interview',proposal)
- play()
- reply('ok','Yes.')
- const old=latest().metadata
- emit('response.created',{response:{id:'stale',metadata:old}})
- live.setStyle({theme:'sea'})
- const current=latest().metadata
- assert.equal(latest().tool_choice.name,'finish_interview')
- assert.equal(state.sent.at(-2).type,'response.cancel')
- respond('review_plan',{decision:'approve',agreement:'Yes.'},old)
- assert.equal(state.finished,0)
- assert.equal(state.reviews.at(-1),null)
- const changed={...proposal,design:'Blue waves across the picnic blanket.'}
- respond('finish_interview',changed,current)
- play()
- assert.deepEqual(state.reviews.at(-1),changed)
- reply('again','Sounds great.')
- respond('review_plan',{decision:'approve',agreement:'Sounds great.'})
- assert.deepEqual(state.approved,changed)
- assert.deepEqual(state.turns,['Who?','For Bea.'])
-})
+for(const turns of [['Who?','For Bea.'],[...prior,'Who?','For Bea.']]){
+ test('explicit revision keeps the plan and all previous answers '+(turns.length===10?'at the question limit':'before the limit'),async t=>{
+  const {state,reply,respond,play}=await reviewSession(t,turns,proposal)
+  const context=JSON.parse(state.sent[0].item.content[0].text)
+  assert.deepEqual(context.priorQuestionsAndAnswers,turns)
+  assert.deepEqual(context.revisionPlan,proposal)
+  assert.equal(context.photoCount,2)
+  assert.equal(context.remainingQuestions,1)
+  assert.match(state.sent.at(-1).response.instructions,/change/i)
+  assert.equal(state.stopped,0)
+  assert.deepEqual(state.reviews,[])
+  assert.equal(state.sent.some(e=>e.response?.tool_choice?.name==='finish_interview'),false)
+  const change='Use yellow lettering instead.'
+  reply('correction',change)
+  assert.deepEqual(state.turns,[...turns,'What should change?',change])
+  const revised={...proposal,design:'I’ll use yellow lettering and a gingham cover.'}
+  respond('finish_interview',revised)
+  assertReadOnly(state,revised)
+  play()
+  assertFinishedReview(state,revised)
+ })
+}
 
 test('resuming a full interview proposes a plan immediately, unless the sender asked to wait',async t=>{
  const full=[...prior,'Who?','Bea.']
@@ -651,8 +638,7 @@ test('resuming a full interview proposes a plan immediately, unless the sender a
  assert.equal(latest().tool_choice.name,'finish_interview')
  respond('finish_interview',proposal)
  play()
- assert.equal(state.finished,0)
- assert.deepEqual(state.reviews,[proposal])
+ assertFinishedReview(state)
 })
 
 test('a paused full interview first leaves the floor with the sender',async t=>{
@@ -935,28 +921,3 @@ test('voice handoff preserves corrections, photos and the last design without tu
  assert.deepEqual(writer.photos,[{number:1,widthOverHeight:1.5},{number:2,widthOverHeight:0.8}])
  assert.equal(writer.canAsk,false)
 })
-
-test('a late detail before the plan starts playing survives a disconnect',async t=>{
- const {state,reply,respond,emit,latest}=await reviewSession(t)
- reply('answer','For Bea.')
- respond('finish_interview',proposal)
- reply('correct','Sorry, I meant Ana.')
- assert.equal(latest().tool_choice.name,'finish_interview')
- emit('error',{error:{message:'offline'}})
- assert.deepEqual(state.turns,['Who?','For Bea.','Who?','Sorry, I meant Ana.'])
- assert.equal(state.approved,undefined)
- assert.deepEqual(state.reviews,[])
-})
-
-for(const phrase of ['I don’t want this card.','Please end the interview.','Ja, bitte abbrechen.','I have nothing else to add.']){
- test('a misclassified stop request never approves a plan: '+phrase,async t=>{
-  const {state,reply,respond,play}=await reviewSession(t)
-  reply('answer','For Bea.')
-  respond('finish_interview',proposal)
-  play()
-  reply('stop',phrase)
-  respond('review_plan',{decision:'approve',agreement:phrase})
-  assert.equal(state.finished,0)
-  assert.equal(state.approved,undefined)
- })
-}

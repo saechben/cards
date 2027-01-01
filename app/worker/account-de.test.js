@@ -8,18 +8,20 @@ test('German account, privacy and checkout text preserve names, prices and links
   if(!nodes.has(key))nodes.set(key,{querySelector:element,prepend(){}})
   return nodes.get(key)
  }
- let open
- const dialog={querySelector:element,setAttribute(){},showModal(){this.open=true}}
+ const host={querySelector:element}
+ element('.accountPage').isConnected=true
+ element('#accountHeading').focus=()=>{}
  const globals={
-  location:{hash:'#create/chat'},window:{addEventListener(){}},
+  location:{hash:'#account'},window:{addEventListener(){}},scrollTo(){},
+  history:{replaceState(s,t,path){location.hash=path}},
   document:{documentElement:{lang:'de'},body:{append(){}},getElementById:element,querySelector:element,
-   querySelectorAll:()=>[],createElement:tag=>tag==='dialog'?dialog:{},addEventListener(event,fn){if(event==='click')open=()=>fn({target:{closest:()=>true}})}}
+   querySelectorAll:()=>[],createElement:()=>({}),addEventListener(){}}
  }
  for(const [key,value] of Object.entries(globals)){
   globalThis[key]=value
   t.after(()=>delete globalThis[key])
  }
- const account=await import('../public/make/account.js?v=27')
+ const account=await import('../public/make/account.js?v=29')
  const {waitEstimate,building}=await import('../public/make/building.js')
  assert.match(waitEstimate(true,Date.now()),/Kleine Änderungen.*Sekunden.*5 Minuten/)
  assert.match(building(true,true,Date.now()-5*60000),/bis zu 8 Minuten.*nicht erneut senden/)
@@ -28,13 +30,13 @@ test('German account, privacy and checkout text preserve names, prices and links
  const config={public:true,service:'walkthrough',account:{scope:'guest:test',name:'Guest'},supportEmail:'hello@example.test',
   usage:{cards:counter,voice:counter,resetAt:Date.now()+3600000}}
  account.initAccount(config)
- open()
+ account.renderAccount(host,config)
  assert.match(account.accountControls(),/>Gast</)
  assert.match(account.sessionSignIn(),/Passwort für die Vorschau eingeben/)
- assert.match(dialog.innerHTML,/1 von 2/)
- assert.match(dialog.innerHTML,/Vorschau verlassen/)
+ assert.match(host.innerHTML,/1 von 2/)
+ assert.match(host.innerHTML,/Vorschau verlassen/)
  assert.match(element('.accountIdentity').textContent,/Entwürfe nicht mehr öffnen/)
- assert.doesNotMatch(dialog.innerHTML,/Sign out|Private preview|Guest|Remaining today/)
+ assert.doesNotMatch(host.innerHTML,/Sign out|Private preview|Guest|Remaining today/)
  shopHome(config)
  assert.equal(element('shopPrice').innerHTML,'')
  assert.equal(element('shopPrice').hidden,true)
@@ -47,6 +49,7 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.doesNotMatch(privacy,/Stripe|Signing in|<address>/)
  assert.match(policy('terms',config),/deiner Einladung/)
  assert.equal(agreement(config),'')
+ location.hash='#create/chat'
  const live={...config,service:'live',price:199}
  assert.match(gate(live),/Mit Google anmelden/)
  assert.match(gate(live),/auth\/login\?returnTo=%2F%23create%2Fchat/)
@@ -60,18 +63,20 @@ test('German account, privacy and checkout text preserve names, prices and links
  shopHome(offer)
  assert.match(element('shopPrice').innerHTML,/erste Karte ist gratis.*CHF 1\.99 pro Karte/)
  const signedOut={...offer,account:null}
- dialog.open=false
  account.initAccount(signedOut)
- open()
+ account.renderAccount(host,signedOut)
+ assert.match(host.innerHTML,/Anmelden.*Mit Google anmelden/)
+ assert.doesNotMatch(host.innerHTML,/CHF|gratis|Meine Karten/)
+ assert.equal(location.hash,'#login')
  shopHome(signedOut)
- for(const html of [dialog.innerHTML,element('shopPrice').innerHTML,gate(signedOut)])
+ for(const html of [element('shopPrice').innerHTML,gate(signedOut)])
   assert.match(html,/erste Karte pro Google-Konto ist gratis.*Danach CHF 1\.99 pro Karte/)
  assert.match(gate(signedOut),/ohne Anmeldung öffnen.*Mit Google anmelden.*Drei Änderungen.*30 Tage/)
  const email={...signedOut,emailAuth:{apiKey:'web-key'}}
  assert.match(gate(email),/erste Karte gratis.*Mit Google anmelden.*Weiter mit E-Mail/)
  assert.match(policy('terms',email),/einmal pro Konto und bestätigter E-Mail-Adresse/)
  assert.match(policy('privacy',email),/direkt an Firebase Authentication.*Hashwert deiner bestätigten E-Mail-Adresse/)
- const {emailForm}=await import('../public/make/email-login.js?v=2')
+ const {emailForm}=await import('../public/make/email-login.js?v=3')
  assert.match(emailForm('login'),/E-Mail-Adresse.*Passwort.*Anmelden.*Konto erstellen.*Passwort vergessen/)
  assert.match(emailForm('verify'),/Spamordner.*Dear Memori.*Bestätigungslink senden/)
  assert.match(emailForm('reset'),/Link senden/)
@@ -81,6 +86,8 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.match(policy('privacy',offer),/Stripe nicht zum Einsatz.*nach Ablauf oder Löschung/)
  const pilot={...live,offerEnabled:false,firstFree:false}
  shopHome(pilot)
+ assert.match(policy('terms',{...live,prepay:true}),/erfolgreich erstellt.*CHF 1\.99.*Zahlungsbestätigung bei Stripe.*ohne weitere Zahlung.*30 Tage/)
+ assert.match(policy('privacy',{...live,prepay:true}),/Wenn du einen Link erstellst.*30 Tagen.*Entwurfskennung/)
  assert.match(element('shopPrice').innerHTML,/CHF 1\.99 pro Karte.*Erst ansehen/)
  assert.match(element('shopSupport').innerHTML,/href="\/impressum\?lang=de">Impressum/)
  assert.match(agreement(pilot),/im nächsten Schritt bei Stripe.*Fotos.*Überraschungen/)
@@ -101,4 +108,13 @@ test('German account, privacy and checkout text preserve names, prices and links
  assert.match(policy('privacy',visitor),/hello@example.test.*OpenAI/)
  location.hash='#terms'
  assert.match(policy('terms',visitor),/Beispielkarten.*eingeladene Personen.*CHF 1\.99/)
+ const demo={public:false,service:'demo'}
+ account.initAccount(demo)
+ account.renderAccount(host,demo)
+ assert.equal(location.hash,'#profile')
+ assert.match(element('account').innerHTML,/aria-label="Meine Karten".*<svg/)
+ assert.match(host.innerHTML,/Meine <em>Karten.*dearmemori\.com\/\?lang=de#account.*Auf dearmemori\.com anmelden/)
+ assert.equal(element('.accountIdentity').textContent,'Demo-Karten bleiben in diesem Browser.')
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.match(element('.accountOrders').textContent,/Entwürfe/)
 })

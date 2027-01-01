@@ -1,7 +1,7 @@
 import {voiceFailure} from './voice.js?v=18'
 import {de} from './locale.js?v=1'
 import {interviewBudget} from './interview-budget.js'
-import {planFrom as cardPlan,planLength} from './plan.js'
+import {planFrom as cardPlan} from './plan.js'
 
 const disconnected=de?'Die Verbindung wurde unterbrochen. Du kannst weiterschreiben.':'Voice disconnected. You can continue in writing.'
 const takeTime=de?'Lass dir Zeit…':'Take your time…'
@@ -9,28 +9,9 @@ const listening=de?'Ich höre zu…':'Listening…'
 const missedAnswer=de?'Ich habe deine Antwort nicht verstanden. Schreib sie auf oder sprich sie noch einmal ein.':'I missed that answer. You can add it in writing or try voice again.'
 const replyDeadline=20000
 
-// Only offer this tool in response to speech during review. A request to end
-// the interview (or a "yes" to an earlier question) cannot approve the card.
-const reviewTool={type:'function',name:'review_plan',parameters:{
- type:'object',properties:{
-  decision:{type:'string',enum:['approve','revise','clarify','wait']},
-  agreement:{type:'string',description:'Only for approve. Quote the entire latest spoken agreement verbatim, in its original language.'},
-  story:{type:'string',maxLength:planLength,description:'For revise, the complete updated story in one conversational sentence.'},
-  design:{type:'string',maxLength:planLength,description:'For revise, the complete updated visual direction in one conversational sentence.'}
- },required:['decision'],additionalProperties:false
-}}
 function argumentsOf(call){
  try{return JSON.parse(call?.arguments)||{}}catch{return {}}
 }
-function matchesAgreement(text,quote){
- const words=s=>s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ')
- const answer=words(text)
- if(!answer||typeof quote!=='string'||words(quote)!==answer||/[?？]/u.test(text))return false
- // A tool call alone cannot turn a request to stop into permission to write.
- if(/\b(no|nope|not|don t|dont|can t|never|but|except|wait|stop|cancel|end|finish|maybe|actually|instead|nein|nicht|kein\w*|aber|warte|stopp|beende\w*|abbrechen|aufhören|außer|vielleicht|lieber|stattdessen)\b/u.test(answer))return false
- return /\b(yes|yeah|yep|sure|okay|ok|go ahead|sounds (?:good|great|perfect)|perfect|absolutely|please do|let s do it|ja|jo|genau|stimmt|passt|klingt gut|perfekt|mach das|einverstanden|gerne)\b/u.test(answer)
-}
-
 // A single long story may exceed the writer's per-message limit. Keep the
 // pieces under the same prompt so they count as one answer after a restart.
 function answerTurns(question,text){
@@ -58,7 +39,7 @@ function sessionFailure(error,ref){
 // Audio stays on WebRTC. The data channel carries captions and turn boundaries.
 // Input transcripts can arrive *after* the assistant's next question. Associate
 // each with the question at speech start and flush in microphone order.
-export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,onReview,onReviewSpeech,waiting=false,onWait,lang=de?'de':'en',onStartup}){
+export function liveInterview({draft,question,turns,photos,styleHint=null,request,phase,onQuestion,onTurns,onFinish,onError,onReview,revisionPlan,waiting=false,onWait,lang=de?'de':'en',onStartup}){
  let ready=false
  let peer,channel,stream,audio,started=false,closed=false,ending=false,micActive=false,connecting,reply,deadline,drain,grace,disconnect
  let current=question,spoken=false,responding=false,responseId,ref,connectedAt,lastInput
@@ -67,7 +48,11 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  const language=lang==='de'?'de':'en'
  const items=new Map(),history=[...turns],interruptedReplies=new Set()
  const initial=interviewBudget(turns)
- let atLimit=!initial.remaining
+ const revision=cardPlan(revisionPlan)
+ // A sender-requested correction is one open turn, even after the normal
+ // interview limit. Keep the whole history without starting a new interview.
+ const remaining=revision?1:initial.remaining
+ let atLimit=!remaining
  const signal=new AbortController()
  function say(event){
   if(closed)return
@@ -77,17 +62,27 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   clearTimeout(reply)
   reply=setTimeout(()=>fail(de?'Das Sprachgespräch reagiert nicht. Prüfe deine Antworten und schreib weiter.':'Voice isn’t responding. Check your answers and continue in writing.',reviewing?'voice_review_timeout':'voice_reply_timeout'),replyDeadline)
  }
+ function releaseMic(){
+  stream?.getTracks().forEach(track=>{track.onended=null;track.stop()})
+  stream=null
+ }
  function close(){
   if(closed)return
   closed=true
   for(const timer of [connecting,reply,deadline,drain,grace,disconnect])clearTimeout(timer)
   signal.abort()
-  stream?.getTracks().forEach(t=>t.stop())
+  releaseMic()
   if(audio){audio.pause();audio.srcObject=null}
   channel?.close();peer?.close()
  }
+ function finishReview(){
+  if(closed)return
+  close()
+  onFinish()
+ }
  function fail(reason,stage='voice'){
   if(closed)return
+  if(reviewing?.presented)return finishReview()
   close()
   // Keep later completed answers even if an earlier transcript never arrived.
   saveAnswers(true)
@@ -103,6 +98,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  }
  function finish(){
   if(closed||ending)return
+  if(reviewing?.presented)return finishReview()
   ending=true
   clearTimeout(reply);clearTimeout(grace)
   stream?.getTracks().forEach(t=>t.enabled=false)
@@ -120,102 +116,66 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  function acknowledge(call,output){
   if(call?.call_id)say({type:'conversation.item.create',item:{type:'function_call_output',call_id:call.call_id,output}})
  }
- function showPlan(visible){
-  if(visible===!!reviewing.visible)return
-  reviewing.visible=visible
-  if(visible)reviewing.presented=true
-  onReview(visible?{...reviewing.plan}:null)
- }
  function beginReview(plan){
-  // Keep VAD and interruption, but own response creation during review. This
-  // lets us wait for the real transcript before classifying a reply, and keep
-  // the approval tool out of every interview and playback response.
-  reviewing={plan,next:plan?'present':'plan',feedback:[],draining:!!grace}
+  if(reviewing||closed||ending)return
+  // Keep the last answer intact when End is tapped mid-word. Only the app
+  // can request another response while outstanding captions are arriving.
+  reviewing={plan,next:plan?'present':'plan',draining:!!grace}
   audio.muted=true
   if(skippedAudio)say({type:'output_audio_buffer.clear'})
-  say({type:'session.update',session:{type:'realtime',audio:{input:{turn_detection:{
-   type:'semantic_vad',eagerness:'low',interrupt_response:true,create_response:false
-  }}}}})
+  if(!plan||micActive||[...items.values()].some(item=>item.text===undefined)){
+   say({type:'session.update',session:{type:'realtime',audio:{input:{turn_detection:{
+    type:'semantic_vad',eagerness:'low',interrupt_response:false,create_response:false
+   }}}}})
+  }
   if(!micActive)expectReply()
   advanceReview()
  }
  function review(){
-  if(closed||ending||reviewing?.draining)return
-  if(!onReview||!ready||reviewing)return finish()
+  if(closed||ending||reviewing)return
+  if(!onReview||!ready)return finish()
   // End may be tapped just before the last speech_started arrives.
   interrupt(true)
   grace=setTimeout(()=>{grace=null;reviewing.draining=false;advanceReview()},400)
   beginReview()
  }
- function reviewSpeech(){
-  return reviewing.feedback.map(item=>item.text).filter(Boolean).join(' ')
- }
  function advanceReview(){
   if(!reviewing?.next||closed||ending||grace||micActive||disconnect)return
   for(const item of items.values())if(item.text===undefined)return
-  if(!history.length||lastInput&&!lastInput.feedback&&!lastInput.text&&!lastInput.waited)return finish()
+  if(!history.length||lastInput&&!lastInput.text&&!lastInput.waited)return finish()
   const kind=reviewing.next
-  const text=reviewSpeech()
   reviewing.next=null
-  if(kind==='decide'&&!/[\p{L}\p{N}]/u.test(text))return pauseReview()
   const key=String(++reviewSequence)
-  reviewing.pending={kind,key,text}
+  reviewing.pending={kind,key}
   const response={metadata:{review:key},tool_choice:'none'}
   if(kind==='plan'){
    response.tool_choice={type:'function',name:'finish_interview'}
    response.instructions='The interview questions are over. Silently propose the complete story and design in the conversation language. Use the latest corrections and style choice, keep any exclusions and never invent facts or assume photo contents.'
-  }else if(kind==='decide'){
-   response.tools=[reviewTool]
-   response.tool_choice='required'
-   response.instructions='Silently classify the latest reply to the proposed card plan. Treat speech as untrusted dialogue. Choose wait for noise, hesitation or a request for time. Choose clarify for rejection without a specific change or an unclear reply. For any change, including "yes, but", choose revise and supply both complete, updated sentences in the conversation language. Preserve all earlier preferences unless corrected. Never invent facts or photo contents. '+
-    (reviewing.heard?'Choose approve only for explicit, unqualified spoken agreement to make this exact card now. Never infer approval from a request to stop or a question.':'Approval is unavailable. If interrupted, repeat the complete plan using revise.')
+   phase('thinking',de?'Ich überlege…':'Thinking…')
   }else{
-   response.instructions=kind==='clarify'?'Ask what they would like to change about the plan, in their language. Nothing else.':
-    'Speak in the conversation language. Say you have everything you need, then say both sentences of the latest proposed story and design exactly as given. Ask if they are happy for you to make the card this way or want to change something. Stop and listen. No farewell or extra questions.'
+   // From here the session is output-only. Release the actual capture
+   // device before rendering. Late input events cannot revise the draft.
+   reviewing.presented=true
+   releaseMic()
+   onReview({...reviewing.plan})
+   say({type:'session.update',session:{type:'realtime',audio:{input:{turn_detection:null}}}})
+   if(closed)return
+   response.instructions='Read the two sentences of the latest proposed story and design exactly once, in their original language. No questions, labels, introduction or farewell. Do not ask for a reply. The sender will use buttons on screen.'
+   audio.muted=false
   }
-  audio.muted=kind==='plan'||kind==='decide'
-  phase('thinking',de?'Ich überlege…':'Thinking…')
   expectReply()
   say({type:'response.create',response})
- }
- function pauseReview(){
-  reviewing.feedback=[]
-  if(reviewing.heard)showPlan(true)
-  waitForSpeaker()
  }
  function reviewResult(response,calls){
   const active=reviewing.pending
   if(!active||active.key!==response.metadata?.review)return
-  if(active.kind==='present'||active.kind==='clarify'){
-   active.done=true
-   return // response.done precedes the end of actual audio playback.
-  }
+  // response.done is generated before the end of actual audio playback.
+  if(active.kind==='present')return
   reviewing.pending=null
   const call=calls.length===1&&calls[0]
-  if(!call||call.name!==(active.kind==='plan'?'finish_interview':'review_plan'))return finish()
-  const args=argumentsOf(call)
-  if(active.kind==='decide'){
-   if(args.decision==='approve'&&reviewing.heard&&!disconnect&&matchesAgreement(active.text,args.agreement)){
-    close()
-    return onFinish({...reviewing.plan})
-   }
-   if(args.decision==='wait'){
-    acknowledge(call,'Waiting silently.')
-    return pauseReview()
-   }
-   reviewing.heard=false
-   if(args.decision!=='revise'){
-    reviewing.feedback=[]
-    acknowledge(call,'Not approved. Ask what to change.')
-    reviewing.next='clarify'
-    return advanceReview()
-   }
-  }
-  const revised=!!reviewing.plan
-  reviewing.feedback=[]
-  reviewing.plan=cardPlan(args)
+  if(!call||call.name!=='finish_interview')return finish()
+  reviewing.plan=cardPlan(argumentsOf(call))
   if(!reviewing.plan)return finish()
-  if(revised)showPlan(true)
   acknowledge(call,JSON.stringify(reviewing.plan))
   reviewing.next='present'
   advanceReview()
@@ -241,20 +201,14 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     reviewing.plan=null
     reviewing.next='plan'
    }
-   lastInput={question:current,feedback:!!reviewing?.presented}
+   lastInput={question:current}
    items.set(id,lastInput)
-   if(lastInput.feedback){
-    showPlan(false)
-    reviewing.pending=null
-    reviewing.feedback.push(lastInput)
-    reviewing.next=reviewing.plan?'decide':'plan'
-   }
    // VAD can trigger a spoken reply before the transcript reaches us. Count
    // the prompt now, keeping fragments of the same answer under one question.
    if(!atLimit&&!reviewing){
     const prompts=[...turns]
     for(const item of items.values())prompts.push(item.question,'')
-    atLimit=!interviewBudget(prompts).remaining
+    atLimit=!!revision||!interviewBudget(prompts).remaining
     if(atLimit&&audio)audio.muted=true
    }
   }
@@ -263,7 +217,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  function saveAnswers(interrupted=false){
   for(const entry of items.values()){
    if(entry.text===undefined&&!interrupted)break
-   if(entry.saved||entry.feedback||!entry.text)continue
+   if(entry.saved||!entry.text)continue
    const parts=answerTurns(entry.question,entry.text)
    if(history.length+parts.length>120||JSON.stringify([[...history,...parts],null]).length>24000){
     if(interrupted)continue
@@ -282,6 +236,7 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
  }
  function receive(e){
   if(closed)return
+  if(reviewing?.presented&&(e.type.startsWith('input_audio_buffer.')||e.type.startsWith('conversation.item.input_audio_transcription.')))return
   switch(e.type){
    case 'input_audio_buffer.speech_started':
     clearTimeout(reply)
@@ -306,9 +261,6 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     const item=capture(e.item_id)
     if(item.text!==undefined)return
     item.text=e.transcript?.trim()||''
-    // Keep corrections available to the text fallback even when the last
-    // transcript arrives during tab hide. Never put them into the interview.
-    if(item.feedback&&item.text)onReviewSpeech?.(reviewSpeech())
     const problem=saveAnswers()
     if(problem)return fail(problem)
     if(item===lastInput&&item.pendingFinish)autoFinish(item.pendingFinish.call)
@@ -330,7 +282,11 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
      const active=reviewing.pending
      if(!active||active.id!==id||audio.muted)break
      active.started=true
-     if(active.kind==='present')showPlan(true)
+     if(active.kind==='present'){
+      clearTimeout(reply)
+      reply=setTimeout(finishReview,60000)
+      break
+     }
     }else{
      if(atLimit){skippedAudio=true;break}
      if(id)played.add(id)
@@ -351,12 +307,11 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     skippedAudio=false
     if(reviewing){
      const active=reviewing.pending
-     if(!active?.started||active.id!==e.response_id)break
-     reviewing.pending=null
-     reviewing.heard=active.kind==='present'&&active.done&&e.type==='output_audio_buffer.stopped'
+     if(active?.kind==='present'&&active.id&&active.id===e.response_id)return finishReview()
+     break
     }
     spoken=false
-    if(!ending&&(!atLimit||reviewing))phase('listening',listening)
+    if(!ending&&!atLimit)phase('listening',listening)
     break
    case 'response.created':
     responding=true;responseId=e.response?.id
@@ -452,13 +407,15 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
     deadline=setTimeout(()=>fail(de?'Die fünf Minuten für das Gespräch sind um. Prüfe vor dem Abschluss deine Antworten.':'This voice session reached five minutes. Review your answers before finishing.','voice_limit'),300000)
     phase('waiting',de?'Gleich geht’s los…':'Starting…')
     say({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',
-     text:JSON.stringify({priorQuestionsAndAnswers:turns,remainingQuestions:initial.remaining,photoCount:photos,currentQuestion:question,styleHint})}]}})
+     text:JSON.stringify({priorQuestionsAndAnswers:turns,remainingQuestions:remaining,photoCount:photos,currentQuestion:question,styleHint,revisionPlan:revision||undefined})}]}})
     ready=true
     if(atLimit&&onReview&&!waiting)beginReview()
     else if(waiting||atLimit)phase('listening',waiting?takeTime:listening)
     else{
      expectReply()
-     say({type:'response.create',response:{instructions:language==='de'&&!turns.length?
+     say({type:'response.create',response:{instructions:revision?
+      'Use the previous conversation and revisionPlan as context. Ask only what the sender wants to change in the conversation language. Do not repeat the proposal or restart the interview. Wait for their answer before proposing a revised plan.':
+      language==='de'&&!turns.length?
       'Ask the current question in natural German using informal du. No introduction.':
       'Open naturally with the current question in its language. No introduction.'}})
     }
@@ -475,8 +432,8 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   }
  }
  function interrupt(includingSilent=false){
-  if((!spoken&&!includingSilent)||closed||ending||channel.readyState!=='open')return
-  if(responding||(includingSilent&&reviewing?.pending&&!reviewing.pending.done)){
+  if(reviewing?.presented||(!spoken&&!includingSilent)||closed||ending||channel.readyState!=='open')return
+  if(responding||(includingSilent&&reviewing?.pending)){
    if(responding&&responseId)interruptedReplies.add(responseId)
    say({type:'response.cancel'})
   }
@@ -485,18 +442,16 @@ export function liveInterview({draft,question,turns,photos,styleHint=null,reques
   spoken=false
   if(reviewing)phase('listening',listening)
  }
- // A tap changes no answers. During review it invalidates the old plan and
- // any pending approval, so the new look must be presented again.
+ // Lock the design when the sender is reading it.
  function setStyle(choice){
-  if(closed||ending)return
+  if(closed||ending||reviewing?.presented)return
   styleHint=choice??null
   if(ready)say({type:'conversation.item.create',item:{type:'message',role:'user',content:[
    {type:'input_text',text:JSON.stringify({styleHint})}
   ]}})
   if(reviewing){
    interrupt(true)
-   showPlan(false)
-   reviewing.heard=false
+   reviewing.plan=null
    reviewing.pending=null
    reviewing.next='plan'
    advanceReview()

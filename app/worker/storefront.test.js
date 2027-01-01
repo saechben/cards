@@ -681,6 +681,43 @@ test('invited creators can use voice and the writer before connecting Stripe',as
 const sampleRecord={name:'N',sign:'T',question:'',language:'en',theme:'pine',title:'Picnic',hello:'Dear N,',letter:'I ate three.',albums:[],coverPhoto:0,finale:''}
 const responseFor=record=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(record)}]}]})
 const requestDraft=()=>({draft:uuid(),messages:['A picnic for N.'],ratios:[],finish:true})
+const freeQuote=({draft})=>({id:uuid(),draft,firstFree:true,expected:'test',expectedAmount:0,language:'en',acceptTerms:true})
+async function freeDraft(post,user,body=requestDraft()){
+ const request=freeQuote(body)
+ const res=await post('begin-creation',request,user)
+ assert.equal(res.status,200)
+ const grant=await res.json()
+ assert.equal(grant.id,request.id)
+ assert.equal(grant.state,'free_ready')
+ assert.equal(grant.createdCard,false)
+ return {...body,creationId:grant.id}
+}
+
+test('only an approved signed-in draft can use the one free generation, even on the direct studio route',async t=>{
+ const {post,signIn,config}=await setup()
+ const a=await signIn('author'),b=await signIn('other'),body=requestDraft()
+ const external=t.mock.method(globalThis,'fetch',async()=>responseFor(sampleRecord))
+ assert.equal((await config()).account,null)
+ assert.equal((await post('begin-creation',freeQuote(body))).status,401)
+ assert.equal((await post('studio',body)).status,401)
+ assert.equal((await config(a.cookie)).prepay,true)
+ assert.equal((await config(a.cookie)).firstFree,true)
+ assert.equal((await post('begin-creation',{...freeQuote(body),acceptTerms:false},a)).status,422)
+ assert.equal((await post('studio',body,a)).status,402)
+ assert.equal((await post('studio',{...body,finish:false},a)).status,402)
+ assert.equal((await post('studio',{...body,creationId:uuid()},a)).status,404)
+ const approved=await freeDraft(post,a,body)
+ assert.equal((await post('studio',approved,b)).status,404)
+ assert.equal((await post('studio',{...approved,draft:uuid()},a)).status,402)
+ assert.equal((await post('begin-creation',freeQuote(requestDraft()),a)).status,409)
+ assert.equal(external.mock.callCount(),0)
+ assert.equal((await post('studio',approved,a)).status,200)
+ assert.equal((await config(a.cookie)).firstFree,false)
+ assert.equal((await post('begin-creation',freeQuote(requestDraft()),a)).status,409)
+ assert.equal((await post('studio',requestDraft(),a)).status,402)
+ assert.equal((await post('studio',{...approved,draft:uuid()},a)).status,402)
+ assert.equal(external.mock.callCount(),1)
+})
 
 test('card allowance is shared across tabs and drafts, and edits stay available',async t=>{
  const {env,post,signIn,config}=await setup()
@@ -724,25 +761,35 @@ test('failed writing releases a draft slot but still counts its provider attempt
  const user=await signIn('lou'),draft=requestDraft()
  let fail=true
  t.mock.method(globalThis,'fetch',async()=>fail?new Response(null,{status:503}):responseFor(sampleRecord))
- assert.equal((await post('studio',draft,user)).status,502)
- assert.equal((await config(user.cookie)).usage.cards.remaining,2)
+ assert.equal((await post('studio',await freeDraft(post,user,draft),user)).status,502)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,8)
+ assert.equal((await config(user.cookie)).firstFree,true)
  fail=false
- assert.equal((await post('studio',draft,user)).status,200)
- assert.equal((await config(user.cookie)).usage.cards.remaining,1)
+ assert.equal((await post('studio',await freeDraft(post,user,draft),user)).status,200)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,7)
+ assert.equal((await config(user.cookie)).firstFree,false)
  const used=await sql(env,"SELECT calls FROM creator_budget WHERE owner=? AND kind='composition'",user['X-Dearly-Account']).first()
  assert.equal(used.calls,2)
 })
 
-for(const [mode,personal,global] of [['public',2,8],['walkthrough',5,20]]){
+for(const [mode,personal,global] of [['public',8,8],['walkthrough',5,20]]){
  test(mode+' site-wide quota holds across accounts and resets at midnight UTC',async t=>{
   const {env,post,signIn,config}=await setup()
   env.DEARLY_MODE=mode
-  const users=await Promise.all(['a','b','c','d','e'].map(signIn))
+  const perUser=mode==='public'?1:personal
+  const users=await Promise.all(Array.from({length:global/perUser+1},(_,i)=>signIn('tester'+i)))
   const external=t.mock.method(globalThis,'fetch',async()=>responseFor(sampleRecord))
-  for(const user of users.slice(0,4))for(let i=0;i<personal;i++)assert.equal((await post('studio',requestDraft(),user)).status,200)
-  const last=users.at(-1),denied=await post('studio',requestDraft(),last)
+  const nextDraft=user=>mode==='public'?freeDraft(post,user):requestDraft()
+  // The ninth user can approve before capacity fills. Check both this race
+  // and a fresh approval after the studio is already at its daily limit.
+  const last=users.at(-1),reserved=await nextDraft(last)
+  for(const user of users.slice(0,-1))for(let i=0;i<perUser;i++){
+   assert.equal((await post('studio',await nextDraft(user),user)).status,200)
+  }
+  const denied=await post('studio',reserved,last)
   assert.equal(denied.status,429)
   assert.match((await denied.json()).error,/studio has reached/)
+  if(mode==='public')assert.equal((await post('begin-creation',freeQuote(requestDraft()),last)).status,429)
   assert.equal((await post('studio',{...requestDraft(),finish:false,interview:true,messages:['Who is this for?','Emma']},last)).status,429)
   assert.equal((await post('realtime',{draft:uuid(),offer:'v=0\r\nm=audio 9'},last)).status,429)
   assert.equal(external.mock.callCount(),global)
@@ -752,7 +799,8 @@ for(const [mode,personal,global] of [['public',2,8],['walkthrough',5,20]]){
   const date=new Date().toISOString().slice(0,10)
   await sql(env,"UPDATE creator_budget SET draft='2000-01-01' WHERE draft=?",date).run()
   assert.equal((await config(users[0].cookie)).usage.cards.remaining,personal)
-  assert.equal((await post('studio',requestDraft(),users[0])).status,200)
+  if(mode==='public')assert.equal((await post('begin-creation',freeQuote(requestDraft()),users[0])).status,409)
+  assert.equal((await post('studio',await nextDraft(last),last)).status,200)
  })
 
  test(mode+' keeps voice attempts separate from the card allowance',async t=>{
@@ -774,7 +822,8 @@ for(const [mode,personal,global] of [['public',2,8],['walkthrough',5,20]]){
   assert.equal((await post('realtime',{draft:uuid(),offer},user)).status,429)
   assert.equal((await config(user.cookie)).usage.voice.remaining,0)
   assert.equal(external.mock.callCount(),used+limit)
-  assert.equal((await post('studio',requestDraft(),user)).status,200)
+  const draft=mode==='public'?await freeDraft(post,user):requestDraft()
+  assert.equal((await post('studio',draft,user)).status,200)
  })
 
 }
@@ -818,7 +867,8 @@ test('the creator throttle, AI pause and text cap act before provider calls with
  assert.equal((await post('studio',{...requestDraft(),interview:true,messages:Array(14).fill('a'.repeat(2000))},user)).status,422)
  env.PAUSE_AI='yes'
  assert.equal((await post('studio',requestDraft(),user)).status,503)
- assert.equal((await config(user.cookie)).usage.cards.remaining,2)
+ assert.equal((await post('begin-creation',freeQuote(requestDraft()),user)).status,503)
+ assert.equal((await config(user.cookie)).usage.cards.remaining,8)
  assert.equal(external.mock.callCount(),0)
 })
 
@@ -881,7 +931,8 @@ test('public tour allows only the gallery and landing files while studio and che
  const page=await dispatch('/')
  assert.match(page.headers.get('x-robots-tag'),/noindex/)
  assert.equal(await page.text(),'Home')
- for(const path of ['/language.js','/make/walk.js?v=41','/make/account.css','/gallery/reader.js','/media/caveat-600-normal.woff2']){
+ for(const path of ['/language.js','/make/walk.js?v=41','/make/account.css','/gallery/reader.js','/media/caveat-600-normal.woff2',
+  '/media/courier.webp','/media/flight.webp','/media/paper-grain.webp']){
   assert.equal((await dispatch(path)).status,200,path)
  }
  const login=await (await dispatch('/?signin=1&lang=de')).text()

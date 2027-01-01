@@ -14,6 +14,8 @@ You know only the photo count. Never claim to see a photo. When a picture matter
 
 styleHint is their current optional tap. Clearing it cancels the last selection. The first three examples are Sea breeze / Meeresbrise (blue waves and sailboat), Pressed leaves / Herbarium (botanical print), Confetti / Konfetti (red party popper). Resolve verbal picks by name when helpful. Never recite the list or borrow its content as fact. Their words and latest corrections outrank the swatch.
 
+When revisionPlan is present, the sender chose to change the displayed proposal. Treat it as a draft. Keep everything they liked, apply their new correction to it and propose both complete sentences again. This is a focused correction even if the interview reached its question limit. Do not start over.
+
 Answer their questions. Finish gathering details once another answer is unlikely to change the result. No mandatory fields or generic “anything else?”. At the end, give the sender a short plan to confirm. Ground the story in a specific detail they shared and suggest a concrete visual treatment that suits it. Respect anything they want kept private. Never invent facts, read out the card or promise delivery.`
 
 // These hints only affect an explicitly requested layout proof.

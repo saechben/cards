@@ -72,8 +72,27 @@ function scenarios(t){
  }
  const step=(messages,action,message='',alternative='')=>run(messages,{action,message,alternative})
  const review=(messages,mode,reply,language='en')=>run(messages,reply,{review:mode,language,format:'html-v1'})
- return {calls,charges,step,review}
+ return {calls,charges,step,review,run}
 }
+
+test('a spoken plan can be revised by text without discarding history or approving a generation',async t=>{
+ const {run,calls,charges}=scenarios(t)
+ const original={story:'Thank Nina for the trip.',design:'Start with a blue ferry ticket.'}
+ const updated={...original,design:'Start with a red ferry ticket.'}
+ const turns=['For whom?','Nina, after the trip.','What should change?','Make the ticket red.']
+ const options={review:'auto',revisionPlan:{...original,private:'not part of the plan'}}
+ assert.deepEqual(await run(turns,{action:'finish',...updated},options),{readyToWrite:true,plan:updated})
+ assert.deepEqual(charges,['conversation'])
+ const [{input}]=calls
+ assert.deepEqual(input.revisionPlan,original)
+ assert.equal(input.remainingQuestions,0)
+ assert.equal(input.conversation.at(-1).answer,turns.at(-1))
+ assert.equal(input.conversation[0].answer,turns[1])
+ assert.equal(input.confirmedPlan,undefined)
+ await assert.rejects(run(turns,{}, {...options,revisionPlan:{...original,story:'<b>bad</b>'}}),{status:422})
+ await assert.rejects(run(turns,{}, {revisionPlan:original,finish:true}),{status:422})
+ assert.equal(calls.length,1)
+})
 
 test('automatic finish returns the proposed story and design in one conversation call',async t=>{
  const {review,calls,charges}=scenarios(t)

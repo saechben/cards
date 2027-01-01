@@ -44,11 +44,13 @@ function facts(lang,terms){
  return de?[
   ['Wie entsteht meine Karte?',(terms.email?'Melde dich per E-Mail oder mit Google an':'Melde dich mit Google an')+' und wähle deine Fotos aus. Erzähl im Sprach- oder Textchat, für wen die Karte ist, was euch verbindet und wie sie aussehen soll. Die KI gestaltet daraus eine Karte, die du vor dem Verschicken prüfen und bis zu dreimal ändern kannst.'],
   ['Was kostet eine Karte?',(terms.offer?(terms.email?'Die erste Karte pro bestätigter E-Mail-Adresse ist gratis. Jede weitere':'Die erste Karte pro Google-Konto ist gratis. Jede weitere'):'Eine digitale Karte')+' kostet '+terms.price+'. Du brauchst kein Abo.'],
+  ['Wann bezahle ich?','Bei kostenpflichtigen Karten prüfst du zuerst den Vorschlag für die Geschichte und die Gestaltung. Wenn er dir gefällt, bezahlst du bei Stripe. Erst dann erstellen wir die Karte. Schlägt das Erstellen fehl, kannst du es mit demselben Entwurf ohne weitere Zahlung erneut versuchen.'],
   ['Wie verschicke ich sie?','Schick den Link per Nachricht oder E-Mail. Alle mit dem Link können die Karte ohne Anmeldung öffnen und kopieren. Der Link gilt 30 Tage. Lade die Karte als HTML-Datei herunter, wenn du sie behalten möchtest.'],
   ['Kann ich eine Überraschung verstecken?','Ja. Versteck ein eigenes Bild unter der Briefmarke und schreib eine kleine Nachricht dazu. Ein Tipp auf die Marke verrät die Überraschung.']
  ]:[
   ['How do I make a card?',(terms.email?'Sign in with email or Google':'Sign in with Google')+' and choose your photos. In a voice or text chat, tell us who the card is for, what you remember together and how it should look. AI designs the card for you. Preview it and make up to three changes before you send it.'],
   ['How much does a card cost?',(terms.offer?(terms.email?'Your first card is free when you sign up. Each additional card':'Your first card is free with a Google account. Each additional card'):'One digital card')+' costs '+terms.price+'. There’s no subscription.'],
+  ['When do I pay?','For a paid card, you approve the story and design plan first. Then you pay through Stripe before we create the card. If creation fails, you can retry the same draft without paying again.'],
   ['How do I send it?','Send the link by message or email. Anyone with the link can open and copy the card without signing in. The link lasts 30 days. Download the interactive HTML file to keep a copy.'],
   ['Can I hide a surprise?','Yes. Tuck a picture under the stamp and add an optional message. A tap on the stamp reveals it.']
  ]
@@ -150,7 +152,7 @@ export async function discovery(request,env,url){
  if(prefersMarkdown(request))return response(request,markdown(item,lang,origin,terms),'text/markdown',headers)
  if(item!==home)return response(request,'<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8">'+
   '<meta name="viewport" content="width=device-width, initial-scale=1">'+head(item,lang,origin,terms)+
-  '<link rel="stylesheet" href="/style.css?v=22"></head><body>'+occasionBody(item,lang,terms)+'</body></html>','text/html',headers)
+  '<link rel="stylesheet" href="/style.css?v=23"></head><body>'+occasionBody(item,lang,terms)+'</body></html>','text/html',headers)
  const shell=await env.ASSETS.fetch(new Request(origin+'/'))
  if(shell.status!==200||!shell.headers.get('content-type')?.includes('text/html'))return shell
  return response(request,renderHome(await shell.text(),lang,origin,terms,env.GOOGLE_SITE_VERIFICATION),'text/html',headers)

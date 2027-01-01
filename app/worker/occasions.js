@@ -122,7 +122,7 @@ const styles = `<style>
 .occasion .feature{align-items:center;padding:clamp(34px,5vh,80px) 0 clamp(56px,8vh,104px)}
 .occasion .feature>div{padding-left:4%;min-width:0}
 .occasion .category{display:inline-block;font:clamp(25px,2.2vw,34px)/1.1 Hand,cursive;color:var(--red);transform:rotate(-4deg);margin-bottom:20px}
-.occasion h1{font-size:clamp(64px,8.45vw,118px)}
+.occasion h1{font-size:clamp(42px,5.55vw,74px);overflow-wrap:anywhere;hyphens:auto}
 .occasion h1 em{display:block}
 .occasion p{max-width:27em;margin:24px 0 28px;font-size:clamp(17px,1.4vw,20px)}
 .occasion .pill{gap:16px;max-width:100%;text-align:center}
@@ -130,13 +130,13 @@ const styles = `<style>
 .occasion .price,.occasion figcaption{font-size:14px;color:#625854;line-height:1.55;margin:14px 0 0}
 .occasion .price strong{display:block;color:var(--ink);text-wrap:balance}
 .occasion figure{margin:0 auto;width:min(100%,max(320px,57svh),500px);text-align:center}
-.occasion video{width:100%;max-width:none;aspect-ratio:4/5;mix-blend-mode:normal;background:var(--paper);border-radius:5px;box-shadow:0 12px 34px #50301724,0 1px 5px #50301720}
+.occasion video{width:100%;max-width:none;aspect-ratio:4/5;mix-blend-mode:normal;background:var(--paper);border-radius:6px;box-shadow:0 12px 34px #50301724,0 1px 5px #50301720}
 .occasion figcaption{margin-top:20px}
 .occasion .notes,.occasion .more,.occasion footer{border-top:1px solid var(--line);padding:clamp(42px,6vw,78px) 2%}
-.occasion h2{font-size:clamp(42px,4.35vw,64px)}
+.occasion h2{font-size:clamp(34px,3.8vw,58px);hyphens:auto}
 .occasion .notes p{font-size:clamp(16px,1.3vw,18px);margin:18px 0 0}
 .occasion .related{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:34px}
-.occasion .related a{display:flex;align-items:center;gap:18px;font:clamp(23px,2.2vw,32px)/1.13 Instrument,serif}
+.occasion .related a{display:flex;align-items:center;gap:18px;font:800 clamp(18px,1.52vw,22px)/1.15 var(--type);min-width:0;overflow-wrap:anywhere;hyphens:auto}
 .occasion .related img{width:clamp(58px,6.6vw,88px);height:auto;box-shadow:0 4px 12px #50301724;transform:rotate(-3deg)}
 .occasion .related a:nth-child(2) img{transform:rotate(3deg)}
 .occasion .related a:hover,.occasion footer a:hover{color:var(--red);text-decoration:underline;text-underline-offset:.2em}
@@ -147,7 +147,7 @@ const styles = `<style>
  .occasion .feature>div{padding-left:0}
  .occasion .pill{padding:0 18px;font-size:15px}
  .occasion .related{gap:14px}
- .occasion .related a{gap:10px;font-size:22px}
+ .occasion .related a{gap:10px;font-size:18px}
 }
 @media(max-width:760px){
  .occasion header{padding:15px 0}
@@ -156,14 +156,14 @@ const styles = `<style>
  .occasion .feature,.occasion .notes,.occasion .related{grid-template-columns:minmax(0,1fr);gap:34px}
  .occasion .feature{text-align:center;padding:28px 0 44px}
  .occasion .category{margin-bottom:13px}
- .occasion h1{font-size:clamp(56px,15.5vw,86px)}
+ .occasion h1{font-size:clamp(39px,11vw,74px)}
  .occasion p{margin:18px auto 22px;font-size:16px;max-width:26em}
  .occasion .price{margin:12px auto 0;font-size:13px}
  .occasion figure{width:min(92%,400px)}
  .occasion .notes,.occasion .more{padding:38px 0;max-width:30rem;margin:auto}
  .occasion .notes p{max-width:none;margin-top:12px;line-height:1.55;text-wrap:pretty}
  .occasion .related{gap:22px;margin-top:24px}
- .occasion .related a{gap:22px;font-size:29px}
+ .occasion .related a{gap:18px;font-size:clamp(18px,5vw,24px)}
  .occasion .related img{width:64px}
  .occasion footer{justify-content:center;gap:5px 18px}
  .occasion footer a:first-child{margin-right:0}
@@ -171,7 +171,7 @@ const styles = `<style>
 @media(max-width:440px){.occasion .browse{display:none}}
 @media(max-width:359px){
  .occasion .pill{padding:0 14px;gap:10px;font-size:14px}
- .occasion .related a{gap:16px;font-size:26px}
+ .occasion .related a{gap:14px;font-size:18px}
 }
 </style>`
 
@@ -184,7 +184,7 @@ export function occasionBody(item,lang,{offer,price,email}){
  const home='/?lang='+lang
  const cost=String(price).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
  const pricing=offer?firstCardOffer(lang==='de',cost,false,email).html:
-  t(cost+' per card. Preview before you pay.',cost+' pro Karte. Erst ansehen, dann bezahlen.')
+  t(cost+' per card. Three edits included.',cost+' pro Karte. Drei Änderungen inklusive.')
  const switcher=(code,name)=>`<a href="${item[code].path}" lang="${code}" hreflang="${code}" aria-label="${name}"${lang===code?' aria-current="page"':''}>${code.toUpperCase()}</a>`
  const more=occasions.filter(other=>other.id!==item.id).map(other=>
   `<a href="${other[lang].path}"><img width="80" height="100" loading="lazy" src="/gallery/${other.id}/0.webp" alt="">${other[lang].label}</a>`
@@ -219,8 +219,8 @@ export function occasionBody(item,lang,{offer,price,email}){
  <div class="notes">
   <section><h2>${t('What to <em>write.</em>','Eine Idee <em>für dich.</em>')}</h2><p>${copy.idea}</p></section>
   <section><h2>${t('How it <em>works.</em>','So <em>geht’s.</em>')}</h2>
-   <p>${t((email?'Sign in with email or Google':'Sign in with Google')+', add up to 12 photos and tell your story by voice or text. Preview your card and send the link. Your recipient can open it for 30 days without signing in.',
-    (email?'Melde dich per E-Mail oder mit Google an':'Melde dich mit Google an')+', füge bis zu 12 Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Schau dir die Vorschau an und verschick den Link. Wer ihn bekommt, kann die Karte 30 Tage lang ohne Anmeldung öffnen.')}</p>
+   <p>${t((email?'Sign in with email or Google':'Sign in with Google')+', add up to 12 photos and tell your story by voice or text. For paid cards, you pay after you approve the story and design plan, before we create the card. Preview your card and send the link. Your recipient can open it for 30 days without signing in.',
+    (email?'Melde dich per E-Mail oder mit Google an':'Melde dich mit Google an')+', füge bis zu 12 Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Bei kostenpflichtigen Karten bestätigst du zuerst die Geschichte und die Gestaltung. Dann bezahlst du, bevor wir die Karte erstellen. Schau dir die Vorschau an und verschick den Link. Wer ihn bekommt, kann die Karte 30 Tage lang ohne Anmeldung öffnen.')}</p>
   </section>
  </div>
  <section class="more"><h2>${t('More <em>cards.</em>','Weitere <em>Karten.</em>')}</h2><div class="related">${more}</div></section>

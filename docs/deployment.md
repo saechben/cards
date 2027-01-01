@@ -5,9 +5,9 @@ The site and checkout use **Dear Memori**. Existing Cloudflare resources, enviro
 | Resource | Purpose | Updated by |
 | --- | --- | --- |
 | Worker `dearly-cards` and static assets | UI, API and engine | Code deployment |
-| D1 `dearly-orders` | Orders, access tokens and generation counters | SQL migrations and Worker |
+| D1 `dearly-orders` | Orders, account preview status, access tokens and generation counters | SQL migrations and Worker |
 | Private R2 `dearly-samples` | Gallery catalog, artwork and films under `v1/` | Separate operator upload |
-| Private R2 `dearly-private-cards` | Purchased cards under `cards/` and encrypted preview copies under `shares/` | Worker checkout, explicit sharing and deletion |
+| Private R2 `dearly-private-cards` | Delivered cards under `cards/`, private account previews under `account-previews/` and encrypted walkthrough links under `shares/` | Worker jobs, checkout, sharing and deletion |
 
 Keep both buckets private with no public domain. The sample handler only serves known gallery and homepage filenames. The uploader targets only the sample bucket. A code deployment never needs a local copy of either bucket.
 
@@ -82,6 +82,18 @@ node -e "const fs=require('node:fs'),crypto=require('node:crypto');process.stdou
 
 Changing the secret revokes active guest sessions. Removing it with `npx wrangler secret delete PREVIEW_PASSWORD_HASH` disables the form and leaves invited Google accounts available. Never reuse an earlier value. Anyone who receives the password can sign in. Browser-specific guest identities have independent drafts and limits. A 7-day session can be renewed with the password while a 30-day browser cookie preserves the draft identity. Explicit sign-out clears that identity. Opening another browser or clearing cookies starts a fresh guest allowance, so keep the aggregate caps active.
 
+### My cards and private previews
+
+Apply `0010_account_previews.sql` before updating the Worker. It adds the preview index and associates new orders with their source previews. For this rollout, let old public generations finish and allow their 30-minute pickup window to elapse before deployment. New public job IDs are scoped to the billing mode.
+
+Signed-in public customers can save a generated preview from the story and design review. Saving is on by default for new cards. Existing device-only cards require opting in on the next edit. Unfinished interviews and original image files stay out of the account library. The local demo shows browser drafts and a link to the public sign-in page. The private walkthrough keeps its own storage and sharing rules.
+
+The browser waits for the server to acknowledge the pending job before saying it is safe to leave. D1 records a pending job for up to 20 minutes. The running job keeps the interview in memory. A Worker restart during generation can still interrupt it. On success, the job saves the generated design, resized photos, framing and hidden surprises in the private bucket. The owner can open this preview for seven days using the same login method. A new successful save replaces the previous version. A failed edit leaves the previous preview available. The editor keeps manual changes made after the last generation on the device until the next saved edit or creation of the share link.
+
+Creating the share link retires the matching private preview. It starts the 30-day delivery period. Removing an account preview preserves local drafts and delivered cards. The scheduled Worker deletes expired or retired copies and retries failed object deletions. The existing browser pickup logs describe local saves independently of account storage.
+
+For a release check, use a test account, submit a fictional card, wait for the safe-to-close message and close the tab. Reopen My cards on a different browser with the same account. Verify hidden content, photo framing, remaining edits and the option to create a share link without paying again. Confirm a second account cannot see the preview. Check opt-out separately and verify that no account preview appears.
+
 ### Recovering a card after a reload
 
 The generated Worker configuration binds `STUDIO_JOBS` to `StudioJob` and registers the class with the `studio-jobs-v1` migration. Keep the pending I/O compatibility flag when deploying with the current compatibility date. A single alarm records a timestamp and waits for the existing task during longer disconnects. It cannot start a generation.
@@ -151,13 +163,22 @@ Passwords go directly from the browser to Firebase. Test a new signup, a verifie
 
 Orders and device drafts belong to the original sign-in method. The free-card receipt also records a mailbox hash. Gmail dots and plus aliases share a receipt. Older Google receipts gain that hash on the next visit by their original Google owner.
 
+### Payment before generation
+
+Apply `0011_creation_sales.sql` after the preview migration and before releasing the updated Worker. The public test and live storefronts use `prepay`. Existing completed previews keep their previous checkout path. The local demo, private walkthrough and its separate Stripe sandbox retain their existing behavior.
+
+1. The sender signs in, completes the interview and reviews the proposed story and design. Photos and interview notes stay in the browser draft during checkout.
+2. The first generation reserves the introductory offer for that draft. Successful creation consumes it even when the sender leaves before delivery. A failed generation releases the reservation. Test and live records are separate and survive deletion and link expiry.
+3. For each later card, the sender accepts the price and terms, then confirms payment through Stripe. The Worker verifies the payment for that account, environment and draft before allowing generation. Closing or cancelling an unpaid checkout cannot start generation. The profile lists unfinished orders. A paid order can resume after a failed generation without a new charge.
+4. The sender can make up to three successful edits. A private account preview is available for seven days if enabled. The sender can use their saved device draft to finalize the card within 30 days of generation or the last successful edit. Finalization uploads the approved snapshot, issues a link for 30 days and enables the HTML download.
+
 ### Public tour during the private trial
 
 With the preview hostname configured, set the Actions variable DEARLY_PUBLIC_PREVIEW to yes and deploy to allow anonymous visitors to view the homepage, sample cards, planned price and terms. Review samples for publication first. Creation and billing stay gated. The invitation page is /?signin=1 and search indexing remains disabled. No seller name or address is returned to anonymous visitors in this mode. Remove the variable and redeploy to restore the private front page.
 
 ### Pilot checks
 
-Apply migration `0008_order_amount.sql` before releasing the updated Worker. The amount is in rappen and the checkout language is fixed per order. A pre-existing Stripe session retains its original CHF 10.00 total. Test a new CHF 1.99 session in each language, reload a previous receipt and check that a stale quote requires fresh consent. Order recovery does not require the sender’s draft database.
+Migration `0008_order_amount.sql` records the amount in rappen and fixes the checkout language per order. A pre-existing Stripe session retains its original CHF 10.00 total. Test a new CHF 1.99 session in each language, reload a previous receipt and check that a stale quote requires fresh consent. Delivered cards are available from the account while their links are active. An unfinished interview still requires the original browser draft.
 
 The introductory price is CHF 1.99 across countries. Check the same amount in both languages and verify that the browser requests fresh consent if a quoted price changes. Stripe Adaptive Pricing is disabled. A private Stripe sandbox always skips the free offer. Public accounts can claim one free card by default. Set `FIRST_CARD_FREE=no` to stop new claims. Check customer tax and reporting requirements separately. Pausing sales hides checkout links but does not expire sessions already open at Stripe.
 
@@ -179,23 +200,23 @@ GROUP BY draft ORDER BY draft DESC LIMIT 30;
 
 ### Verify with test users
 
-- On a new verified account, preview and edit a card, then claim it for free. Check My cards, the 30-day link and the HTML download. No payment session should open. On the next card, check the normal price before continuing to Stripe.
-- Migration `0006_first_card.sql` records the first delivered card, paid or free, by pseudonymous account ID and checkout environment. Separate test and live records survive deletion and link expiry. A failed upload leaves the offer available. A stale free claim must never start a payment.
+- On a new verified account, create the first card and leave the preview without sharing. The next card should require payment after plan review, even on a different day. Open the first card from My cards, edit it and generate its 30-day link and HTML download without paying.
+- Try two simultaneous free requests with the same verified mailbox. Only one may reserve the offer, and a stale claim must never start a payment. Test a failed initial generation and retry.
 - Check Google sign-in, sign-out, declined sign-in, lost sessions and switching accounts on one device. Verify customer B cannot view customer A's drafts or order list.
 - Create a synthetic card by text and voice. Try pausing mid-thought, confirming automatic photo framing, restoring a crop and applying three edits. Confirm that preview and approved content agree.
-- Run a Stripe test checkout, cancel and retry, then complete a payment. Confirm receipt settings and webhook deliveries in Stripe. Close the browser before a second payment returns and recover the paid order on another device. Replaying a successful event must preserve one delivery link.
+- Run a Stripe test checkout, cancel and retry, then complete a payment. Confirm receipt settings and webhook deliveries in Stripe. Close the browser before the payment returns and recover the order from the profile. Reopen the original draft and force a generation failure in the test harness. Check the retry uses the same paid order and replaying a successful payment event never issues another link.
 - Open a paid link in a signed-out browser and test the HTML download offline. Test manual deletion, full refund, expiry and failed payment. Confirm guest delivery never exposes draft or interview fields.
 - Verify that the gallery is complete and the correct seller contact is displayed. Use the provider dashboards for errors, billing alerts, disputes, webhook retries and usage.
 - The scheduled job runs every 15 minutes. Check D1 and R2 cleanup for expired cards, sessions and checkout data. Record financial information separately in the payment system. Card history expires and is not an accounting ledger.
 
 ### AI cost and sign-in controls
 
-In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits follow the verified Google identity across devices or the guest identity in one browser. Public accounts see a notice when a limit affects them, with the reset time in the browser’s local timezone. The private walkthrough still shows remaining allowances. The free offer applies once per verified Google account when the finished card is delivered. A guest cannot claim it.
+In both the walkthrough and public modes, `worker/budget.js` reserves usage in D1 before contacting a provider. Daily limits reset at 00:00 UTC. Account limits follow the verified identity across devices or the guest identity in one browser. Public accounts see a notice when a limit affects them, with the reset time in the browser’s local timezone. The private walkthrough still shows remaining allowances. The daily limits protect the studio’s capacity. The free offer applies once per verified account and mailbox, regardless of daily resets. A guest cannot claim it.
 
 | Daily operation | Per account | Across all accounts |
 | --- | ---: | ---: |
 | New cards during the invite-only walkthrough | 5 | 20 |
-| New cards in public mode | 2 | 8 |
+| New cards in public mode, including paid cards | 8 | 8 |
 | Writer attempts including edits and corrections | 12 | 40 |
 | Text interview turns | 30 | 150 |
 | Voice connection attempts during the invite-only walkthrough | 10 | 20 |

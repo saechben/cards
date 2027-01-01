@@ -1,5 +1,6 @@
 import {accountFor,emailConfigured,authRoute,authConfigured,clearExpiredSessions,previewPasswordEnabled} from './auth.js'
 import {reader,cleanupShares} from './shares.js'
+import {cleanupPreviews} from './account-previews.js'
 import {observe} from './diagnostics.js'
 import {activeBilling,cleanup,sandboxBilling} from './payments.js'
 import {storefront} from './storefront.js'
@@ -87,6 +88,6 @@ export default {
   return observe(request,response,started)
  },
  async scheduled(event,env,ctx){
-  ctx.waitUntil(Promise.all([cleanup(sandboxBilling(env)??activeBilling(env)),clearExpiredSessions(env),cleanupShares(env)]))
+  ctx.waitUntil(Promise.all([cleanup(sandboxBilling(env)??activeBilling(env)),clearExpiredSessions(env),cleanupShares(env),cleanupPreviews(env)]))
  }
 }

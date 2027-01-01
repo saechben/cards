@@ -107,7 +107,8 @@ async function workshop(t,initial={},other,store={},boot={}){
   state.requests.push(path)
   if(path==='/api/realtime')return Response.json({answer:'test',usageLimits:state.afterVoice})
   if(path==='/api/share')return state.respond(options.body,path,options)
-  if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout','/api/order','/api/open'].includes(path))return state.respond(JSON.parse(options.body),path,options)
+  if(['/api/studio','/api/studio-job','/api/feedback','/api/checkout','/api/order','/api/open','/api/preview',
+      '/api/begin-creation','/api/creation','/api/finish-creation','/api/previews'].includes(path))return state.respond(JSON.parse(options.body),path,options)
   throw Error('Unexpected request')
  })
  // Reloading the same draft must still instantiate a new editor.
@@ -120,7 +121,9 @@ async function workshop(t,initial={},other,store={},boot={}){
    assert.doesNotMatch(html,/class="cardBuilding"/)
    return click('approvePlan')
   }
-  assert.ok(html.includes('data-act="'+act+'"'),'Missing '+act+' button')
+  // The inline voice review replaces only its nested plan, not the editor.
+  const markup=html+(elements.get('#voicePlan')?.innerHTML||'')
+  assert.ok(markup.includes('data-act="'+act+'"'),'Missing '+act+' button')
   const target={dataset:{act},closest:key=>key.startsWith('button')?target:null}
   await host.click({target});await settle()
  }
@@ -370,15 +373,20 @@ test('Photos to Interview before starting still offers voice or writing, even wi
 })
 
 function installVoice(t,state){
- const channel={send(){},close(){}}
- const emit=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,item_id:'last',...extra})})
+ const sessions=[]
+ const emit=(...args)=>sessions.at(-1).emit(...args)
  let permissions=0
  class Peer{
-  createDataChannel(){return channel}
+  createDataChannel(){
+   const sent=[]
+   const channel=this.channel={send:raw=>sent.push(JSON.parse(raw)),close(){}}
+   sessions.push({sent,emit:(type,extra={})=>channel.onmessage({data:JSON.stringify({type,item_id:'last',...extra})})})
+   return channel
+  }
   addTrack(){}
   async createOffer(){return {sdp:'offer'}}
   async setLocalDescription(){}
-  async setRemoteDescription(){channel.onopen()}
+  async setRemoteDescription(){this.channel.onopen()}
   close(){}
  }
  install(t,'RTCPeerConnection',Peer)
@@ -389,7 +397,32 @@ function installVoice(t,state){
   const track={stop(){state.stopped++}}
   return {getTracks:()=>[track],getAudioTracks:()=>[track]}
  }
- return {emit,permissions:()=>permissions}
+ return {emit,sessions,permissions:()=>permissions}
+}
+
+function readPlan(session,plan=proposedPlan){
+ const {emit,sent}=session
+ emit('response.done',{response:{id:'proposal',status:'completed',output:[
+  {type:'function_call',name:'finish_interview',arguments:JSON.stringify(plan)}]}})
+ const {metadata}=sent.findLast(e=>e.type==='response.create').response
+ assert.ok(metadata?.review)
+ emit('response.created',{response:{id:'s',metadata}})
+ emit('output_audio_buffer.started',{response_id:'s'})
+ return ()=>{
+  emit('response.done',{response:{id:'s',status:'completed',metadata,output:[]}})
+  emit('output_audio_buffer.stopped',{response_id:'s'})
+ }
+}
+
+function say(emit,transcript,item_id='correction'){
+ emit('input_audio_buffer.speech_started',{item_id})
+ emit('input_audio_buffer.committed',{item_id})
+ emit('conversation.item.input_audio_transcription.completed',{item_id,transcript})
+}
+
+function sessionContext({sent}){
+ const context=sent.find(e=>e.type==='conversation.item.create'&&e.item.role==='user')
+ return JSON.parse(context.item.content[0].text)
 }
 
 test('interrupted voice offers review of captured answers without approving a generation or logging speech',async t=>{
@@ -1238,6 +1271,339 @@ test('new card after preview opens an empty picker without confirming or overwri
 
 const stampPhoto='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
 const newShopper=()=>({service:'live',account:{scope:'google:fixture'},price:199,firstFree:true})
+const libraryShopper=()=>({...newShopper(),accountPreviews:true,resumable:true})
+const prepaidShopper=firstFree=>({...libraryShopper(),prepay:true,firstFree})
+const stripeURL='https://checkout.stripe.com/c/pay/fixture'
+const creationTicket=({id,draft,firstFree})=>({id,draft,createdCard:false,
+ state:firstFree?'free_ready':'pending',url:firstFree?undefined:stripeURL})
+async function reviewCreation(t,firstFree=false){
+ const store=prepaidShopper(firstFree)
+ const studio=await workshop(t,{turns:['Who?','Mia']},undefined,store,{hash:'#create/chat'})
+ const {host,click,select}=studio
+ await click('begin')
+ await click('finish')
+ assert.match(host.innerHTML,/id="creationTerms" type="checkbox">/)
+ assert.match(host.innerHTML,firstFree?/data-act="approvePlan" disabled>Create my free card/:/data-act="approvePlan" disabled>Continue to Stripe · CHF 1\.99/)
+ const approve=async()=>{
+  const target=Object.assign(select('#creationTerms'),{id:'creationTerms',checked:true})
+  host.change({target})
+  assert.equal(select('[data-act=approvePlan]').disabled,false)
+  await click('approvePlan')
+ }
+ return {...studio,store,approve}
+}
+
+test('prepay requires explicit terms before a first free job and finishes the same creation without Stripe',async t=>{
+ const {id,click,navigate,approve,state,saved,records,host}=await reviewCreation(t,true)
+ await click('approvePlan')
+ assert.deepEqual(state.requests,[])
+ let quote,job,delivery
+ state.respond=(body,path)=>{
+  if(path==='/api/begin-creation'){quote=body;return Response.json(creationTicket(body))}
+  if(path==='/api/studio'){job=body;return Response.json({pending:true,accountSaved:true},{status:202})}
+  if(path==='/api/studio-job')return Response.json(body.ack?{ack:true}:{...card,accountSaved:true})
+  if(path==='/api/finish-creation'){delivery=body;return Response.json({id:body.id})}
+ }
+ await approve()
+ assert.deepEqual(quote,{id:quote.id,draft:id,firstFree:true,language:'en',expected:'live',expectedAmount:0,acceptTerms:true})
+ assert.notEqual(quote.id,id)
+ assert.equal(job.creationId,quote.id)
+ assert.equal(job.draft,id)
+ assert.deepEqual(job.confirmedPlan,proposedPlan)
+ assert.equal(saved().creation.state,'free_ready')
+ assert.equal(records.get('summary:'+id).creationId,quote.id)
+ await navigate('#create/preview')
+ assert.match(host.innerHTML,/data-act="deliver"/)
+ assert.doesNotMatch(host.innerHTML,/data-act="checkout"/)
+ await click('deliver')
+ assert.deepEqual(state.requests,['/api/begin-creation','/api/studio','/api/studio-job','/api/studio-job','/api/finish-creation'])
+ assert.equal(delivery.id,quote.id)
+ assert.equal(delivery.draft,id)
+ assert.equal(delivery.acceptTerms,true)
+ assert.equal(delivery.card.name,card.name)
+ assert.deepEqual(delivery.preview,{draft:id,job:job.job})
+ assert.equal(saved().creation.state,'free')
+ assert.equal(saved().order,quote.id)
+ assert.equal(location.hash,'#order/'+quote.id)
+ assert.equal(state.redirect,undefined)
+})
+
+test('prepay only resumes the paid draft on a funded Stripe return and permits retry without a new checkout',async t=>{
+ let quote,snapshot
+ await t.test('redirect only after saving the matching interview and price',async tab=>{
+  const {id,state,approve,saved,records}=await reviewCreation(tab)
+  state.respond=body=>{quote=body;return Response.json(creationTicket(body))}
+  await approve()
+  assert.deepEqual(state.requests,['/api/begin-creation'])
+  assert.deepEqual(quote,{id:quote.id,draft:id,firstFree:false,language:'en',expected:'live',expectedAmount:199,acceptTerms:true})
+  assert.equal(state.redirect,stripeURL)
+  assert.equal(saved().creation.id,quote.id)
+  assert.equal(saved().creation.state,'pending')
+  assert.deepEqual(saved().plan,proposedPlan)
+  snapshot=structuredClone(records)
+ })
+ if(!snapshot)return
+ for(const [route,status] of [['cancel','pending'],['cancel','funded'],['purchase','pending'],['purchase','funded']]){
+  await t.test(route+' with '+status,async tab=>{
+   const records=structuredClone(snapshot),other=crypto.randomUUID(),jobs=[]
+   records.set('studio',other)
+   records.set('summary:'+other,{id:other,step:'chat'})
+   records.set('card:'+other,{id:other,turns:['Who?','Someone else'],studio:true})
+   let check
+   const {state,saved,click,host}=await workshop(tab,{id:quote.draft},undefined,prepaidShopper(false),{
+    hash:'#'+route+'/'+quote.id,records,respond(body,path){
+     if(path==='/api/creation'){
+      check=body
+      return Response.json({...creationTicket(quote),state:status,url:status==='pending'?stripeURL:undefined})
+     }
+     if(path==='/api/studio'){jobs.push(body);return Response.json({pending:true},{status:202})}
+     if(path==='/api/studio-job'&&jobs.length===1)return Response.json({code:'provider_timeout'},{status:504,headers:{'X-Dearly-Job':'complete'}})
+     if(path==='/api/studio-job')return Response.json(body.ack?{ack:true}:card)
+    }
+   })
+   assert.deepEqual(check,{id:quote.id})
+   assert.equal(state.redirect,undefined)
+   if(route==='cancel'||status==='pending'){
+    tab.mock.timers.tick(30000);await settle()
+    assert.deepEqual(state.requests,['/api/creation'])
+    if(route==='purchase'){
+     // Stripe can settle after the initial page load. Checking from the
+     // pending view must unlock generation exactly once on this device.
+     state.respond=(body,path)=>{
+      if(path==='/api/creation')return Response.json({...quote,state:'funded',createdCard:false})
+      if(path==='/api/studio'){jobs.push(body);return Response.json({pending:true},{status:202})}
+      if(path==='/api/studio-job')return Response.json(body.ack?{ack:true}:card)
+     }
+     await click('refresh')
+     assert.deepEqual(jobs.map(job=>job.creationId),[quote.id])
+     assert.equal(saved().step,'preview')
+     assert.ok(!state.requests.includes('/api/begin-creation'))
+    }
+    return
+   }
+   assert.deepEqual(state.requests,['/api/creation','/api/studio','/api/studio-job'])
+   assert.equal(records.get('studio'),quote.draft)
+   assert.equal(saved().creation.state,'funded')
+   assert.match(host.innerHTML,/Already paid/)
+   assert.doesNotMatch(host.innerHTML,/creationTerms|Continue to Stripe/)
+   await click('approvePlan')
+   assert.deepEqual(state.requests,['/api/creation','/api/studio','/api/studio-job','/api/studio','/api/studio-job','/api/studio-job'])
+   assert.notEqual(jobs[0].job,jobs[1].job)
+   for(const job of jobs){
+    assert.equal(job.draft,quote.draft)
+    assert.equal(job.creationId,quote.id)
+    assert.deepEqual(job.messages,['Who?','Mia'])
+    assert.deepEqual(job.confirmedPlan,proposedPlan)
+   }
+   assert.equal(saved().step,'preview')
+  })
+ }
+})
+
+test('prepay on a new device reopens the private copy and never asks to pay for it again',async t=>{
+ const id=crypto.randomUUID(),draft=crypto.randomUUID(),job=crypto.randomUUID()
+ const {state,host,navigate,click}=await workshop(t,{},undefined,prepaidShopper(false),{
+  hash:'#purchase/'+id,respond:(body,path)=>{
+   if(path==='/api/creation')return Response.json({id,draft,state:'funded',createdCard:true})
+   if(path==='/api/previews')return Response.json({previews:[{draft,job,state:'ready'}]})
+   if(path==='/api/preview')return Response.json({draft,job,photos:[],ratios:[],result:card,creation:{id,state:'funded'}})
+   if(path==='/api/finish-creation'){
+    assert.equal(body.id,id)
+    assert.equal(body.draft,draft)
+    return Response.json({id})
+   }
+  }
+ })
+ assert.equal(state.redirect,'#create/cloud/'+draft+'/'+job)
+ await navigate(state.redirect)
+ assert.match(host.innerHTML,/Paid. No further charge/)
+ await click('deliver')
+ assert.deepEqual(state.requests,['/api/creation','/api/previews','/api/preview','/api/finish-creation'])
+ assert.equal(location.hash,'#order/'+id)
+})
+
+test('prepay on another device cannot accidentally pay for an unavailable interview',async t=>{
+ const id=crypto.randomUUID(),draft=crypto.randomUUID()
+ const {state,host}=await workshop(t,{turns:['Who?','Other']},undefined,prepaidShopper(false),{
+  hash:'#purchase/'+id,respond:()=>Response.json({id,draft,state:'pending',url:stripeURL})
+ })
+ assert.match(host.innerHTML,/original draft/)
+ assert.doesNotMatch(host.innerHTML,/checkout.stripe.com/)
+ assert.deepEqual(state.requests,['/api/creation'])
+})
+
+test('prepay blocks checkout when the interview cannot be saved',async t=>{
+ const {state,approve}=await reviewCreation(t)
+ state.rejectWrites=true
+ await approve()
+ assert.deepEqual(state.requests,[])
+ assert.equal(state.redirect,undefined)
+})
+test('prepay never sends a stale free quote on to paid checkout without fresh consent',async t=>{
+ const {store,state,approve,host,saved,click}=await reviewCreation(t,true)
+ state.respond=()=>{store.firstFree=false;return Response.json({error:'Already used'},{status:409})}
+ await approve()
+ assert.equal(saved().creation,undefined)
+ assert.match(host.innerHTML,/data-act="approvePlan" disabled>Continue to Stripe · CHF 1\.99/)
+ await click('approvePlan')
+ assert.deepEqual(state.requests,['/api/begin-creation'])
+ assert.equal(state.redirect,undefined)
+})
+test('prepay rejects checkout redirects to lookalike domains',async t=>{
+ const {state,approve}=await reviewCreation(t)
+ state.respond=body=>Response.json({...creationTicket(body),url:'https://checkout.stripe.com.example.org/'})
+ await approve()
+ assert.deepEqual(state.requests,['/api/begin-creation'])
+ assert.equal(state.redirect,undefined)
+})
+test('prepay review ignores speech, preserves the consent checkbox and never starts checkout on its own',async t=>{
+ const {host,click,state,saved,select}=await workshop(t,{channel:'talk'},undefined,prepaidShopper(false),{hash:'#create/chat'})
+ const {emit,sessions,permissions}=installVoice(t,state)
+ await click('begin')
+ emit('conversation.item.input_audio_transcription.completed',{transcript:'For Mia.'})
+ const done=readPlan(sessions[0])
+ const plan=select('#voicePlan').innerHTML
+ assert.match(plan,/id="creationTerms" type="checkbox">/)
+ assert.match(plan,/data-act="approvePlan" disabled>Continue to Stripe/)
+ assert.doesNotMatch(plan,/say yes/i)
+ assert.equal(state.stopped,1)
+ const terms=Object.assign(select('#creationTerms'),{id:'creationTerms',checked:true})
+ host.change({target:terms})
+ assert.equal(select('[data-act=approvePlan]').disabled,false)
+ say(emit,'Yes, exactly.')
+ done()
+ say(emit,'Go ahead.','late')
+ await settle()
+ assert.deepEqual(saved().plan,proposedPlan)
+ assert.equal(select('#voicePlan').innerHTML,plan)
+ assert.equal(select('#creationTerms'),terms)
+ assert.equal(select('#creationTerms').checked,true)
+ assert.equal(saved().turns.length,2)
+ assert.equal(saved().turns.at(-1),'For Mia.')
+ assert.equal(permissions(),1)
+ assert.equal(sessions[0].sent.filter(e=>e.type==='response.create'&&e.response.metadata?.review).length,1)
+ assert.deepEqual(state.requests,['/api/realtime'])
+})
+
+test('only an accepted generation lets a sender leave, and the gallery entry opens the same editable card',async t=>{
+ const stage=Promise.withResolvers(),poll=Promise.withResolvers()
+ const {host,click,navigate,records,id,saved,state}=await photoWorkshop(t,{turns:['Who?','Mia'],secret:'tiny joke',gift:'ferry ride'},libraryShopper(),{hash:'#create/chat'})
+ let start
+ state.respond=(body,path)=>{
+  if(path==='/api/studio'){start=body;return stage.promise}
+  if(body.ack)return Response.json({ack:true})
+  if(path==='/api/studio-job')return poll.promise
+  throw Error('Unexpected request')
+ }
+ await click('begin')
+ await click('reviewAndCreate')
+ assert.match(host.innerHTML,/keep this tab open/)
+ assert.doesNotMatch(host.innerHTML,/You can close/)
+ assert.deepEqual(start.accountSave,{photos:[original],secret:'tiny joke',gift:'ferry ride'})
+ assert.deepEqual(start.previews,[small])
+ assert.equal(saved().pendingJob.uploading,true)
+ stage.resolve(Response.json({pending:true,accountSaved:true},{status:202}))
+ await settle()
+ assert.equal(saved().pendingJob.accepted,true)
+ assert.match(host.innerHTML,/You can close.*My cards/)
+ assert.equal(records.get('summary:'+id).cloudJob,start.job)
+ await navigate('#story')
+ poll.resolve(Response.json({...card,accountSaved:true}))
+ await settle()
+ assert.equal(saved().cloudJob,start.job)
+ assert.equal(saved().step,'preview')
+ assert.equal(saved().pages[1].egg,'tiny joke')
+ await navigate('#create/cloud/'+id+'/'+start.job)
+ assert.equal(location.hash,'#create/preview')
+ assert.equal(records.get('studio'),id)
+ assert.deepEqual(saved().turns,['Who?','Mia'])
+ assert.deepEqual(state.requests,['/api/studio','/api/studio-job','/api/studio-job'])
+})
+test('a sender can decline preview storage and a legacy edit does not silently upload resized photos',async t=>{
+ for(const edit of [false,true])await t.test(edit?'legacy edit':'new generation',async sub=>{
+  const {host,click,type,saved,state}=await photoWorkshop(sub,{turns:['Who?','Mia'],...(edit?{...card,step:'preview'}:{})},libraryShopper())
+  let start
+  state.respond=(body,path)=>{
+   if(path==='/api/studio'){start=body;return Response.json({pending:true},{status:202})}
+   return Response.json(body.ack?{ack:true}:card)
+  }
+  if(edit){
+   assert.doesNotMatch(host.innerHTML,/id="keepPreview" checked/)
+   type('change','Adjust the font')
+   await click('send')
+  }else{
+   await click('begin')
+   await click('finish')
+   assert.match(host.innerHTML,/id="keepPreview" checked/)
+   host.change({target:{id:'keepPreview',checked:false}})
+   await click('approvePlan')
+  }
+  assert.ok(start.job)
+  assert.equal(start.accountSave,undefined)
+  assert.equal(saved().cloudJob,undefined)
+  assert.equal(saved().step,'preview')
+ })
+})
+test('cross-device pickup restores the generated preview without spending another call or starting checkout',async t=>{
+ const draft=crypto.randomUUID(),job=crypto.randomUUID()
+ const {navigate,host,state,records,id,click,select}=await photoWorkshop(t,{turns:['Who?','Somebody else']},libraryShopper(),{hash:'#story'})
+ let checkout
+ state.respond=(body,path,options)=>{
+  if(path==='/api/checkout'){checkout=body;return Response.json({id:body.id})}
+  assert.deepEqual(body,{draft,job})
+  assert.equal(options.headers['X-Dearly-Account'],'google:fixture')
+  return Response.json({draft,job,photos:[original],ratios:[1.5],secret:'Under the stamp',gift:'Dinner',
+   result:{...card,remaining:2,frames:[{x:25,y:25,width:50,height:50}]}})
+ }
+ await navigate('#create/cloud/'+draft+'/'+job)
+ assert.equal(location.hash,'#create/preview')
+ assert.match(host.innerHTML,/2 changes/)
+ assert.deepEqual(state.requests,['/api/preview'])
+ const copy=records.get('card:'+records.get('studio'))
+ assert.equal(copy.writerDraft,draft)
+ assert.equal(copy.cloudJob,job)
+ assert.deepEqual(copy.crops,[crop])
+ assert.deepEqual(copy.turns,[])
+ assert.equal(copy.pages[1].egg,'Under the stamp')
+ assert.equal(copy.pages.at(-1).surprise,'Dinner')
+ assert.equal(records.get('card:'+id).turns[1],'Somebody else')
+ await click('checkout')
+ assert.equal(checkout,undefined)
+ select('#acceptTerms').checked=true
+ await click('checkout')
+ assert.deepEqual(checkout.preview,{draft,job})
+ assert.deepEqual(checkout.card.photos,[])
+ assert.equal(checkout.card.turns,undefined)
+})
+test('a private preview remains readable when browser storage is blocked',async t=>{
+ const draft=crypto.randomUUID(),job=crypto.randomUUID()
+ const {host,state}=await workshop(t,{},undefined,libraryShopper(),{
+  hash:'#create/cloud/'+draft+'/'+job,
+  open:req=>req.onblocked(),
+  respond:()=>Response.json({draft,job,result:card,photos:[],ratios:[]})
+ })
+ assert.match(host.innerHTML,/One last/)
+ assert.match(host.innerHTML,/couldn’t save your draft/)
+ assert.deepEqual(state.requests,['/api/preview'])
+})
+test('a device-only draft resumes by ID, preserving the previous active draft',async t=>{
+ const second={...card,id:crypto.randomUUID(),studio:true,photos:[],step:'preview'}
+ const {navigate,records,id,host,state}=await workshop(t,{turns:['Who?','Jo']},second,libraryShopper(),{hash:'#story'})
+ await navigate('#create/saved/'+second.id)
+ assert.equal(location.hash,'#create/preview')
+ assert.match(host.innerHTML,/One last/)
+ assert.equal(records.get('studio'),second.id)
+ assert.equal(records.get('card:'+id).turns[1],'Jo')
+ assert.deepEqual(state.requests,[])
+})
+test('an expired preview gives a way back to My cards and preserves the active draft',async t=>{
+ const {navigate,records,id,host,state}=await workshop(t,{turns:['Who?','Jo']},undefined,libraryShopper(),{hash:'#story'})
+ state.respond=()=>Response.json({error:'missing'},{status:404})
+ await navigate('#create/cloud/'+crypto.randomUUID()+'/'+crypto.randomUUID())
+ assert.match(host.innerHTML,/Card unavailable.*href="#account"/)
+ assert.equal(records.get('studio'),id)
+ assert.deepEqual(state.requests,['/api/preview'])
+})
 test('a private checkout opens only the test session after agreeing to upload the finished card',async t=>{
  let configURL,posted
  const {host,select,click,state}=await workshop(t,card,undefined,{},{
@@ -1671,9 +2037,9 @@ test('the chat limit still allows a local review and explicit handoff with the l
  assert.equal(saved().localReview,undefined)
 })
 
-test('the first voice caption waits for audio and a review correction survives a switch to typing',async t=>{
+test('the first caption waits for audio, then review stays visible through noise and can be edited directly',async t=>{
  const {host,click,state,select,saved}=await workshop(t,{channel:'talk'})
- const {emit}=installVoice(t,state)
+ const {emit,sessions}=installVoice(t,state)
  await click('begin')
  assert.doesNotMatch(host.innerHTML,/Who’s the card for/)
  emit('response.created',{response:{id:'greeting'}})
@@ -1684,20 +2050,17 @@ test('the first voice caption waits for audio and a review correction survives a
  emit('response.done',{response:{id:'greeting',status:'completed',output:[]}})
  emit('output_audio_buffer.stopped',{response_id:'greeting'})
  emit('conversation.item.input_audio_transcription.completed',{transcript:'For Mia.'})
- emit('response.done',{response:{id:'proposal',status:'completed',output:[{type:'function_call',name:'finish_interview',arguments:JSON.stringify(proposedPlan)}]}})
- emit('response.created',{response:{id:'s',metadata:{review:'1'}}})
- emit('output_audio_buffer.started',{response_id:'s'})
+ const done=readPlan(sessions[0])
  assert.match(select('#voicePlan').innerHTML,/blue ferry ticket/)
- emit('response.done',{response:{id:'s',status:'completed',metadata:{review:'1'},output:[]}})
- emit('output_audio_buffer.stopped',{response_id:'s'})
- emit('input_audio_buffer.speech_started',{item_id:'correction'})
- emit('input_audio_buffer.committed',{item_id:'correction'})
- await click('switch')
- emit('conversation.item.input_audio_transcription.completed',{item_id:'correction',transcript:'Change the name to Ana.'})
+ assert.equal(select('.aura').disabled,true)
+ assert.equal(select('.voiceDialogue').hidden,true)
+ say(emit,'Change the name to Ana.')
+ assert.match(select('#voicePlan').innerHTML,/blue ferry ticket/)
+ assert.equal(select('.voiceDialogue').hidden,true)
+ done()
  t.mock.timers.tick(500);await settle()
- assert.equal(saved().planNote,'Change the name to Ana.')
- assert.match(host.innerHTML,/Change the name to Ana/)
- assert.match(host.innerHTML,/blue ferry ticket/)
+ assert.match(select('#voicePlan').innerHTML,/blue ferry ticket/)
+ assert.doesNotMatch(JSON.stringify(saved()),/Change the name/)
  assert.deepEqual(saved().turns,['Who is it for?','For Mia.'])
  assert.deepEqual(state.requests,['/api/realtime'])
  let written
@@ -1708,6 +2071,103 @@ test('the first voice caption waits for audio and a review correction survives a
  assert.match(written.confirmedPlan.story,/Ana/)
  assert.doesNotMatch(JSON.stringify(written),/Change the name/)
  assert.equal(saved().planNote,undefined)
+})
+
+for(const during of [true,false])test('only the change button reopens voice '+(during?'during':'after')+' plan playback with the same context',async t=>{
+ const {host,click,state,select,saved}=await workshop(t,{channel:'talk',photos:[original],ratios:[1.5]})
+ const {emit,sessions,permissions}=installVoice(t,state)
+ await click('begin')
+ const style=host.innerHTML.match(/data-act="template:([^"]+)"/)[1]
+ await click('template:'+style)
+ const selected=saved().template
+ assert.ok(selected?.design)
+ say(emit,'For Mia, on the ferry.','first')
+ const done=readPlan(sessions[0])
+ if(!during)done()
+ await settle()
+ const turns=saved().turns
+ assert.equal(turns.at(-1),'For Mia, on the ferry.')
+ assert.equal(permissions(),1)
+ assert.equal(state.stopped,1)
+ assert.match(select('#voicePlan').innerHTML,/data-act="revisePlan"/)
+ await click('revisePlan')
+ assert.equal(permissions(),2)
+ assert.match(host.innerHTML,/class="voiceRoom"/)
+ const context=sessionContext(sessions[1])
+ assert.deepEqual(context.priorQuestionsAndAnswers,turns)
+ assert.deepEqual(context.revisionPlan,proposedPlan)
+ assert.deepEqual(context.styleHint,selected)
+ assert.equal(context.photoCount,1)
+ assert.equal(context.remainingQuestions,1)
+ // Buffered events from the first connection cannot stop the reopened one.
+ if(during)done()
+ say(sessions[0].emit,'Wrong person.','old-session')
+ say(emit,'Use the red ferry ticket instead.','revision')
+ const changed={...proposedPlan,design:'Open with the red ferry ticket.'}
+ readPlan(sessions[1],changed)()
+ await settle()
+ assert.equal(state.stopped,2)
+ assert.deepEqual(saved().turns.slice(0,turns.length),turns)
+ assert.equal(saved().turns.at(-1),'Use the red ferry ticket instead.')
+ assert.deepEqual(saved().plan,changed)
+ assert.match(select('#voicePlan').innerHTML,/red ferry ticket/)
+ assert.doesNotMatch(JSON.stringify(saved()),/Wrong person/)
+ assert.deepEqual(state.requests,['/api/realtime','/api/realtime'])
+})
+
+test('reloading a voice proposal does not replay it, but a change can resume the saved conversation',async t=>{
+ let snapshot,id
+ await t.test('save the proposal during playback',async tab=>{
+  const first=await workshop(tab,{channel:'talk'})
+  const {emit,sessions}=installVoice(tab,first.state)
+  await first.click('begin')
+  say(emit,'For Mia.')
+  readPlan(sessions[0])
+  await settle()
+  assert.deepEqual(first.saved().plan,proposedPlan)
+  snapshot=structuredClone(first.records);id=first.id
+ })
+ if(!snapshot)return
+ await t.test('resume only on an explicit click',async tab=>{
+  const {host,click,state,saved}=await workshop(tab,{id},undefined,{}, {hash:'#create/chat',records:snapshot})
+  const {sessions,permissions}=installVoice(tab,state)
+  assert.match(host.innerHTML,/blue ferry ticket/)
+  assert.deepEqual(state.requests,[])
+  const turns=saved().turns
+  await click('revisePlan')
+  assert.equal(permissions(),1)
+  assert.deepEqual(sessionContext(sessions[0]).priorQuestionsAndAnswers,turns)
+  assert.deepEqual(sessionContext(sessions[0]).revisionPlan,proposedPlan)
+ })
+})
+
+test('a change after the last voice session continues in text with the original context',async t=>{
+ const usage={cards:{remaining:2,limit:4},voice:{remaining:1,limit:5},resetAt:Date.now()+60000}
+ const {host,click,state,saved,type}=await workshop(t,{channel:'talk'},undefined,{usage})
+ state.afterVoice={...usage,voice:{remaining:0,limit:5}}
+ const {emit,sessions,permissions}=installVoice(t,state)
+ await click('begin')
+ say(emit,'For Mia.')
+ readPlan(sessions[0])()
+ await settle()
+ const turns=saved().turns
+ await click('revisePlan')
+ assert.equal(permissions(),1)
+ assert.deepEqual(state.requests,['/api/realtime'])
+ assert.match(host.innerHTML,/class="messageLine"/)
+ assert.match(host.innerHTML,/For Mia\./)
+ let revision
+ const changed={...proposedPlan,design:'Use a red ferry ticket.'}
+ state.respond=payload=>{revision=payload;return Response.json({readyToWrite:true,plan:changed})}
+ type('prompt','Make the ticket red.')
+ await click('send')
+ assert.deepEqual(revision.messages.slice(0,turns.length),turns)
+ assert.equal(revision.messages.at(-1),'Make the ticket red.')
+ assert.deepEqual(revision.revisionPlan,proposedPlan)
+ assert.equal(revision.confirmedPlan,undefined)
+ assert.deepEqual(saved().plan,changed)
+ assert.equal(saved().revisionPlan,undefined)
+ assert.deepEqual(state.requests,['/api/realtime','/api/studio'])
 })
 
 // Resume directly from a saved job, before the tab has seen a single poll.

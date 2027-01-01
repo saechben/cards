@@ -14,7 +14,7 @@
  if(!document.querySelector)return
  function protectPrivateView(){
   const tag=document.querySelector('meta[data-private-view]')
-  if(!/^#(card|order|create|account|login-error|password-error)(\/|$)/.test(location.hash)){
+  if(!/^#(card|order|create|account|login|profile|purchase|cancel|login-error|password-error)(\/|$)/.test(location.hash)){
    tag?.remove()
    return
   }

@@ -2,26 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dear Memori — A card worth keeping</title>
+<title>Dear Memori — Too much for a text.</title>
 <meta name="description" content="Turn your photos and stories into a personal digital card. Tell Dear Memori about someone you love, then send them a link to open and keep.">
 <meta property="og:site_name" content="Dear Memori">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Dear Memori — A card worth keeping">
+<meta property="og:title" content="Dear Memori — Too much for a text.">
 <meta property="og:description" content="A personal digital card made with your photos and stories. Open it with a link and keep a copy.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23c62b22' d='M16 30Q-8 12 5 5Q12 1 16 10Q25 -5 31 9Q33 17 16 30'/%3E%3C/svg%3E">
-<link rel="preload" as="font" href="media/caveat-600-normal.woff2" type="font/woff2" crossorigin>
-<link rel="preload" as="image" href="media/fan.webp" fetchpriority="high">
-<script src="/language.js?v=2"></script>
-<link rel="stylesheet" href="style.css?v=22">
-<script defer src="paper.js?v=5"></script><script defer src="app.js?v=22"></script>
-<link rel="stylesheet" href="gallery/reader.css?v=2">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ed2430' d='M16 30Q-8 12 5 5Q12 1 16 10Q25 -5 31 9Q33 17 16 30'/%3E%3C/svg%3E">
+<link rel="preload" as="font" href="media/fraunces-800-normal.woff2" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="media/courier.webp" fetchpriority="high">
+<script src="/language.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=23">
+<script defer src="paper.js?v=5"></script><script defer src="app.js?v=24"></script>
+<link rel="stylesheet" href="gallery/reader.css?v=3">
 <script defer src="gallery/catalog.js?v=2"></script><script defer src="gallery/reader.js?v=4"></script>
 <link rel="stylesheet" href="make/card.css?v=21">
-<link rel="stylesheet" href="make/walk.css?v=28">
-<link rel="stylesheet" href="make/templates.css?v=3">
-<link rel="stylesheet" href="make/building.css?v=3">
-<link rel="stylesheet" href="make/account.css?v=24">
-<script type="module" src="make/walk.js?v=47"></script>
+<link rel="stylesheet" href="make/walk.css?v=32">
+<link rel="stylesheet" href="make/templates.css?v=4">
+<link rel="stylesheet" href="make/building.css?v=4">
+<link rel="stylesheet" href="make/account.css?v=27">
+<script type="module" src="make/walk.js?v=51"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -31,32 +31,74 @@
 <header><div class="wrap bar">
 <a class="logo" href="#story" aria-label="Dear Memori home" data-de-label="Dear Memori Startseite"><svg aria-hidden="true"><use href="#heart"/></svg><span>Dear <span>Memori</span></span></a>
 <nav aria-label="Main" data-de-label="Hauptmenü">
- <a href="#story" data-de="So geht’s">Scroll story</a><a href="#gallery" data-de="Beispiele">Explore cards</a>
+ <a href="#how" data-de="So geht’s">How it works</a><a href="#gallery" data-de="Beispiele">Explore cards</a>
  <span class="languages" role="group" aria-label="Language" data-de-label="Sprache">
   <a href="?lang=en" lang="en" hreflang="en" aria-label="English">EN</a><span aria-hidden="true">/</span><a href="?lang=de" lang="de" hreflang="de" aria-label="Deutsch">DE</a>
  </span>
 </nav>
-<div id="account"></div>
-<button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button>
+<div id="account"><button type="button" class="accountButton" data-account-retry disabled aria-label="Account" data-de-label="Konto">
+ <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 20a8 7 0 0 1 16 0M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><span data-de="Konto">Account</span>
+</button></div>
+<button class="pill" data-create><span data-de="Karte gestalten">Create a card</span><svg><use href="#arrow"/></svg></button>
 </div></header>
 <main id="top">
-<section class="hero wrap">
-<div class="intro">
-<h1><span data-de="Eine Karte,">A card worth</span><br><em data-de="die bleibt.">keeping.</em></h1>
-<p data-de="Aus deinen Fotos und Geschichten wird eine ganz persönliche digitale Karte. Verschick sie einfach per Link.">Fully personalized digital cards made from your photos and stories. Send yours with a link.</p>
-<div class="actions"><button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button><button class="link explore" data-de="Karte öffnen">See it open</button></div>
-<p id="shopPrice" hidden></p>
-</div>
-<div class="deck">
-<svg class="glints" viewBox="0 0 70 70" fill="currentColor" aria-hidden="true"><path d="M3 42Q22 40 22 13Q23 39 40 41Q23 44 22 67Q20 45 3 42M44 16Q54 15 55 0Q55 14 67 16Q55 18 55 32Q53 18 44 16"/></svg>
+<section class="hero" aria-labelledby="headline">
+ <div class="firmament" aria-hidden="true">
+  <svg width="0" height="0"><defs>
+   <path id="cloud" d="M0 74Q9 57 42 60Q48 31 80 38C100 -12 168 -14 185 40Q221 26 232 58Q266 56 280 74Z"/>
+   <path id="glimmer" d="M0 -21 Q1 -2 17 0 Q1 2 0 21 Q-1 2 -17 0 Q-1 -2 0 -21Z"/>
+  </defs></svg>
+  <svg class="skyCloud west" viewBox="0 0 280 74"><use href="#cloud"/></svg>
+  <svg class="skyCloud east" viewBox="0 0 280 74"><use href="#cloud"/></svg>
+  <svg class="skyCloud high" viewBox="0 0 280 74"><use href="#cloud"/></svg>
+  <svg class="horizon" viewBox="0 0 1500 220" preserveAspectRatio="none">
+   <path fill="#fff9e6" fill-opacity=".52" d="M0 16Q92 -2 114 99Q191 53 239 138Q315 102 371 174Q477 114 511 196H884Q918 120 1011 159Q1084 81 1197 126Q1241 38 1335 81Q1407 6 1500 29V220H0Z"/>
+   <path fill="currentColor" d="M0 58Q69 44 108 122Q190 100 219 161C287 105 359 123 403 172Q461 138 502 177Q611 108 688 165Q772 106 861 165Q931 130 965 165Q1037 101 1126 161Q1176 128 1221 144C1257 64 1361 69 1390 118Q1407 50 1500 59V220H0Z"/>
+  </svg>
+ </div>
+ <div class="wrap flight">
+  <div class="intro">
+   <h1 id="headline"><span data-de="Zu viel für">Too much</span> <em><span data-de="eine Nachricht.">for a text.</span><svg viewBox="0 0 440 26" preserveAspectRatio="none" aria-hidden="true"><path d="M2 19C53 -1 252 -10 427 17Q441 20 438 24Q230 2 9 26Z"/></svg></em></h1>
+   <p data-de="Aus deinen Fotos und Geschichten wird eine persönliche digitale Karte. Verschick sie einfach per Link.">Turn your photos and stories into a personalized digital card. Send it with a single link.</p>
+   <div class="actions">
+    <button class="pill" data-create><span data-de="Karte gestalten">Create a card</span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    <button class="explore"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M11 8.5v11l9-5.5Z"/></svg><span data-de="Beispiel öffnen">Open a sample</span></button>
+   </div>
+   <p id="shopPrice" hidden></p>
+  </div>
+  <div class="delivery" aria-hidden="true">
+   <svg class="wind" viewBox="0 0 600 600">
+    <use href="#glimmer" transform="translate(113 171) scale(.8)"/>
+    <use href="#glimmer" transform="translate(145 143) scale(.38)"/>
+    <use href="#glimmer" transform="translate(548 308) scale(.94)"/>
+    <use href="#glimmer" transform="translate(574 280) scale(.4)"/>
+    <use href="#glimmer" transform="translate(26 439) scale(.5)"/>
+    <path d="M494 457Q551 441 594 449Q531 452 494 457 M524 469Q560 460 570 466Z"/>
+   </svg>
+   <div class="courier"><img width="1296" height="1296" alt="" src="/media/courier.webp" fetchpriority="high"><span></span></div>
+  </div>
+ </div>
+ <a class="guide" href="#how"><svg aria-hidden="true"><use href="#arrow"/></svg><span data-de="So geht’s">How it works</span></a>
+</section>
+<section class="how wrap" id="how" aria-labelledby="howTitle">
+ <div>
+  <h2 id="howTitle"><span data-de="So">How it</span> <em data-de="geht’s.">works.</em></h2>
+  <ol>
+   <li data-de="Wähle deine Lieblingsfotos aus.">Pick your favorite photos.</li>
+   <li data-de="Erzähl uns im Gespräch oder per Text, was euch verbindet.">Tell us about the two of you, by voice or text.</li>
+   <li data-de="Schau dir deine Karte an, ändere die letzten Details und verschick den Link.">Preview your card, make any changes and share the link.</li>
+  </ol>
+  <button class="link" data-create><span data-de="Eigene Karte gestalten">Create your own</span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+ </div>
+ <div class="deck">
+
 <button data-show="birthday" aria-label="Open the birthday card" data-de-label="Geburtstagskarte öffnen"><span></span></button>
 <button data-show="travel" aria-label="Open the Amalfi postcard" data-de-label="Postkarte aus Amalfi öffnen"><span></span></button>
 <button data-show="christmas" aria-label="Open the Christmas card" data-de-label="Weihnachtskarte öffnen"><span></span></button>
 <span class="scribble"><span data-de="Such dir eine aus">Pick a card to open</span><svg viewBox="0 0 88 71" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" stroke-linejoin="round"><path d="M2 64Q73 61 74 5M61 20Q69 11 74 3L85 21"/></svg></span>
 </div>
-<button class="guide"><svg><use href="#arrow"/></svg><span data-de="Zum Öffnen scrollen">Scroll to open</span></button>
 </section>
-<section id="journey" aria-label="Opening a card" data-de-label="So öffnet sich die Karte">
+<section id="journey" tabindex="-1" aria-label="Opening a card" data-de-label="So öffnet sich die Karte">
 <div class="pin wrap">
 <div class="narrative">
 <div class="steps" aria-label="Choose a chapter" data-de-label="Kapitel wählen"></div>
@@ -84,10 +126,10 @@
  <a class="shorts link" href="#films" data-de="Die Pop-up-Karten im Kurzfilm">Watch the short pop-ups</a>
 </section>
 <section class="end wrap">
-<svg class="sign"><use href="#heart"/></svg>
+<img class="sign" alt="" src="/media/courier.webp" width="160" height="160" loading="lazy">
 <h2><span data-de="An wen denkst">Who’s on</span> <em data-de="du gerade?">your mind?</em></h2>
 <p data-de="Zum Geburtstag, zum Dank oder einfach so.">A birthday, a thank you, or just because.</p>
-<button class="pill" data-create><span data-de="Karte gestalten">Create your own</span><svg><use href="#arrow"/></svg></button>
+<button class="pill" data-create><span data-de="Karte gestalten">Create a card</span><svg><use href="#arrow"/></svg></button>
 </section>
 <!-- public card guide -->
 <footer class="wrap siteFooter"><a href="#privacy" data-de="Datenschutz">Privacy</a><a href="#terms" data-de="Verkaufsbedingungen">Terms of sale</a><span id="shopSupport"></span></footer>

@@ -193,6 +193,10 @@ export function prepareStudio(body){
   requireInput(input.deferPhotos&&['auto','now'].includes(body.review)&&!input.previewOnly,'Invalid interview review.')
   input.review=body.review
  }
+ if(body.revisionPlan!==undefined){
+  input.revisionPlan=planFrom(body.revisionPlan)
+  requireInput(input.review&&input.revisionPlan,'Check the previous story and design.')
+ }
  if(body.confirmedPlan!==undefined){
   input.confirmedPlan=planFrom(body.confirmedPlan)
   requireInput(input.confirmedPlan&&(current||interview&&body.finish===true)&&!input.previewOnly,'Check the story and design.')
@@ -278,8 +282,8 @@ async function chat(env,input,charge){
  await charge('conversation')
  const budget=interviewBudget(input.messages)
  const language=input.interfaceLanguage==='de'?'Use informal German (du) unless the sender prefers another language.':'Start in English and match the sender’s own language.'
- const context={conversation:interviewContext(input.messages),remainingQuestions:budget.remaining,photoCount:input.photos.length,
-  styleHint:input.styleHint,swatchDescription:input.swatchDescription}
+ const context={conversation:interviewContext(input.messages),remainingQuestions:input.revisionPlan?0:budget.remaining,photoCount:input.photos.length,
+  styleHint:input.styleHint,swatchDescription:input.swatchDescription,revisionPlan:input.revisionPlan}
  // A tap on End requests a plan even when the last answer was a pause.
  // A repeated or out-of-budget model question takes this same safe exit.
  async function summarize(){
@@ -297,7 +301,7 @@ For reply put only the spoken words in message (under 300 characters). Set showD
  if(decision.action==='wait')return {waiting:true}
  if(decision.action==='finish')return input.review?reviewResult(decision):null
  requireInput(decision.action==='reply'&&plain(decision.message,300)&&decision.message.trim(),'I missed that. Please try again.')
- if(!budget.remaining){
+ if(!context.remainingQuestions){
   if(!input.review)return null
   await charge('conversation')
   return summarize()

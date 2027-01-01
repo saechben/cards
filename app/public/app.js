@@ -1,7 +1,7 @@
 const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const homeDE=document.documentElement.lang==='de'
 const servedHome=document.documentElement.dataset?.servedLang
-const homeTitle=servedHome?document.title:'Dear Memori — '+(homeDE?'Eine Karte, die bleibt':'A card worth keeping')
+const homeTitle=servedHome?document.title:'Dear Memori — '+(homeDE?'Zu viel für eine Nachricht.':'Too much for a text.')
 if(homeDE){
  for(const el of all('[data-de]'))el.textContent=el.dataset.de
  for(const el of all('[data-de-label]'))el.setAttribute('aria-label',el.dataset.deLabel)
@@ -68,7 +68,7 @@ videos.forEach(v=>{
 })
 function pick(k){
  const person=themes[k][1]
- const first=all('article')[0]
+ const first=all('.chapters article')[0]
  first.querySelector('h2').innerHTML=(homeDE?'Für':'For')+' <em>'+person+'.</em>'
  first.querySelector('p').textContent=(homeDE?{
   travel:'Sam schickt Mia einen Link. Sie tippt darauf und eine Postkarte landet auf ihrem Bildschirm.',
@@ -77,7 +77,7 @@ function pick(k){
  }:{travel:'Sam sends Mia a link. She taps it and a postcard lands on her screen.',birthday:'Luca sends a birthday link. Jo taps it and a card lands on the screen.',christmas:'Liv taps a Christmas message from her dad. A little card lands on her screen.'})[k]
  all('.steps button')[0].setAttribute('aria-label',(homeDE?'Post für ':'Delivery for ')+person)
  all('.steps button')[1].setAttribute('aria-label',homeDE?'Karte aufklappen':'Lift the cover')
- const second=all('article')[1]
+ const second=all('.chapters article')[1]
  second.querySelector('h2').innerHTML=(homeDE?{travel:'Dieser <em>Sommer.</em>',birthday:'Ihre <em>Bäckerei.</em>',christmas:'Wieder <em>daheim.</em>'}:{travel:'That <em>summer.</em>',birthday:'Their <em>bakery.</em>',christmas:'Back <em>home.</em>'})[k]
  second.querySelector('p').textContent=(homeDE?{
   travel:'Beim Aufklappen taucht der Strand auf, an dem die beiden im Juli jeden Morgen verbracht haben.',
@@ -103,6 +103,7 @@ function go(el){scrollTo({top:typeof el==='number'?el:el.getBoundingClientRect()
 function enter(k){
  if(films){go($('#'+k));return}
  pick(k)
+ journey.focus({preventScroll:true})
  if(reduced.matches){setStep(0);go(journey);refresh()}else go(locationFor(at[0]))
 }
 function seek(i){
@@ -125,7 +126,7 @@ function update(){
  if(!reduced.matches){
  setStep(progress<.285?0:progress<.54?1:progress<.81?2:3)
  const bounds=[0,.285,.54,.81,1], amount=(progress-bounds[chapter])/(bounds[chapter+1]-bounds[chapter])
- const el=$('article.visible')
+ const el=$('.chapters article.visible')
  el.style.setProperty('--shift',(0.56-amount)*64+'px')
  el.style.setProperty('--sway',(0.56-amount)*32+'px')
  }
@@ -176,19 +177,11 @@ $('#next').onclick=$('.sheet').onclick=()=>seek((chapter+1)%4)
 all('.steps button').forEach((b,i)=>b.onclick=()=>seek(i))
 all('[data-theme]').forEach(b=>b.onclick=()=>pick(b.dataset.theme))
 all('[data-show]').forEach(b=>b.onclick=()=>enter(b.dataset.show))
-$('.hero .guide').onclick=$('.explore').onclick=()=>enter('travel')
+$('.explore').onclick=()=>enter('travel')
 $('header .logo').onclick=e=>{
  e.preventDefault()
  if(location.hash!=='#story')location.hash='story'
  else go(0)
-}
-$('header a[href="#story"]:not(.logo)').onclick=e=>{
- e.preventDefault()
- if(location.hash!=='#story'){
-  history.pushState(null,'','#story')
-  route()
- }
- enter(theme)
 }
 function kinetic(){
  if(!films)return
@@ -208,22 +201,22 @@ function kinetic(){
  })
 }
 function route(){
- if(/^#(create|order|card|privacy|terms)(\/|$)/.test(location.hash)){
+ if(/^#(create|order|card|privacy|terms|profile|login|login-error|account|purchase|cancel)(\/|$)/.test(location.hash)){
   mode='creator';films=false;videos.forEach(mediaState);return
  }
  if(['#words','#photo','#letter'].includes(location.hash))history.replaceState(null,'','#story')
- const onShelf=location.hash==='#gallery'
- for(const a of all('header .languages a'))a.href='?lang='+a.lang+(onShelf||location.hash==='#films'?location.hash:'')
+ const onShelf=location.hash==='#gallery',how=location.hash==='#how'
+ for(const a of all('header .languages a'))a.href='?lang='+a.lang+(onShelf||how||location.hash==='#films'?location.hash:'')
  films=location.hash==='#films'
  mode=films?'films':'story'
  document.body.dataset.mode=mode
  $('.shorts').hidden=films
  show.hidden=!films;journey.hidden=mode!=="story"
- all('header nav a[href^="#"]').forEach(a=>{if(a.hash===(onShelf||mode==='films'?'#gallery':'#'+mode))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')})
- $('.hero .guide span').textContent=homeDE?(films?'Für Videos scrollen':'Zum Öffnen scrollen'):films?'Scroll to watch':'Scroll to open'
- $('.explore').textContent=homeDE?(films?'Videos ansehen':'Karte öffnen'):films?'Watch the cards':'See it open'
+ all('header nav a[href^="#"]').forEach(a=>{if(a.hash===(onShelf||mode==='films'?'#gallery':location.hash))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')})
+ $('.explore span').textContent=homeDE?(films?'Videos ansehen':'Beispiel öffnen'):films?'Watch the cards':'Open a sample'
  document.title=onShelf||films?'Dear Memori — '+(homeDE?'Karten entdecken':'Explore cards'):homeTitle
  if(films)show.scrollIntoView({block:'start'})
+ else if(how)$('#how').scrollIntoView()
  else if(!onShelf)scrollTo(0,0)
  videos.forEach(mediaState)
  if(mode==='story'){pick('travel');setStep(0);update()}
@@ -233,9 +226,32 @@ function route(){
 all('[data-create]').forEach(b=>b.onclick=()=>{location.hash='create/new'})
 addEventListener('hashchange',route)
 addEventListener('resize',()=>{update();kinetic()})
-addEventListener('scroll',()=>{update();kinetic()},{passive:true})
+addEventListener('scroll',()=>{headerSurface();update();kinetic()},{passive:true})
 document.addEventListener('visibilitychange',()=>{videos.forEach(mediaState);refresh()})
 reduced.onchange=()=>{videos.forEach(mediaState);update();kinetic()}
 history.scrollRestoration='manual'
 route()
 document.fonts.load('36px Hand').finally(()=>{ready=true;update()})
+
+// Keep the wordmark against paper once artwork or examples start to pass beneath it.
+function headerSurface(){
+ if(window.scrollY>18){
+  if(document.body.dataset.scrolled===undefined)document.body.dataset.scrolled=''
+ }
+ else delete document.body.dataset.scrolled
+}
+headerSurface()
+
+// Flight is a short enhancement. Until the separate strip loads, the still includes the whole bird.
+const delivery=$('.delivery')
+if(!reduced.matches&&delivery&&typeof Image!=='undefined'){
+ const strip=new Image()
+ strip.src='/media/flight.webp'
+ strip.decode().then(()=>{
+  const fly=()=>{if(!reduced.matches&&!document.hidden)delivery.classList.add('airborne')}
+  delivery.addEventListener('animationend',e=>{if(e.animationName==='beat')delivery.classList.remove('airborne')})
+  delivery.addEventListener('pointerenter',fly)
+  reduced.addEventListener('change',()=>delivery.classList.remove('airborne'))
+  fly()
+ }).catch(()=>{})
+}

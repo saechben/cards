@@ -3,6 +3,8 @@ import {clientIssues} from '../public/make/client-issues.js'
 // Only fixed labels and numeric measurements belong in application logs.
 // In particular, do not log a Request, URL, exception or provider response.
 const routes=new Set(['/', '/auth/preview','/auth/email','/auth/login','/auth/logout','/auth/callback',
+ '/api/previews','/api/preview','/api/preview-delete',
+ '/api/begin-creation','/api/creation','/api/creations','/api/finish-creation',
  '/api/config','/api/templates','/api/feedback','/api/studio','/api/studio-job','/api/voice','/api/realtime','/api/diagnostic',
  '/card','/api/share','/api/shared','/api/revoke','/api/open','/api/checkout','/api/orders','/api/order','/api/delete','/api/stripe-hook'])
 const clientEvents=new Set([...clientIssues,'voice_startup'])

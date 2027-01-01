@@ -59,7 +59,7 @@ function message(error){
 }
 
 const actionButton=(mode,text)=>'<button type="button" data-mode="'+mode+'">'+text+'</button>'
-export function emailForm(mode){
+export function emailForm(mode,google=''){
  const signup=mode==='signup',reset=mode==='reset',verify=mode==='verify'
  const title=reset?t('Reset your <em>password.</em>','Passwort <em>zurücksetzen.</em>'):
   verify?t('Verify your <em>email.</em>','E-Mail <em>bestätigen.</em>'):
@@ -70,7 +70,12 @@ export function emailForm(mode){
   t('To see your previous cards, use the same sign-in method as before.','Melde dich für frühere Karten mit derselben Methode wie damals an.')
  const submit=reset?t('Send reset link','Link senden'):verify?t('Send verification link','Bestätigungslink senden'):
   signup?t('Create account','Konto erstellen'):t('Sign in','Anmelden')
- return '<h2 id="emailHeading" tabindex="-1">'+title+'</h2><p id="emailHelp">'+description+'</p>'+
+ const login=mode==='login'&&google
+ const heading=login?t('Sign <em>in.</em>','Anmelden<em>.</em>'):title
+ const tag=google?'h1':'h2'
+ return '<'+tag+' id="emailHeading" tabindex="-1">'+heading+'</'+tag+'>'+
+  (login?google+'<div class="loginOr">'+t('or','oder')+'</div>':'')+
+  '<p id="emailHelp">'+(login?'':description)+'</p>'+
   '<form method="dialog" aria-describedby="emailHelp"><fieldset>'+
   (verify?'':'<label>'+t('Email address','E-Mail-Adresse')+'<input type="email" name="email" required maxlength="320" autocomplete="username" autocapitalize="none" spellcheck="false"></label>')+
   (reset||verify?'':'<label>'+t('Password','Passwort')+(signup?t(' (at least 10 characters)',' (mindestens 10 Zeichen)'):'')+
@@ -80,22 +85,19 @@ export function emailForm(mode){
    actionButton('login',t('Back to sign in','Zurück zur Anmeldung')))+'</div></fieldset></form>'
 }
 
-export function emailDialog(apiKey,returnTo){
- const dialog=document.createElement('dialog')
- dialog.className='accountSheet emailSheet'
- dialog.setAttribute('aria-labelledby','emailHeading')
- dialog.innerHTML='<button class="accountClose" type="button" aria-label="'+t('Close dialog','Dialog schließen')+'">×</button><div></div>'
- const content=dialog.querySelector('div')
+// The sign-in page and the inline session-recovery dialog use the same flow.
+// Ignore a late reply if the sender already left this view.
+export function mountEmail(content,apiKey,returnTo,google='',active=()=>content.isConnected){
  let email='',verificationToken,controller
  function render(mode,notice=''){
   if(mode!=='verify')verificationToken=undefined
-  content.innerHTML=emailForm(mode)
+  content.innerHTML=emailForm(mode,google)
   const form=content.querySelector('form'),fields=form.querySelector('fieldset'),alert=form.querySelector('.accountAlert')
   const help=content.querySelector('#emailHelp')
   if(notice)help.textContent=notice
   if(form.elements.email)form.elements.email.value=email
   for(const button of form.querySelectorAll('[data-mode]'))button.onclick=()=>render(button.dataset.mode)
-  if(dialog.open)content.querySelector('h2').focus()
+  if(active())content.querySelector('#emailHeading').focus({preventScroll:true})
   form.onsubmit=async event=>{
    event.preventDefault()
    if(fields.disabled)return
@@ -109,7 +111,7 @@ export function emailDialog(apiKey,returnTo){
    const timer=setTimeout(()=>controller.abort(),30000)
    try{
     const result=await emailAction(apiKey,mode,{email,password,idToken:verificationToken,returnTo},controller.signal)
-    if(!dialog.open)return
+    if(!active())return
     if(result.signedIn){
      history.replaceState(null,'',returnTo)
      location.reload()
@@ -120,10 +122,10 @@ export function emailDialog(apiKey,returnTo){
      if(mode==='login')return render('verify')
      // A failure sending the first email must offer resend, not another signup.
      await emailAction(apiKey,'verify',{idToken:verificationToken},controller.signal)
-     if(dialog.open)render('login',verifiedNext())
+     if(active())render('login',verifiedNext())
     }else if(result.sent)render('login',verifiedNext())
    }catch(error){
-    if(!dialog.open)return
+    if(!active())return
     if(mode==='signup'&&verificationToken)render('verify',t('Your account was created, but the email didn’t go through. Try sending the link again.','Dein Konto wurde erstellt, aber der Versand ist fehlgeschlagen. Fordere den Link erneut an.'))
     else alert.textContent=message(error)
    }finally{
@@ -133,14 +135,26 @@ export function emailDialog(apiKey,returnTo){
    }
   }
  }
- dialog.querySelector('.accountClose').onclick=()=>dialog.close()
- dialog.onclose=()=>{
+ render('login')
+ return ()=>{
   controller?.abort()
   verificationToken=undefined
+  email=''
+ }
+}
+
+export function emailDialog(apiKey,returnTo){
+ const dialog=document.createElement('dialog')
+ dialog.className='accountSheet emailSheet'
+ dialog.setAttribute('aria-labelledby','emailHeading')
+ dialog.innerHTML='<button class="accountClose" type="button" aria-label="'+t('Close dialog','Dialog schließen')+'">×</button><div></div>'
+ const dispose=mountEmail(dialog.querySelector('div'),apiKey,returnTo,'',()=>dialog.open)
+ dialog.querySelector('.accountClose').onclick=()=>dialog.close()
+ dialog.onclose=()=>{
+  dispose()
   dialog.replaceChildren()
   dialog.remove()
  }
- render('login')
  document.body.append(dialog)
  dialog.showModal()
  return dialog

@@ -4,7 +4,7 @@ import {storefront} from './storefront.js'
 // Card slots count completed drafts. The other counters include failed calls
 // and provider retries because they can still be billable.
 const budgets={
- cards:[2,8],composition:[12,40],conversation:[30,150],realtime:[2,8],transcription:[8,32]
+ cards:[8,8],composition:[12,40],conversation:[30,150],realtime:[2,8],transcription:[8,32]
 }
 // The invite-only trial allows more drafts and voice connection attempts.
 const trialBudgets={...budgets,cards:[5,20],realtime:[10,20]}
@@ -55,6 +55,18 @@ export async function chargeAI(env,owner,kind){
  }
  await reserve(env,owner,date,'daily',50,'You’ve reached today’s studio limit. Your draft is saved.',reset(date))
  if(storefront(env))await reserveDaily(env,owner,kind,date)
+}
+// A budget is a spending ceiling, never permission to generate. Don't send
+// a customer to Stripe if either the card or writing budget is already full.
+// The job still reserves the real slot atomically when it starts.
+export async function checkCapacity(env,owner){
+ const date=today()
+ const {cards,composition}=dailyLimits(env)
+ const row=await sql(env,`SELECT owner,kind FROM creator_budget WHERE draft=? AND
+  ((owner=? AND ((kind='cards' AND calls>=?) OR (kind='composition' AND calls>=?) OR (kind='daily' AND calls>=50)))
+  OR (owner=? AND ((kind='cards' AND calls>=?) OR (kind='composition' AND calls>=?)))) LIMIT 1`,
+  date,owner,cards[0],composition[0],total,cards[1],composition[1]).first()
+ if(row)throw Object.assign(Error('The studio has reached its daily limit. Your draft is saved.'),{status:429,resetAt:reset(date)})
 }
 // Record both card counters and a receipt for this draft in the same statement.
 // The receipt's timestamp determines the UTC day even if a retry crosses midnight.

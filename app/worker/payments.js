@@ -79,13 +79,17 @@ async function stripe(env,order,origin,verifiedEmail){
    'adaptive_pricing[enabled]':'false',
    'line_items[0][price_data][currency]':currency,'line_items[0][price_data][unit_amount]':String(order.amount),
    'line_items[0][price_data][product_data][name]':de?'Dear Memori · Eine digitale Karte':'Dear Memori · One digital card','line_items[0][quantity]':'1',
-   success_url:home+'#order/'+order.id,cancel_url:home+'#create/preview'
+   success_url:home+(order.creation_draft?'#purchase/':'#order/')+order.id,
+   cancel_url:home+(order.creation_draft?'#cancel/'+order.id:'#create/preview')
   })
   if(env.DEARLY_MODE==='public'){
    const inbox=supportEmail(env)
    const support=inbox?(de?' Hilfe unter ':' Help at ')+inbox+'.':''
    const url=body.get('success_url')
-   const message=env.privateSandbox?
+   const message=order.creation_draft?
+    (de?'Kehre nach der Zahlung zu [deiner Karte]('+url+') zurück, um sie zu gestalten. Drei Änderungen sind inklusive.':
+     'After payment, return to [your card]('+url+') to create it. Three edits are included.'):
+    env.privateSandbox?
     (de?'Testzahlung ohne Abbuchung. Nur dein angemeldetes Testkonto kann [die Bestellung]('+url+') öffnen und die Karte herunterladen.':
      'No real charge. Return to [your test order]('+url+') to download the card. Only your signed-in test account can open its link.'):
     (de?'Nach der Zahlung kannst du unter [deiner Bestellung]('+url+') die Karte herunterladen und den 30 Tage gültigen Link teilen.':
@@ -175,14 +179,16 @@ async function reconcile(env,order,session){
  const intent=session.payment_intent?.id||session.payment_intent
  check(env.DEARLY_MODE!=='public'||/^pi_[a-zA-Z0-9_]+$/.test(intent),403,'Missing payment reference.')
  const hash=intent?await digest(intent):null
- // Only the first verified completion can set a token and start the 30 days.
+ // Prepayment grants one generation. Only an approved snapshot starts the
+ // 30-day share window. Legacy orders already have their approved snapshot.
  // A refund tombstone wins regardless of delivery order.
  // The local checkout may have timed out while Stripe was retrying its webhook.
  // A pending row still has its snapshot. A deleted or expired row must stay closed.
- await sql(env,`UPDATE creator_orders SET state='paid',token=?,expires=?,intent_digest=?,purge_after=0
+ await sql(env,`UPDATE creator_orders SET state=?,token=?,expires=?,intent_digest=?,purge_after=0
    WHERE id=? AND checkout=? AND state='pending'
    AND NOT EXISTS(SELECT 1 FROM creator_refunds WHERE service=? AND intent_digest=?)`,
-  crypto.randomUUID(),Date.now()+30*day,hash,order.id,session.id,order.service,hash).run()
+  order.creation_draft?'funded':'paid',order.creation_draft?null:crypto.randomUUID(),
+  order.creation_draft?unusedPaymentExpiry:Date.now()+30*day,hash,order.id,session.id,order.service,hash).run()
  const updated=await byId(env,order.id)
  if(updated?.state==='pending'&&hash){
   await sql(env,`UPDATE creator_orders SET state='refunded',expires=0 WHERE id=? AND checkout=? AND state='pending'
@@ -222,7 +228,174 @@ export async function firstCardAvailable(env,owner,mode,verifiedEmail){
  // account returns, without keeping login details after its session expires.
  if(results.length&&!results.some(row=>row.owner===key))
   await sql(env,'INSERT OR IGNORE INTO creator_first_cards(service,owner) VALUES(?,?)',mode,key).run()
- return results.length===0
+ if(results.length)return false
+ return !await sql(env,"SELECT 1 FROM creator_orders WHERE service=? AND state='free_ready' AND (owner=? OR offer_key=?) AND expires>? LIMIT 1",
+  mode,owner,key,Date.now()).first()
+}
+
+// A successful prepayment is tied to one draft. Do not silently forfeit it
+// because a writer failed, a tab closed, or the daily budget was exhausted.
+// After generation the sender has 30 days from the last successful edit to
+// approve delivery. The recipient then has their own 30-day link.
+const unusedPaymentExpiry=253402300799999
+const freeHold=20*60000
+const availableOrder="state IN ('pending','funded','free_ready','paid','free')"
+const unavailable='This card is unavailable. Check your profile before trying again.'
+const staleQuote='The price changed. Review the current price before checkout.'
+const creator=(env,owner)=>env.DEARLY_MODE==='public'&&!env.privateSandbox&&
+ ['live','test'].includes(env.STRIPE_MODE)&&/^(google|email):.+/.test(owner)
+const quote=order=>({id:order.id,draft:order.creation_draft,state:order.state,createdCard:order.created_card!=null,
+ created:order.created,expires:order.expires})
+async function creationOrder(env,owner,id){
+ check(creator(env,owner)&&isId(id),404,unavailable)
+ const order=await byId(env,id)
+ check(order?.owner===owner&&order.service===env.STRIPE_MODE&&order.creation_draft,404,unavailable)
+ return order
+}
+async function checkoutStatus(env,order,verifiedEmail){
+ let url
+ if(order.state==='pending'){
+  check(order.service===service(env),503,'Checkout is temporarily unavailable.')
+  // Only beginCreation may create a session. A read or webhook never does.
+  check(order.checkout||verifiedEmail,409,'Return to the original draft to resume checkout.')
+  const session=await stripe(env,order,env.APP_ORIGIN,verifiedEmail)
+  verifySession(order,session)
+  if(!order.checkout){
+   await sql(env,"UPDATE creator_orders SET checkout=? WHERE id=? AND checkout IS NULL AND state='pending'",
+    session.id,order.id).run()
+   order=await byId(env,order.id)
+   check(order?.checkout===session.id,409,unavailable)
+  }
+  if(session.status==='open'){
+   if(order.amount===price&&order.state==='pending')url=checkoutLink(session)
+  }else order=await reconcile(env,order,session)
+ }
+ check(order&&order.expires>Date.now()&&['pending','funded','free_ready','paid','free'].includes(order.state),410,unavailable)
+ return json({...quote(order),url})
+}
+export async function beginCreation(env,owner,{id,draft,firstFree,expected,expectedAmount,language,acceptTerms},origin,verifiedEmail){
+ const mode=service(env)
+ check(creator(env,owner)&&origin===env.APP_ORIGIN,403,'Wrong checkout origin.')
+ check(expected===mode&&mode===env.STRIPE_MODE,409,staleQuote)
+ check(isId(id)&&isId(draft)&&typeof firstFree==='boolean')
+ check(acceptTerms===true,422,'Review the terms before checkout.')
+ check(expectedAmount===(firstFree?0:price),409,staleQuote)
+ const key=await offerKey(owner,verifiedEmail,mode)
+ check(key,403,'Sign in with a verified account.')
+ const now=Date.now()
+ const existing=()=>sql(env,`SELECT * FROM creator_orders WHERE service=? AND owner=? AND creation_draft=?
+  AND ${availableOrder}`,mode,owner,draft).first()
+ const resume=order=>{
+  check(!firstFree||order.amount===0,409,staleQuote)
+  return checkoutStatus(env,order,verifiedEmail)
+ }
+ // No payment URL is ever released until the associated session is recorded.
+ // Drop an unconfirmed stub only after the Stripe creation retry window.
+ await sql(env,`DELETE FROM creator_orders WHERE owner=? AND service=? AND creation_draft=?
+  AND ((state='free_ready' AND created_card IS NULL AND expires<=?) OR
+   (state='pending' AND checkout IS NULL AND created<=?))`,owner,mode,draft,now,now-23*3600000).run()
+ const prior=await existing()
+ if(prior)return resume(prior)
+ const eligible=await firstCardAvailable(env,owner,mode,verifiedEmail)
+ if(eligible!==firstFree){
+  // Another tab may just have claimed the same free draft.
+  const winner=await existing()
+  check(winner,409,staleQuote)
+  return resume(winner)
+ }
+ // Recheck the permanent receipt AND the in-progress mailbox hold inside
+ // this single insert, before any provider call. Different providers sharing
+ // one verified inbox may never use each other's orders.
+ await sql(env,`INSERT OR IGNORE INTO creator_orders
+  (id,owner,digest,state,expires,service,created,amount,checkout_language,offer_key,creation_draft)
+  SELECT ?,?,?,?,?,?,?,?,?,?,?
+  WHERE NOT EXISTS (SELECT 1 FROM creator_budget WHERE owner=? AND draft=? AND kind='composed' AND calls>0)
+  AND (?=0 OR (
+   NOT EXISTS (SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?))
+   AND NOT EXISTS (SELECT 1 FROM creator_orders WHERE service=? AND state='free_ready' AND (owner=? OR offer_key=?) AND expires>?)
+  ))`,id,owner,id,firstFree?'free_ready':'pending',now+(firstFree?freeHold:2*day),mode,now,
+  firstFree?0:price,language==='de'?'de':'en',key,draft,owner,draft,Number(firstFree),mode,owner,key,mode,owner,key,now).run()
+ const order=await existing()
+ check(order,409,staleQuote)
+ return resume(order)
+}
+export async function creationStatus(env,owner,id){
+ return checkoutStatus(env,await creationOrder(env,owner,id))
+}
+export async function listCreations(env,owner){
+ if(!creator(env,owner))return []
+ const {results}=await sql(env,`SELECT id,creation_draft,state,created_card,created,expires FROM creator_orders
+  WHERE owner=? AND service=? AND creation_draft IS NOT NULL AND expires>?
+  AND (state IN ('funded','free_ready') OR (state='pending' AND checkout IS NOT NULL))
+  ORDER BY created DESC LIMIT 100`,owner,env.STRIPE_MODE,Date.now()).all()
+ return results.map(quote)
+}
+export async function requiresCreation(env,owner,draft){
+ if(!creator(env,owner))return false
+ return !!await sql(env,`SELECT 1 FROM creator_budget WHERE owner=? AND draft=? AND kind='grant' AND calls>0
+  UNION ALL SELECT 1 FROM creator_orders WHERE owner=? AND service=? AND creation_draft=? LIMIT 1`,
+  owner,draft,owner,env.STRIPE_MODE,draft).first()
+}
+export async function authorizeCreation(env,owner,draft,id,edit=false){
+ check(creator(env,owner)&&isId(draft)&&isId(id),402,'Approve this card before generation.')
+ const order=await creationOrder(env,owner,id)
+ check(order.creation_draft===draft&&order.expires>Date.now()&&['free_ready','funded'].includes(order.state),402,unavailable)
+ check((order.created_card!=null)===edit,409,unavailable)
+ if(!edit&&order.state==='free_ready'){
+  const now=Date.now()
+  check(await sql(env,`UPDATE creator_orders SET expires=? WHERE id=? AND owner=? AND service=? AND creation_draft=?
+   AND state='free_ready' AND expires>? AND created_card IS NULL RETURNING id`,
+   now+freeHold,id,owner,env.STRIPE_MODE,draft,now).first(),409,unavailable)
+ }
+}
+export async function releaseFreeCreation(env,owner,draft,id){
+ if(!creator(env,owner)||!isId(draft)||!isId(id))return
+ await sql(env,`DELETE FROM creator_orders WHERE id=? AND owner=? AND service=? AND creation_draft=?
+  AND state='free_ready' AND created_card IS NULL`,id,owner,env.STRIPE_MODE,draft).run()
+}
+export async function markCreated(env,owner,draft,id,edit=false){
+ const now=Date.now()
+ check(creator(env,owner)&&isId(draft)&&isId(id),403,unavailable)
+ // The trigger commits the first-card receipt and the composed marker in
+ // the same transaction. A refund or a competing finish wins atomically.
+ check(await sql(env,`UPDATE creator_orders SET created_card=?,expires=? WHERE id=? AND owner=? AND service=?
+  AND creation_draft=? AND expires>? AND state IN ('funded','free_ready') AND (created_card IS NOT NULL)=? RETURNING id`,
+  now,now+30*day,id,owner,env.STRIPE_MODE,draft,now,Number(edit)).first(),409,unavailable)
+}
+export async function finishCreation(env,owner,{id,draft,card,preview,acceptTerms}){
+ check(acceptTerms===true,422,'Review your card before delivery.')
+ check(isId(draft)&&card&&typeof card.title==='string'&&(!preview||preview.draft===draft&&isId(preview.job)))
+ const order=await creationOrder(env,owner,id)
+ check(order.creation_draft===draft&&order.created_card!=null&&order.expires>Date.now(),409,unavailable)
+ const data=JSON.stringify(card),hash=await digest(data)
+ const complete=row=>row?.owner===owner&&row.service===env.STRIPE_MODE&&row.creation_draft===draft&&
+  row.digest===hash&&row.expires>Date.now()&&['free','paid'].includes(row.state)
+ if(complete(order))return json({id})
+ // A short lease serializes uploads and keeps cleanup from racing a refund.
+ // An interrupted uploader cannot approve a different version on recovery.
+ const now=Date.now(),until=now+lease
+ const claimed=await sql(env,`UPDATE creator_orders SET purge_after=?
+   WHERE id=? AND owner=? AND service=? AND creation_draft=? AND created_card IS NOT NULL
+    AND purge_after<=? AND state IN ('funded','free_ready') AND expires>? RETURNING id`,
+   until,id,owner,env.STRIPE_MODE,draft,now,now).first()
+ if(claimed){
+  try{
+   await env.BUCKET.put('cards/'+id,data)
+   const ready=Date.now()
+   await sql(env,`UPDATE creator_orders SET state=CASE state WHEN 'funded' THEN 'paid' ELSE 'free' END,
+     token=?,expires=?,digest=?,title=?,purge_after=0,preview_id=(
+      SELECT id FROM creator_previews WHERE owner=? AND service=? AND draft=? AND state='ready' ORDER BY id DESC LIMIT 1)
+     WHERE id=? AND owner=? AND service=? AND creation_draft=? AND purge_after=?
+      AND state IN ('funded','free_ready') AND expires>?`,
+     crypto.randomUUID(),ready+30*day,hash,card.title,owner,env.STRIPE_MODE,draft,
+     id,owner,env.STRIPE_MODE,draft,until,ready).run()
+  }catch(error){
+   await sql(env,'UPDATE creator_orders SET purge_after=0 WHERE id=? AND purge_after=?',id,until).run()
+   throw error
+  }
+ }
+ check(complete(await byId(env,id)),409,unavailable)
+ return json({id})
 }
 
 async function deliverFree(env,order,key){
@@ -231,8 +404,11 @@ async function deliverFree(env,order,key){
  const now=Date.now()
  const claimed=await sql(env,`UPDATE creator_orders SET state='free',token=?,expires=?,offer_key=?
   WHERE id=? AND owner=? AND service=? AND digest=? AND state='free_pending' AND expires>?
-  AND NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?)) RETURNING id`,
-  crypto.randomUUID(),now+30*day,key,order.id,order.owner,order.service,order.digest,now,order.service,order.owner,key).first()
+  AND NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?))
+  AND NOT EXISTS(SELECT 1 FROM creator_orders WHERE service=? AND state='free_ready'
+    AND (owner=? OR offer_key=?) AND expires>?) RETURNING id`,
+  crypto.randomUUID(),now+30*day,key,order.id,order.owner,order.service,order.digest,now,order.service,order.owner,key,
+  order.service,order.owner,key,now).first()
  if(!claimed){
   // Two distinct drafts may have uploaded at the same time. Retire only
   // the losing draft. A duplicate request for the winner keeps its token.
@@ -246,7 +422,7 @@ async function deliverFree(env,order,key){
  return json({id:order.id})
 }
 
-export async function checkout(env,owner,{id,card,expected,expectedAmount,language,firstFree=false},origin,verifiedEmail){
+export async function checkout(env,owner,{id,card,expected,expectedAmount,language,firstFree=false,preview},origin,verifiedEmail){
  const mode=service(env)
  check(owner&&isId(id)&&expected===mode&&mode!=='disabled',409,'Checkout settings changed. Refresh first.')
  if(env.DEARLY_MODE==='public')check(origin===env.APP_ORIGIN,403,'Wrong checkout origin.')
@@ -257,11 +433,18 @@ export async function checkout(env,owner,{id,card,expected,expectedAmount,langua
  // The client confirms the displayed quote. Only the server sets the price.
  if(env.DEARLY_MODE==='public'&&!firstFree)check(expectedAmount===amount,409,'The price changed. Review the current price before checkout.')
  const data=JSON.stringify(card),hash=await digest(data),now=Date.now()
- await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title,amount,checkout_language,offer_key)
-   SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?))`,
-   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,amount,language==='de'?'de':'en',key,Number(firstFree),mode,owner,key).run()
+ // The preview reference cannot authorize checkout or change the price.
+ // Only delivery of this exact order retires the matching private version.
+ await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title,amount,checkout_language,offer_key,preview_id)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,(SELECT id FROM creator_previews WHERE owner=? AND service=? AND draft=? AND job=?
+    AND state='ready' AND expires>?) WHERE ?=0 OR (
+      NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?))
+      AND NOT EXISTS(SELECT 1 FROM creator_orders WHERE service=? AND state='free_ready'
+       AND (owner=? OR offer_key=?) AND expires>?))`,
+   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,amount,language==='de'?'de':'en',key,
+   owner,mode,preview?.draft??null,preview?.job??null,now,Number(firstFree),mode,owner,key,mode,owner,key,now).run()
  let order=await byId(env,id)
- check(order?.owner===owner&&order.digest===hash&&order.service===mode&&order.expires>now,409,'This checkout no longer matches the card.')
+ check(order?.owner===owner&&!order.creation_draft&&order.digest===hash&&order.service===mode&&order.expires>now,409,'This checkout no longer matches the card.')
  check(firstFree===['free_pending','free'].includes(order.state),409,'Checkout changed. Please refresh.')
  if(order.state==='free_pending'){
   await env.BUCKET.put('cards/'+id,data)
@@ -324,7 +507,7 @@ export async function webhook(request,env){
   const hash=await digest(obj.payment_intent.id||obj.payment_intent)
   await sql(env,'INSERT OR IGNORE INTO creator_refunds(service,intent_digest,received) VALUES(?,?,?)',mode,hash,Date.now()).run()
   await sql(env,`UPDATE creator_orders SET state='refunded',token=NULL,expires=0
-   WHERE service=? AND intent_digest=? AND state='paid'`,mode,hash).run()
+   WHERE service=? AND intent_digest=? AND state IN ('paid','funded')`,mode,hash).run()
  }
  if(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired'].includes(event.type)&&isId(obj?.client_reference_id)){
   const order=await byId(env,obj.client_reference_id)
@@ -336,7 +519,8 @@ export async function webhook(request,env){
 async function ownedOrder(env,owner,id){
  check(owner&&isId(id))
  const order=await byId(env,id)
- check(order?.owner===owner&&order.expires>Date.now()&&order.state!=='free_pending',404,'This order is unavailable.')
+ check(order?.owner===owner&&order.expires>Date.now()&&order.state!=='free_pending'&&
+  (!order.creation_draft||['paid','free'].includes(order.state)),404,'This order is unavailable.')
  return order
 }
 export async function getOrder(env,owner,id,allowResume=true){
@@ -386,7 +570,7 @@ async function purge(env,row,now,until){
    // A storage failure while recording a known payment must never fall
    // through to deletion, even after the Stripe retry window.
    const updated=await reconcile(env,row,session)
-   if(!updated||updated.state==='paid')return
+   if(!updated||['paid','funded'].includes(updated.state))return
    if(updated.state==='pending'&&row.created+5*day>now)return
   }else if(row.created+5*day>now){
    return
@@ -405,7 +589,7 @@ export async function cleanup(env){
   const {results}=await sql(env,`UPDATE creator_orders SET purge_after=?
    WHERE id IN (SELECT id FROM creator_orders WHERE expires<=? AND purge_after<=?
      ORDER BY purge_after,expires LIMIT 12)
-   RETURNING id,state,service,checkout,created,amount`,until,now,now).all()
+   RETURNING id,state,service,checkout,created,amount,creation_draft`,until,now,now).all()
   await Promise.allSettled(results.map(row=>purge(env,row,now,until)))
  }
  await sql(env,'DELETE FROM creator_refunds WHERE received<?',now-30*day).run()
