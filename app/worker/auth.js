@@ -2,6 +2,7 @@ import {providerFetch} from './provider-fetch.js'
 import {base64url,createRemoteJWKSet,jwtVerify} from 'jose'
 
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
+const firebaseKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'))
 const loginSeconds=10*60,sessionSeconds=7*24*60*60
 const random=()=>base64url.encode(crypto.getRandomValues(new Uint8Array(32)))
 const digest=async value=>base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))
@@ -20,6 +21,12 @@ function validOrigin(env,local=false){
 }
 export function googleConfigured(env){
  return !!(env.DB&&env.GOOGLE_CLIENT_ID?.trim()&&env.GOOGLE_CLIENT_SECRET?.trim()&&validOrigin(env,true))
+}
+// The browser uses a Firebase web key, never a service account credential.
+// Keep email sign-in optional and out of the private password walkthrough.
+export function emailConfigured(env){
+ return env.DEARLY_MODE==='public'&&googleConfigured(env)&&typeof env.AUTH_LIMITER?.limit==='function'&&
+  /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FIREBASE_PROJECT_ID||'')&&/^AIza[\w-]{35}$/.test(env.FIREBASE_WEB_API_KEY||'')
 }
 export function previewPasswordEnabled(env){
  return env.DEARLY_MODE==='walkthrough'&&!!env.DB&&validOrigin(env)&&typeof env.AUTH_LIMITER?.limit==='function'&&
@@ -98,12 +105,12 @@ async function revoke(request,env){
  const session=readCookie(request,env,'session')
  if(session)await sql(env,'DELETE FROM customer_sessions WHERE token_hash IN (?,?)',...await sessionKeys(env,session)).run()
 }
-async function startSession(request,env,account,path,guest=false){
+async function startSession(request,env,account,path,guest=false,asJSON=false){
  await revoke(request,env)
  const session=random()
  await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
   guest?await guestKey(env,session):await digest(session),account.id,account.email,account.name,Date.now()+sessionSeconds*1000).run()
- const response=redirect(env.APP_ORIGIN+returnPath(path))
+ const response=asJSON?Response.json({ok:true,returnTo:returnPath(path)},{headers}):redirect(env.APP_ORIGIN+returnPath(path))
  setCookie(response,env,'session',session,sessionSeconds)
  setCookie(response,env,'login')
  return response
@@ -117,19 +124,61 @@ async function matchesPassword(password,hash){
  const key=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256'},false,['sign','verify'])
  return crypto.subtle.verify('HMAC',key,await crypto.subtle.sign('HMAC',key,expected),actual)
 }
+async function boundedBody(request,limit){
+ const form=new Uint8Array(limit)
+ if(Number(request.headers.get('Content-Length'))>form.length)return null
+ let offset=0
+ for await(const chunk of request.body||[]){
+  if(offset+chunk.length>form.length)return null
+  form.set(chunk,offset)
+  offset+=chunk.length
+ }
+ return new TextDecoder().decode(form.subarray(0,offset))
+}
+
+async function emailLogin(request,env){
+ if(request.method!=='POST')return fail(405)
+ if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
+ if(request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json')return fail(415)
+ const body=await boundedBody(request,12288)
+ if(body===null)return fail(413)
+ let data
+ try{data=JSON.parse(body)}catch{return fail(400)}
+ if(typeof data?.idToken!=='string'||typeof data.returnTo!=='string'&&data.returnTo!==undefined)return fail(400)
+ const project=env.FIREBASE_PROJECT_ID
+ let p
+ try{
+  const result=await jwtVerify(data.idToken,firebaseKeys,{
+   algorithms:['RS256'],issuer:'https://securetoken.google.com/'+project,audience:project,
+   requiredClaims:['sub','iat','exp','auth_time','email','email_verified'],maxTokenAge:300,clockTolerance:10
+  })
+  p=result.payload
+ }catch(error){
+  if(error.code==='ERR_JWKS_TIMEOUT'||!error.code?.startsWith('ERR_'))throw error
+  return fail(401)
+ }
+ const now=Math.floor(Date.now()/1000)
+ if(p.aud!==project||p.firebase?.sign_in_provider!=='password'||p.firebase.tenant!==undefined||
+  typeof p.sub!=='string'||!p.sub||p.sub.length>128||!Number.isSafeInteger(p.auth_time)||
+  p.auth_time<now-310||p.auth_time>now+10||typeof p.email!=='string'||p.email.length>320||
+  !/^[^\s@]+@[^\s@]+$/.test(p.email))return fail(401)
+ if(p.email_verified!==true||!allowed(env,p.email))return fail(403)
+ // One exchange per fresh ID token, even across simultaneous requests.
+ // The marker is not a PKCE challenge and expires with the login window.
+ const receipt=await sql(env,`INSERT OR IGNORE INTO login_challenges(state_hash,challenge,nonce,return_to,expires)
+  VALUES (?,'email','','',?) RETURNING state_hash`,await digest('email:'+data.idToken),Date.now()+loginSeconds*1000).first()
+ if(!receipt)return fail(401)
+ const account={id:'email:'+await digest(project+':'+p.sub),email:p.email,name:''}
+ return startSession(request,env,account,data.returnTo,false,true)
+}
+
 async function previewLogin(request,env){
  if(request.method!=='POST')return fail(405)
  if(request.headers.get('Origin')!==env.APP_ORIGIN)return fail(403)
  if(request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')return fail(415)
- const form=new Uint8Array(4096)
- if(Number(request.headers.get('Content-Length'))>form.length)return fail(413)
- let offset=0
- for await(const chunk of request.body||[]){
-  if(offset+chunk.length>form.length)return fail(413)
-  form.set(chunk,offset)
-  offset+=chunk.length
- }
- const fields=new URLSearchParams(new TextDecoder().decode(form.subarray(0,offset)))
+ const body=await boundedBody(request,4096)
+ if(body===null)return fail(413)
+ const fields=new URLSearchParams(body)
  const passwords=fields.getAll('password'),password=passwords[0]
  if(passwords.length!==1||!password||password.length>256||!await matchesPassword(password,env.PREVIEW_PASSWORD_HASH)){
   return redirect(env.APP_ORIGIN+'/#password-error')
@@ -169,8 +218,8 @@ export async function accountFor(request,env){
  if(!session)return null
  const [normal,guest]=await sessionKeys(env,session)
  const result=await sql(env,`SELECT owner AS id,email,name FROM customer_sessions WHERE expires>? AND
-  ((token_hash=? AND owner LIKE 'google:%') OR (token_hash=? AND owner LIKE 'guest:%'))`,
-  Date.now(),googleConfigured(env)?normal:null,guest).first()
+  ((token_hash=? AND owner LIKE 'google:%') OR (token_hash=? AND owner LIKE 'guest:%') OR (token_hash=? AND owner LIKE 'email:%'))`,
+  Date.now(),googleConfigured(env)?normal:null,guest,emailConfigured(env)?normal:null).first()
  if(result?.id.startsWith('guest:'))return result
  return result&&allowed(env,result.email)?result:null
 }
@@ -181,6 +230,10 @@ export async function authRoute(request,env){
  if(path==='/auth/preview'&&!previewPasswordEnabled(env))return fail(404)
  if(!authConfigured(env))return fail(503)
  if(url.origin!==env.APP_ORIGIN)return fail(403)
+ if(path==='/auth/email'){
+  if(!emailConfigured(env))return fail(404)
+  try{return await emailLogin(request,env)}catch{return fail(503)}
+ }
  if(path==='/auth/preview'){
   try{return await previewLogin(request,env)}catch{return fail(503)}
  }

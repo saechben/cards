@@ -7,6 +7,7 @@ import {referenceFor} from './reference.js'
 import {sampleType,serveSample} from './samples.js'
 import {engine} from './engine.js'
 import {checkout,webhook,getOrder,removeOrder,cleanup,price,currency,firstCardAvailable,offerEnabled} from './payments.js'
+import {emailConfigured} from './auth.js'
 import {checkoutMode,storefront,listOrders,snapshot} from './storefront.js'
 import {imprintPage} from './imprint.js'
 import {discovery} from './discovery.js'
@@ -170,7 +171,8 @@ async function api(request,env,ctx,url,owner,account){
   const privateSandbox=account?.privateSandbox
   const displayMode=mode==='live'&&url.searchParams.get('stripe')==='test'?'disabled':mode
   const info={supportEmail:supportEmail(env),imprint:env.DEARLY_MODE==='public'&&mode==='live'}
-  const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,displayMode)])
+  if(emailConfigured(env))info.emailAuth={apiKey:env.FIREBASE_WEB_API_KEY}
+  const [usage,firstFree]=await Promise.all([usageLimits(env,owner),firstCardAvailable(env,owner,displayMode,account?.email)])
   return json({public:publicSite,resumable:!!(publicSite&&owner&&env.STUDIO_JOBS),usage,firstFree,offerEnabled:offerEnabled(env,displayMode),account:publicSite&&account?{email:account.email,name:account.name,scope:account.id}:null,
    ...info,realtime:writer?.name==='OpenAI',speech:writer?.name==='OpenAI'?'hosted':'browser',ai:!!writer,writer:writer?{name:writer.name}:null,service:privateSandbox?'test':displayMode,privateSandbox,price,currency})
  }

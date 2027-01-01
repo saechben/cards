@@ -208,6 +208,27 @@ test('checkout rejects a malformed or remote stamp before saving the card or con
 })
 
 const freeRequest=()=>({id:uuid(),expected:'test',card,acceptTerms:true,firstFree:true})
+test('verified email and Google sessions share one offer but cannot see each other’s orders',async()=>{
+ const {env,signIn,config,post}=await setup()
+ const google=await signIn('author')
+ Object.assign(env,{FIREBASE_PROJECT_ID:'example-project',FIREBASE_WEB_API_KEY:'AIza'+'x'.repeat(35),
+  AUTH_LIMITER:{limit:async()=>({success:true})}})
+ const token=hash(uuid()),owner='email:'+hash('author-id')
+ await sql(env,'INSERT INTO customer_sessions(token_hash,owner,email,name,expires) VALUES (?,?,?,?,?)',
+  hash(token),owner,'author@example.test','',Date.now()+3600000).run()
+ const email={cookie:'__Host-dearly-session='+token,'X-Dearly-Account':owner}
+ const request=freeRequest(),{id}=request
+ assert.equal((await config(email.cookie)).firstFree,true)
+ assert.equal((await post('checkout',{...request,email:'forged@example.test'},email)).status,200)
+ assert.equal((await config(google.cookie)).firstFree,false)
+ assert.equal((await post('checkout',freeRequest(),google)).status,409)
+ assert.equal((await post('order',{id},google)).status,404)
+ assert.deepEqual((await (await post('orders',{},google)).json()).orders,[])
+ assert.equal((await post('order',{id},email)).status,200)
+ delete env.FIREBASE_PROJECT_ID
+ assert.equal((await post('order',{id},email)).status,401)
+})
+
 test('one approved card per Google account gets a 30-day link without Stripe, even after signing in again',async t=>{
  const {env,signIn,config,post}=await setup()
  const sender=await signIn('author'),other=await signIn('other')

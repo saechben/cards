@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHmac} from 'node:crypto'
 import {services} from '../dev.mjs'
-import {checkout,cleanup,day,getOrder,removeOrder,service,webhook} from './payments.js'
+import {checkout,cleanup,day,firstCardAvailable,getOrder,removeOrder,service,webhook} from './payments.js'
 
 async function context(t,mode='live'){
  const env=Object.assign(services(),{
@@ -31,6 +31,70 @@ async function context(t,mode='live'){
  const refund=(full=true)=>send('charge.refunded',{payment_intent:paid.payment_intent,refunded:full,livemode:mode==='live'})
  return {env,id,session,paid,calls,creation,start,read,row,send,refund}
 }
+
+test('email sign-in can redeem once without Stripe, with separate account and mailbox limits',async t=>{
+ const {env,id,creation,calls,row}=await context(t)
+ const owner='email:author',email='Sam.Lee+cards@gmail.com'
+ const eligible=(user,mail,mode='live')=>firstCardAvailable(env,user,mode,mail)
+ const claim=(user,mail,orderId=id)=>checkout(env,user,{...creation,id:orderId,firstFree:true},env.APP_ORIGIN,mail)
+ for(const [user,mail] of [['guest:visitor',email],['email:author',''],['email:author',undefined],['google:visitor','invalid']]){
+  assert.equal(await eligible(user,mail),false)
+  await assert.rejects(claim(user,mail),{status:409})
+ }
+ assert.equal(await eligible(owner,email),true)
+ assert.deepEqual(await (await claim(owner,email)).json(),{id})
+ const order=await row()
+ assert.equal(order.state,'free')
+ assert.match(order.offer_key,/^mailbox:[0-9a-f]{64}$/)
+ assert.doesNotMatch(JSON.stringify(order),/gmail|sam\.lee/i)
+ assert.deepEqual(await (await claim(owner,email)).json(),{id})
+ assert.equal((await row()).token,order.token)
+ await assert.rejects(getOrder(env,'google:author',id),{status:404})
+ await removeOrder(env,owner,id)
+ assert.equal(await eligible('google:author','samlee@googlemail.com'),false)
+ assert.equal(await eligible('email:recreated','samlee@gmail.com'),false)
+ assert.equal(await eligible(owner,'other@example.test'),false)
+ assert.equal(await eligible('email:recreated','samlee@gmail.com','test'),true)
+ assert.equal(await eligible('google:other','another@example.test'),true)
+ await assert.rejects(claim('google:author','samlee@gmail.com',crypto.randomUUID()),{status:409})
+ assert.equal(calls.length,0)
+})
+
+test('Google and email checkouts racing with one verified mailbox release just one link',async t=>{
+ const {env,creation,calls}=await context(t)
+ const put=env.BUCKET.put,ready=Promise.withResolvers()
+ let uploads=0
+ env.BUCKET.put=async(...args)=>{
+  if(++uploads===2)ready.resolve()
+  await ready.promise
+  await put(...args)
+ }
+ const attempts=['email:author','google:author'].map((owner,i)=>checkout(env,owner,
+  {...creation,id:crypto.randomUUID(),firstFree:true},env.APP_ORIGIN,i?'Alex@example.test':'alex@example.test'))
+ const results=await Promise.allSettled(attempts)
+ assert.equal(uploads,2)
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+ assert.equal(results.find(r=>r.status==='rejected').reason.status,409)
+ const {results:orders}=await env.DB.prepare('SELECT state,token FROM creator_orders').bind().all()
+ assert.equal(orders.filter(order=>order.token&&order.state==='free').length,1)
+ assert.equal(orders.filter(order=>!order.token&&order.state==='expired').length,1)
+ assert.equal(calls.length,0)
+})
+
+test('webhook settlement and returning legacy Google accounts also consume the shared mailbox offer',async t=>{
+ const {env,creation,send,paid}=await context(t)
+ const email='person@example.test'
+ await checkout(env,'email:buyer',creation,env.APP_ORIGIN,email)
+ assert.equal(await firstCardAvailable(env,'google:buyer','live',email),true)
+ await send('checkout.session.completed',paid)
+ assert.equal(await firstCardAvailable(env,'google:buyer','live',email),false)
+ await env.DB.prepare('INSERT INTO creator_first_cards(service,owner) VALUES(?,?)').bind('live','google:existing').run()
+ assert.equal(await firstCardAvailable(env,'google:existing','live','legacy@example.test'),false)
+ assert.equal(await firstCardAvailable(env,'email:new','live','legacy@example.test'),false)
+ const {results}=await env.DB.prepare('SELECT owner FROM creator_first_cards').bind().all()
+ assert.equal(results.length,4)
+ assert.ok(results.every(row=>!row.owner.includes('@')))
+})
 
 test('customer checkout requires explicit matching mode, keys, storage and canonical HTTPS',async t=>{
  const {env,creation,calls}=await context(t)

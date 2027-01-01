@@ -1,11 +1,11 @@
-import {initAccount,accountControls,googleSignIn,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=25'
-import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=34'
+import {initAccount,accountControls,signInOptions,sessionSignIn,imprintLink,isWalkthrough,firstFree,accountUsage,updateUsage,resetLabel} from './account.js?v=26'
+import {agreement,amount,gate,orderConfirmation,orderHelp,shopHome,policy} from './shop.js?v=35'
 import {readReply,report,reportStartup} from './recovery.js?v=6'
 import {collectJob,studioWaitMs} from './collect-job.js?v=3'
 import {de} from './locale.js?v=1'
 import {cropPhoto} from './framing.js?v=16'
 import {liveInterview} from './realtime.js?v=22'
-import {building,waitEstimate} from './building.js?v=4'
+import {building,progressBar,waitEstimate} from './building.js?v=5'
 import {dictation} from './voice.js?v=18'
 import {mountKeepsake,standalone} from './card.js?v=24'
 import {templatePicker,templateAt,loadTemplates,designTray} from './templates.js?v=2'
@@ -753,7 +753,7 @@ async function route(){
   }
   if(config.public&&(!config.account||root==='create'&&config.service==='disabled')){
    document.title=t('Dear Memori · Sign in','Dear Memori · Anmelden')
-   return asPage(root==='order'?intro(t('Your <em>order.</em>','Deine <em>Bestellung.</em>'),t('Sign in with the account you used at checkout.','Melde dich mit dem Konto an, das du beim Bezahlen benutzt hast.'))+googleSignIn():gate(config))
+   return asPage(root==='order'?intro(t('Your <em>order.</em>','Deine <em>Bestellung.</em>'),t('Sign in with the account you used at checkout.','Melde dich mit dem Konto an, das du beim Bezahlen benutzt hast.'))+signInOptions(config):gate(config))
   }
   // Stripe returns and account purchases work even if local drafts are blocked.
   if(root==='order')return await order(arg)
@@ -1085,7 +1085,7 @@ async function sendDraft({finish=false,reviewNow=false}={}){
   $('.composer textarea').readOnly=true;$('.record').disabled=true;field.textContent=t('Making changes…','Änderungen werden übernommen …')
   // Keep the editor locked, but let assistive technology announce the estimate.
   host.setAttribute('aria-busy','false')
-  $('#voiceInfo').innerHTML=waitEstimate(true,startedAt)
+  $('#voiceInfo').innerHTML='<span aria-live="off">'+progressBar(true,startedAt)+'</span>'+waitEstimate(true,startedAt)
  }else{
   pending=true
   for(const button of document.querySelectorAll('#designTray button'))button.disabled=true

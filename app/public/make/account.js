@@ -1,6 +1,7 @@
 import {de} from './locale.js?v=1'
 import {googleButton} from './google-button.js?v=1'
-import {amount,firstCardOffer} from './pricing.js?v=1'
+import {amount,firstCardOffer} from './pricing.js?v=2'
+import {emailDialog} from './email-login.js?v=1'
 const t=(english,german)=>de?german:english
 
 // Home and the studio share a single account dialog. Keep account data out of
@@ -44,18 +45,24 @@ export function updateUsage(next){
  return next
 }
 
-export function loginURL(){
+function loginTarget(){
  const route=location.hash
  // A recipient's secret card URL must never be included in an OAuth request.
- const target=/^#(create\/(new|photos|chat|preview)|order\/[a-f0-9-]{36}|gallery|films)$/.test(route)?route:'#account'
- return '/auth/login?returnTo='+encodeURIComponent('/'+target)
+ const target=/^#(create(?:\/(new|photos|chat|preview))?|order\/[a-f0-9-]{36}|gallery|films)$/.test(route)?route:'#account'
+ return '/'+target
 }
+export const loginURL=()=>'/auth/login?returnTo='+encodeURIComponent(loginTarget())
 // https://developers.google.com/identity/branding-guidelines
 export function googleSignIn(){
  return '<a class="accountLogin" href="'+loginURL()+'">'+googleButton(de)+'</a>'
 }
+export function signInOptions(current=config){
+ if(!current?.emailAuth?.apiKey||isWalkthrough(current))return googleSignIn()
+ return '<span class="signInOptions">'+googleSignIn()+'<button type="button" class="emailLogin" aria-haspopup="dialog">'+
+  icon(envelope)+t('Continue with email','Weiter mit E-Mail')+'</button></span>'
+}
 export function sessionSignIn(current=config){
- return isPreviewGuest(current)?'<a class="link" href="/">'+t('Enter the preview password','Passwort für die Vorschau eingeben')+'</a>':googleSignIn()
+ return isPreviewGuest(current)?'<a class="link" href="/">'+t('Enter the preview password','Passwort für die Vorschau eingeben')+'</a>':signInOptions(current)
 }
 export function accountControls(){
  if(!config?.public)return ''
@@ -72,7 +79,12 @@ export function initAccount(next){
  if(!bound){
   bound=true
   document.addEventListener('click',e=>{
-   if(config?.public&&!isPublicPreview(config)&&e.target.closest('.accountButton'))showAccount()
+   if(!config?.public||isPublicPreview(config))return
+   if(e.target.closest('.accountButton'))showAccount()
+   else if(config.emailAuth?.apiKey&&!isWalkthrough(config)&&e.target.closest('.emailLogin')){
+    activeDialog?.close()
+    activeDialog=emailDialog(config.emailAuth.apiKey,loginTarget())
+   }
   })
   window.addEventListener('hashchange',()=>{
    activeDialog?.close()
@@ -108,9 +120,9 @@ function showAccount(failed=false){
    '<p>'+(failed?(privatePreview||config.service==='test'?t('The preview is invite-only. Try signing in with the Google account that was invited.','Die Vorschau ist nur auf Einladung zugänglich. Versuch es mit dem eingeladenen Google-Konto.'):
     t('Sign-in didn’t finish. Try your Google account again or return to Dear Memori.','Die Anmeldung hat nicht geklappt. Versuch es erneut mit deinem Google-Konto oder kehre zu Dear Memori zurück.')):
     privatePreview?t('Use your invited Google account to create a card in the private preview.','Melde dich mit dem eingeladenen Google-Konto an, um eine Karte zu gestalten.'):
-    firstFree(config)?firstCardOffer(de,amount(config)).html:
+    firstFree(config)?firstCardOffer(de,amount(config),false,config.emailAuth).html:
     t('Create your card, find past purchases and download a copy to keep. Your recipient can open their link without signing in.','Gestalte deine Karte, sieh dir deine Bestellungen an und lade eine Kopie herunter. Wer den Link bekommt, kann die Karte ohne Anmeldung öffnen.'))+'</p>'+
-   googleSignIn())+
+   signInOptions())+
   '<p class="accountAlert" role="alert" hidden></p>'+
   '<div class="accountFoot"><a href="#privacy">'+t('Privacy','Datenschutz')+'</a><a href="#terms">'+t('Terms','Bedingungen')+'</a>'+imprintLink(config,true)+
   (owner?'<button type="button">'+(guest?t('Leave preview','Vorschau verlassen'):t('Sign out','Abmelden'))+'</button>':'')+'</div>'

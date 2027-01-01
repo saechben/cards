@@ -202,20 +202,37 @@ function checkoutLink(session){
 export function offerEnabled(env,mode){
  return env.DEARLY_MODE==='public'&&env.FIRST_CARD_FREE!=='no'&&['test','live'].includes(mode)
 }
-export async function firstCardAvailable(env,owner,mode){
+// Only the server-verified session supplies this address. Keep Google and
+// email accounts distinct for authorization, even when they share an inbox.
+async function offerKey(owner,verifiedEmail,mode){
+ if(!/^(google|email):.+/.test(owner)||typeof verifiedEmail!=='string')return null
+ let address=verifiedEmail.trim().toLowerCase()
+ if(!/^[^\s@]+@[^\s@]+$/.test(address))return null
+ const [local,domain]=address.split('@')
+ if(domain==='gmail.com'||domain==='googlemail.com')address=local.split('+')[0].replaceAll('.','')+'@gmail.com'
+ return 'mailbox:'+await digest('dearmemori:first-card:'+mode+':'+address)
+}
+export async function firstCardAvailable(env,owner,mode,verifiedEmail){
  if(!offerEnabled(env,mode))return false
  if(!owner)return true // The signed-out storefront can advertise the offer.
- return owner.startsWith('google:')&&!await sql(env,'SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?',mode,owner).first()
+ const key=await offerKey(owner,verifiedEmail,mode)
+ if(!key)return false
+ const {results}=await sql(env,'SELECT owner FROM creator_first_cards WHERE service=? AND owner IN (?,?)',mode,owner,key).all()
+ // Legacy Google receipts have no mailbox. Backfill when their original
+ // account returns, without keeping login details after its session expires.
+ if(results.length&&!results.some(row=>row.owner===key))
+  await sql(env,'INSERT OR IGNORE INTO creator_first_cards(service,owner) VALUES(?,?)',mode,key).run()
+ return results.length===0
 }
 
-async function deliverFree(env,order){
+async function deliverFree(env,order,key){
  // The migration records the receipt in the same statement as delivery.
  // A failed R2 write never reaches this point and a lost response can retry.
  const now=Date.now()
- const claimed=await sql(env,`UPDATE creator_orders SET state='free',token=?,expires=?
+ const claimed=await sql(env,`UPDATE creator_orders SET state='free',token=?,expires=?,offer_key=?
   WHERE id=? AND owner=? AND service=? AND digest=? AND state='free_pending' AND expires>?
-  AND NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?) RETURNING id`,
-  crypto.randomUUID(),now+30*day,order.id,order.owner,order.service,order.digest,now,order.service,order.owner).first()
+  AND NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?)) RETURNING id`,
+  crypto.randomUUID(),now+30*day,key,order.id,order.owner,order.service,order.digest,now,order.service,order.owner,key).first()
  if(!claimed){
   // Two distinct drafts may have uploaded at the same time. Retire only
   // the losing draft. A duplicate request for the winner keeps its token.
@@ -234,20 +251,21 @@ export async function checkout(env,owner,{id,card,expected,expectedAmount,langua
  check(owner&&isId(id)&&expected===mode&&mode!=='disabled',409,'Checkout settings changed. Refresh first.')
  if(env.DEARLY_MODE==='public')check(origin===env.APP_ORIGIN,403,'Wrong checkout origin.')
  check(typeof firstFree==='boolean')
- if(firstFree)check(offerEnabled(env,mode)&&owner.startsWith('google:'),409,'The free card offer is unavailable. Please refresh.')
+ const key=env.DEARLY_MODE==='public'?await offerKey(owner,verifiedEmail,mode):null
+ if(firstFree)check(offerEnabled(env,mode)&&key,409,'The free card offer is unavailable. Please refresh.')
  const amount=firstFree||mode==='demo'?0:price
  // The client confirms the displayed quote. Only the server sets the price.
  if(env.DEARLY_MODE==='public'&&!firstFree)check(expectedAmount===amount,409,'The price changed. Review the current price before checkout.')
  const data=JSON.stringify(card),hash=await digest(data),now=Date.now()
- await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title,amount,checkout_language)
-   SELECT ?,?,?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner=?)`,
-   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,amount,language==='de'?'de':'en',Number(firstFree),mode,owner).run()
+ await sql(env,`INSERT OR IGNORE INTO creator_orders(id,owner,digest,state,expires,service,created,title,amount,checkout_language,offer_key)
+   SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS(SELECT 1 FROM creator_first_cards WHERE service=? AND owner IN (?,?))`,
+   id,owner,hash,firstFree?'free_pending':'pending',now+2*day,mode,now,card.title,amount,language==='de'?'de':'en',key,Number(firstFree),mode,owner,key).run()
  let order=await byId(env,id)
  check(order?.owner===owner&&order.digest===hash&&order.service===mode&&order.expires>now,409,'This checkout no longer matches the card.')
  check(firstFree===['free_pending','free'].includes(order.state),409,'Checkout changed. Please refresh.')
  if(order.state==='free_pending'){
   await env.BUCKET.put('cards/'+id,data)
-  return deliverFree(env,order)
+  return deliverFree(env,order,key)
  }
  if(order.state!=='pending')return json({id})
  check(order.amount===amount,409,'The price changed. Review the current price before checkout.')

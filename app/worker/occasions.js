@@ -178,12 +178,12 @@ const styles = `<style>
 const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h20m-8-8 8 8-8 8" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const heart = '<svg aria-hidden="true" viewBox="0 0 36 34"><path fill="currentColor" d="M17 33C11 27-6 15 3 6C8 1 15 5 17 11C21-3 34-1 35 9C36 17 24 27 17 33Z"/></svg>'
 
-export function occasionBody(item,lang,{offer,price}){
+export function occasionBody(item,lang,{offer,price,email}){
  const t=(en,de)=>lang==='de'?de:en
  const copy=stories[item.id][lang]
  const home='/?lang='+lang
  const cost=String(price).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const pricing=offer?firstCardOffer(lang==='de',cost).html:
+ const pricing=offer?firstCardOffer(lang==='de',cost,false,email).html:
   t(cost+' per card. Preview before you pay.',cost+' pro Karte. Erst ansehen, dann bezahlen.')
  const switcher=(code,name)=>`<a href="${item[code].path}" lang="${code}" hreflang="${code}" aria-label="${name}"${lang===code?' aria-current="page"':''}>${code.toUpperCase()}</a>`
  const more=occasions.filter(other=>other.id!==item.id).map(other=>
@@ -219,8 +219,8 @@ export function occasionBody(item,lang,{offer,price}){
  <div class="notes">
   <section><h2>${t('What to <em>write.</em>','Eine Idee <em>für dich.</em>')}</h2><p>${copy.idea}</p></section>
   <section><h2>${t('How it <em>works.</em>','So <em>geht’s.</em>')}</h2>
-   <p>${t('Sign in with Google, add up to 12 photos and tell your story by voice or text. Preview your card and send the link. Your recipient can open it for 30 days without signing in.',
-    'Melde dich mit Google an, füge bis zu 12 Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Schau dir die Vorschau an und verschick den Link. Wer ihn bekommt, kann die Karte 30 Tage lang ohne Anmeldung öffnen.')}</p>
+   <p>${t((email?'Sign in with email or Google':'Sign in with Google')+', add up to 12 photos and tell your story by voice or text. Preview your card and send the link. Your recipient can open it for 30 days without signing in.',
+    (email?'Melde dich per E-Mail oder mit Google an':'Melde dich mit Google an')+', füge bis zu 12 Fotos hinzu und erzähl deine Geschichte im Gespräch oder im Chat. Schau dir die Vorschau an und verschick den Link. Wer ihn bekommt, kann die Karte 30 Tage lang ohne Anmeldung öffnen.')}</p>
   </section>
  </div>
  <section class="more"><h2>${t('More <em>cards.</em>','Weitere <em>Karten.</em>')}</h2><div class="related">${more}</div></section>

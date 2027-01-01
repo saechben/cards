@@ -88,3 +88,18 @@
 .shopAgree{display:flex;font-size:14px;align-items:flex-start;text-align:left;gap:9px;line-height:1.45;margin:10px 0 15px}
 .shopAgree input{accent-color:var(--red);width:18px;height:18px;flex-shrink:0;margin:1px 0 0}
 .orderInfo{font-size:13px;overflow-wrap:anywhere;color:var(--gray)}
+
+.signInOptions{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 14px;max-width:100%}
+.signInOptions .emailLogin{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:180px;min-height:42px;padding:8px 14px;border:1px solid #85766f;border-radius:24px;color:var(--ink);background:var(--paper);font:600 14px DM,sans-serif}
+.signInOptions .emailLogin:hover{color:var(--red);border-color:currentColor}
+#mkStatus .signInOptions{display:flex;margin-top:12px}
+#mkStatus .signInOptions .accountLogin{margin:0}
+.emailSheet h2{font-size:clamp(38px,7vw,52px);overflow-wrap:anywhere;outline:none}
+.emailSheet #emailHelp{font-size:15px;line-height:1.45;margin:14px 0}
+.emailSheet fieldset{margin:0;padding:0;border:0;min-inline-size:0}
+.emailSheet .accountAlert:empty{display:none}
+.emailSheet .pill{width:100%}
+.emailSheet fieldset:disabled .pill{cursor:progress;opacity:.7}
+.emailSwitch{display:flex;justify-content:space-between;align-items:center;gap:0 12px;flex-wrap:wrap;margin:8px 0 -12px}
+.emailSwitch button{font:500 14px DM,sans-serif;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+.emailSwitch button:hover{color:var(--red)}

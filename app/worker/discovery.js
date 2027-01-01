@@ -1,4 +1,5 @@
 import {price,currency,offerEnabled} from './payments.js'
+import {emailConfigured} from './auth.js'
 import {checkoutMode} from './storefront.js'
 import {requestLanguage} from '../public/make/locale.js'
 import {firstCardOffer} from '../public/make/pricing.js'
@@ -41,13 +42,13 @@ function alternateLinks(item,origin,tag='link'){
 function facts(lang,terms){
  const de=lang==='de'
  return de?[
-  ['Wie entsteht meine Karte?','Melde dich mit Google an und wähle deine Fotos aus. Erzähl im Sprach- oder Textchat, für wen die Karte ist, was euch verbindet und wie sie aussehen soll. Die KI gestaltet daraus eine Karte, die du vor dem Verschicken prüfen und bis zu dreimal ändern kannst.'],
-  ['Was kostet eine Karte?',(terms.offer?'Die erste Karte pro Google-Konto ist gratis. Jede weitere':'Eine digitale Karte')+' kostet '+terms.price+'. Du brauchst kein Abo.'],
+  ['Wie entsteht meine Karte?',(terms.email?'Melde dich per E-Mail oder mit Google an':'Melde dich mit Google an')+' und wähle deine Fotos aus. Erzähl im Sprach- oder Textchat, für wen die Karte ist, was euch verbindet und wie sie aussehen soll. Die KI gestaltet daraus eine Karte, die du vor dem Verschicken prüfen und bis zu dreimal ändern kannst.'],
+  ['Was kostet eine Karte?',(terms.offer?(terms.email?'Die erste Karte pro bestätigter E-Mail-Adresse ist gratis. Jede weitere':'Die erste Karte pro Google-Konto ist gratis. Jede weitere'):'Eine digitale Karte')+' kostet '+terms.price+'. Du brauchst kein Abo.'],
   ['Wie verschicke ich sie?','Schick den Link per Nachricht oder E-Mail. Alle mit dem Link können die Karte ohne Anmeldung öffnen und kopieren. Der Link gilt 30 Tage. Lade die Karte als HTML-Datei herunter, wenn du sie behalten möchtest.'],
   ['Kann ich eine Überraschung verstecken?','Ja. Versteck ein eigenes Bild unter der Briefmarke und schreib eine kleine Nachricht dazu. Ein Tipp auf die Marke verrät die Überraschung.']
  ]:[
-  ['How do I make a card?','Sign in with Google and choose your photos. In a voice or text chat, tell us who the card is for, what you remember together and how it should look. AI designs the card for you. Preview it and make up to three changes before you send it.'],
-  ['How much does a card cost?',(terms.offer?'Your first card is free with a Google account. Each additional card':'One digital card')+' costs '+terms.price+'. There’s no subscription.'],
+  ['How do I make a card?',(terms.email?'Sign in with email or Google':'Sign in with Google')+' and choose your photos. In a voice or text chat, tell us who the card is for, what you remember together and how it should look. AI designs the card for you. Preview it and make up to three changes before you send it.'],
+  ['How much does a card cost?',(terms.offer?(terms.email?'Your first card is free when you sign up. Each additional card':'Your first card is free with a Google account. Each additional card'):'One digital card')+' costs '+terms.price+'. There’s no subscription.'],
   ['How do I send it?','Send the link by message or email. Anyone with the link can open and copy the card without signing in. The link lasts 30 days. Download the interactive HTML file to keep a copy.'],
   ['Can I hide a surprise?','Yes. Tuck a picture under the stamp and add an optional message. A tap on the stamp reveals it.']
  ]
@@ -75,7 +76,7 @@ function markdown(item,lang,origin,terms){
 
 function head(item,lang,origin,terms){
  const {path,title,teaser}=item[lang],url=origin+path
- const description=terms.offer?teaser+' '+firstCardOffer(lang==='de',terms.price).text:item[lang].description
+ const description=terms.offer?teaser+' '+firstCardOffer(lang==='de',terms.price,false,terms.email).text:item[lang].description
  const image=origin+(item.id?'/gallery/'+item.id+'/0.webp':'/media/fan.webp')
  const org=origin+'/#organization',site=origin+'/#website',service=origin+'/#service'
  const graph=[
@@ -85,7 +86,7 @@ function head(item,lang,origin,terms){
   {'@type':'Service','@id':service,name:'Dear Memori',url:origin+'/',serviceType:lang==='de'?'Personalisierte digitale Grusskarten':'Personalized digital greeting cards',
    provider:{'@id':org},availableLanguage:languages,
    offers:[{'@type':'Offer',price:(price/100).toFixed(2),priceCurrency:currency.toUpperCase(),name:lang==='de'?'Eine digitale Karte':'One digital card',url},
-    ...(terms.offer?[{'@type':'Offer',price:'0.00',priceCurrency:currency.toUpperCase(),name:lang==='de'?'Erste Karte pro Google-Konto':'First card per Google account',url}]:[])]}
+    ...(terms.offer?[{'@type':'Offer',price:'0.00',priceCurrency:currency.toUpperCase(),name:terms.email?(lang==='de'?'Erste Karte pro E-Mail-Adresse':'First card per email address'):(lang==='de'?'Erste Karte pro Google-Konto':'First card per Google account'),url}]:[])]}
  ]
  const meta=(attr,name,value)=>'<meta '+attr+'="'+name+'" content="'+escape(value)+'">'
  return [
@@ -112,7 +113,7 @@ function renderHome(source,lang,origin,terms,googleProof){
   .replace(/<title>[^]*?(?=<link rel="icon")/,()=>verification+head(home,lang,origin,terms)+'\n')
   .replace('<!-- public card guide -->',()=>guide(lang,terms))
   .replace('<p id="shopPrice" hidden></p>',()=>'<p id="shopPrice">'+(terms.offer?
-   firstCardOffer(de,terms.price).html:terms.price+(de?' pro Karte':' per card'))+'</p>')
+   firstCardOffer(de,terms.price,false,terms.email).html:terms.price+(de?' pro Karte':' per card'))+'</p>')
   .replace('<span id="shopSupport"></span>','<span id="shopSupport"><a href="/impressum?lang='+lang+'">'+(de?'Impressum':'Seller &amp; contact')+'</a></span>')
  if(de)body=body.replace(/(<[^<>]*? data-de="([^"]*)"[^<>]*>)[^<]*(?=<\/)/g,'$1$2')
   .replace(/(aria-label|alt)="[^"]*" data-de-(?:label|alt)="([^"]*)"/g,'$1="$2"')
@@ -138,7 +139,7 @@ export async function discovery(request,env,url){
  if(!live)return
  if(/^[a-f0-9]{32}$/.test(env.INDEXNOW_KEY||'')&&pathname==='/'+env.INDEXNOW_KEY+'.txt')
   return response(request,env.INDEXNOW_KEY,'text/plain',{'X-Robots-Tag':'noindex'})
- const terms={offer:offerEnabled(env,'live'),price:currency.toUpperCase()+' '+(price/100).toFixed(2)}
+ const terms={email:emailConfigured(env),offer:offerEnabled(env,'live'),price:currency.toUpperCase()+' '+(price/100).toFixed(2)}
  if(pathname==='/sitemap.xml')return response(request,sitemap(origin),'application/xml')
  if(pathname==='/llms.txt')return response(request,markdown(home,'en',origin,terms),'text/plain')
  const item=pathname==='/'?home:occasions.find(s=>s.en.path===pathname||s.de.path===pathname)

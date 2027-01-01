@@ -225,3 +225,14 @@ test('private sites, invitation previews and test checkouts do not publish disco
   if(page.ok)assert.match(page.headers.get('x-robots-tag')||'',/noindex/)
  }
 })
+
+test('email-enabled storefronts advertise both methods without publishing web configuration',async()=>{
+ const apiKey='AIza'+'z'.repeat(35)
+ const {get}=await setup({AUTH_LIMITER:{limit:async()=>({success:true})},FIREBASE_PROJECT_ID:'example-project',FIREBASE_WEB_API_KEY:apiKey})
+ for(const path of ['/','/?lang=de','/cards/birthday','/karten/geburtstag','/llms.txt']){
+  const body=await (await get(path)).text()
+  assert.match(body,/email or Google|E-Mail oder mit Google/)
+  assert.doesNotMatch(body,/Google account|Google-Konto/)
+  assert.ok(!body.includes(apiKey))
+ }
+})

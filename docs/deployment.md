@@ -125,22 +125,31 @@ If expiration is unconfirmed, check the session in Stripe and expire it there if
 
 ### Provision server settings
 
-Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put NAME --name dearly-cards` interactively. Do not put keys in variables, source files, command arguments, Actions logs or chat. Use the existing OpenAI project key if already configured. Never put a customer email, seller address or payment key in this public repository.
+Use the Cloudflare dashboard for Worker secrets, or run `npx wrangler secret put NAME --name dearly-cards` interactively. Do not put secret keys in variables, source files, command arguments, Actions logs or chat. Use the existing OpenAI project key if already configured. Never put a customer email, seller address or payment key in this public repository.
 
 | Setting | Purpose |
 | --- | --- |
 | `OPENAI_API_KEY` | Server project for chat, realtime audio, transcription and card generation |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client |
-| `TESTER_EMAILS` | Comma-separated verified Google email addresses, including the owner. Use a Worker secret. Until `STRIPE_MODE=live`, an empty list denies all public creator sign-ins. Invitations never restrict signed Stripe notifications or opening a card with its share token. |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY` | Optional public Firebase Auth web client configuration. Set both as Worker variables only after enabling Email/Password. Never use a server key. |
+| `TESTER_EMAILS` | Comma-separated verified sign-in email addresses, including the owner. Use a Worker secret. Until `STRIPE_MODE=live`, an empty list denies all public creator sign-ins. Invitations never restrict signed Stripe notifications or opening a card with its share token. |
 | `STRIPE_MODE` | Start with `test` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Matching test credentials, including the signing secret for this exact endpoint |
 | `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | A restricted live key for reading and creating Checkout Sessions and the distinct signing secret from the live endpoint. Store both as Worker secrets. |
 | `SUPPORT_EMAIL` | Dedicated public inbox for the footer, account help, privacy and terms pages, and Stripe Checkout. It can be configured before opening sales. |
 | `SELLER_NAME`, `SELLER_ADDRESS` | Set as Worker secrets. Live checkout requires both and a valid support inbox. Only the public live `/impressum` page renders these details. It requests no indexing or caching. Anyone can still read or copy it. Test and paused storefronts omit them. |
 | `ENABLE_SALES` | Leave unset or set to `no` during testing. The exact value `yes` enables live sales only with all other requirements present. |
-| `FIRST_CARD_FREE` | Public test and live storefronts offer one free card per verified Google account by default. Set to `no` to stop new claims. The private walkthrough stays free and separate. |
+| `FIRST_CARD_FREE` | Public test and live storefronts offer one free card per verified account and mailbox by default. Set to `no` to stop new claims. The private walkthrough stays free and separate. |
 
 Set the Actions repository variable `DEARLY_HOSTNAME` to the approved bare hostname only when ready to publish the test site. Run the Cards workflow on main. The deployment configures an HTTPS custom domain, `APP_ORIGIN` and `DEARLY_MODE=public`. Provision custom-domain permissions on the deployment token for the selected zone if needed. Public mode disables StudioPreview. To prevent accidental sales, incomplete billing configuration disables new orders. A public test site still spends real AI credits. Verify that an unlisted Google account cannot sign in and a removed tester loses creator access. Keep Stripe in test mode throughout this trial.
+
+### Email sign-in
+
+The public site offers email alongside Google when both Firebase settings and the sign-in limiter are present. On the Firebase project enable Email/Password and email enumeration protection. Use a dedicated web key restricted to Identity Toolkit API, Token Service API, the production HTTPS origin and the Firebase email action handler origin. Keep the Firebase project stable. Its ID is part of each email account’s identity. Removing either setting disables email access, including existing email sessions.
+
+Passwords go directly from the browser to Firebase. Test a new signup, a verified sign-in, a reset link, and a return to the original studio route. The Worker accepts only a fresh, verified password sign-in token for this project and returns an opaque session cookie. A password reset does not revoke a Dear Memori session already issued. Sign out on shared devices. To suspend a sender, disable the Firebase user and revoke their active Dear Memori sessions.
+
+Orders and device drafts belong to the original sign-in method. The free-card receipt also records a mailbox hash. Gmail dots and plus aliases share a receipt. Older Google receipts gain that hash on the next visit by their original Google owner.
 
 ### Public tour during the private trial
 

@@ -952,7 +952,7 @@ test('a failed revision restores dictation and keeps the requested change availa
  state.respond=()=>response.promise
  type('change','Redesign it as a departure board')
  await click('send')
- assert.match(select('#voiceInfo').innerHTML,/Small edits can take seconds.*5 minutes/)
+ assert.match(select('#voiceInfo').innerHTML,/Reading your request.*role="progressbar".*Small edits can take seconds.*5 minutes/)
  assert.equal(select('.record').disabled,true)
  await click('send')
  response.resolve(Response.json({code:'provider_timeout'},{status:504}))

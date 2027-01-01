@@ -2,32 +2,73 @@
 #maker .workshop:has(.cardBuilding){margin-block:0}
 .cardBuilding{
  display:flex;flex-direction:column;align-items:center;justify-content:center;
- min-height:calc(100svh - 112px);padding:20px 0 10svh;text-align:center;
- gap:clamp(16px,4svh,40px);text-wrap:balance
+ min-height:calc(100svh - 112px);padding:18px 0 7svh;text-align:center;
+ gap:clamp(10px,2.4svh,26px);text-wrap:balance
 }
 .cardBuilding .buildingPost{
- display:block;width:min(78%,43svh,324px);height:auto;flex:none;
+ display:block;width:min(78%,38svh,312px);height:auto;flex:none;
  filter:drop-shadow(1px 3px 2px #76391f21) drop-shadow(2px 13px 15px #8e47241f)
 }
 .cardBuilding .buildingLetter,.cardBuilding .buildingStamp{transform-box:fill-box;transform-origin:center}
 .cardBuilding .buildingLetter{transform:rotate(3deg)}
 .cardBuilding .buildingInk{stroke-dasharray:1}
+:is(.cardBuilding,#voiceInfo) .buildingCopy{width:min(100%,42rem);min-width:0}
 .cardBuilding h1{font-size:clamp(38px,10vw,76px)}
-.cardBuilding p{font-size:clamp(16px,1.4vw,19px);max-width:26em;margin:16px auto 0;text-wrap:balance}
-.cardBuilding dm-build-estimate{display:block;color:var(--inkblue);font-weight:700;margin-bottom:4px}
+.cardBuilding dm-build-progress{display:block;margin:10px auto 24px}
+:is(.cardBuilding,#voiceInfo) .buildingStage{
+ display:grid;place-items:center;min-height:1.28em;line-height:1.16;
+ font-family:Hand,DM,sans-serif;font-size:clamp(23px,3vw,30px);color:var(--inkblue)
+}
+:is(.cardBuilding,#voiceInfo) .buildingTrack{
+ position:relative;display:block;width:min(88%,368px);height:5px;
+ margin:19px auto 0;border-radius:12px;background:#eddfce
+}
+:is(.cardBuilding,#voiceInfo) .buildingFill{
+ display:block;position:relative;height:100%;border-radius:inherit;color:var(--red);
+ background:linear-gradient(90deg,#e16e47,currentColor)
+}
+:is(.cardBuilding,#voiceInfo) .buildingFill svg{
+ display:block;position:absolute;top:50%;right:0;width:19px;height:18px;
+ transform:translate(50%,-50%) rotate(-9deg);filter:drop-shadow(0 1px 0 var(--paper))
+}
+:is(.cardBuilding,#voiceInfo) .buildingTrack:not([aria-valuenow]) .buildingFill{margin:auto}
+:is(.cardBuilding,#voiceInfo) .buildingTrack:not([aria-valuenow]) svg{display:none}
+.cardBuilding p{font-size:clamp(14px,1.2vw,16px);line-height:1.45;color:var(--gray);max-width:27em;margin:0 auto;text-wrap:balance}
+.cardBuilding dm-build-estimate{display:block;color:var(--ink);font-weight:700;margin-bottom:4px}
+@media(max-width:540px){
+ :is(.cardBuilding,#voiceInfo) .buildingStage{min-height:2.32em}
+ :is(.cardBuilding,#voiceInfo) .buildingTrack{margin-top:10px}
+}
 @media(max-height:500px) and (min-width:500px){
  .cardBuilding{flex-direction:row;gap:4vw;padding:10px 0 18px}
  .cardBuilding .buildingPost{width:min(36%,52svh)}
  .cardBuilding h1{font-size:clamp(34px,6.6vw,48px)}
- .cardBuilding p{font-size:15px;margin-top:8px}
+ .cardBuilding dm-build-progress{margin:4px auto 18px}
+ :is(.cardBuilding,#voiceInfo) .buildingStage{font-size:21px;min-height:2.32em}
+ :is(.cardBuilding,#voiceInfo) .buildingTrack{margin-top:6px}
+ .cardBuilding p{font-size:14px}
 }
+#voiceInfo dm-build-progress{display:block;margin:12px auto 16px;text-align:center}
+#voiceInfo .buildingStage{font-size:22px;min-height:1.2em}
+#voiceInfo .buildingTrack{margin-top:10px;height:4px}
 @media(prefers-reduced-motion:no-preference){
+ .buildingStage span{animation:dmPostThought .45s ease-out both}
+ .buildingTrack[aria-valuenow] .buildingFill{transition:width 3s linear}
+ .buildingTrack:not([aria-valuenow]) .buildingFill{animation:dmPostCheck 2.4s ease-in-out infinite alternate}
  .buildingLetter{animation:dmPostLift 5.6s ease-in-out infinite}
  .buildingInk{animation:dmPostWrite 5.6s ease-in-out infinite}
  .buildingInk:nth-child(2){animation-delay:.58s}
  .buildingInk:nth-child(3){animation-delay:1.16s}
  .buildingStamp{animation:dmPostPress 5.6s ease-in-out infinite}
  .buildingInk,.buildingStamp{animation-fill-mode:backwards}
+}
+@keyframes dmPostThought{
+ from{opacity:0;transform:translateY(4px)}
+ to{opacity:1;transform:translateY(0)}
+}
+@keyframes dmPostCheck{
+ from{transform:translateX(-150%)}
+ to{transform:translateX(150%)}
 }
 @keyframes dmPostLift{
  0%,100%{transform:translateY(39%) rotate(-1deg)}
